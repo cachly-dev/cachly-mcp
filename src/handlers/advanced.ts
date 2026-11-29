@@ -1,3 +1,4 @@
+import { VORFASSUNG_PRAEFIX } from '../vorfassungen.js';
 import type { Redis } from 'ioredis';
 import { ckgSlug } from '../ckg.js';
 import type { CKGEdge, CKGNode } from '../ckg.js';
@@ -155,6 +156,12 @@ export async function handleAdvancedTool(
       if (!dry_run) {
         for (const k of stale) {
           await redis.expire(k, 86400 * 30);
+          const thema = lessons.get(k)?.topic;
+          if (thema) {
+            const verlauf = VORFASSUNG_PRAEFIX + thema;
+            const rest = await redis.ttl(verlauf);
+            if (rest === -1 || rest > 86400 * 30) await redis.expire(verlauf, 86400 * 30);
+          }
         }
       }
       const widerspruecheNennbar = widersprueche.filter(p => nennbar(p.a.topic, p.b.topic));

@@ -1,3 +1,4 @@
+import { merkeVorfassung } from '../vorfassungen.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import type { Redis } from 'ioredis';
 import { calculateConfidence } from '../confidence.js';
@@ -880,10 +881,7 @@ export async function handleSyndicateTool(
         });
 
         await redis.set(bestKey, record);
-        const listKey = `cachly:lessons:${l.topic}`;
-        await redis.rpush(listKey, record);
-        await redis.ltrim(listKey, -100, -1);
-        await redis.expire(listKey, 90 * 86400);
+        await merkeVorfassung(redis, l.topic, record);
         installed++;
       }
 

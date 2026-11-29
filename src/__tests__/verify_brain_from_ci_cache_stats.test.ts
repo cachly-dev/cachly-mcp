@@ -24,6 +24,7 @@ function makeFakeRedis() {
       const trimmed = end === -1 ? l.slice(start) : l.slice(start, end + 1);
       lists.set(key, trimmed); return 'OK';
     },
+    async expire(_key: string, _sek: number) { return 1; },
     async lrange(key: string, start: number, end: number) {
       const l = lists.get(key) ?? [];
       return end === -1 ? l.slice(start) : l.slice(start, end + 1);

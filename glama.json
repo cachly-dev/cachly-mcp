@@ -1,6 +1,6 @@
 {
   "$schema": "https://glama.ai/mcp/schemas/server.json",
-  "version": "0.10.290",
+  "version": "0.10.291",
   "maintainers": [
     "HeinrichNebula"
   ],

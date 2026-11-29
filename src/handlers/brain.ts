@@ -1,3 +1,4 @@
+import { merkeVorfassung } from '../vorfassungen.js';
 import { gitLesen, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
 import { createRequire } from 'node:module';
 import { istMehrmandant } from '../remote-zugang.js';
@@ -121,19 +122,6 @@ import { aenderungsHinweis, aenderungsHinweise, type LektionMitPfaden } from '..
 // naechsten Schreiben (Karte hcg8neyut0kd Teil c).
 const VEK_NACHTRAG = VEKTOR_NACHTRAG;
 
-/**
- * Wie lange die VORFASSUNGEN einer Lektion aufgehoben werden (Karte
- * aboul7puomq7, aufgeworfen von pm25coder: bei Git ist "was stand hier
- * vorher" ein git log entfernt — bei uns verfiel es nach 90 Tagen).
- *
- * Entscheidung 31.08.2026: EIN JAHR. Begruendung: 49 % unserer Lektionen
- * sind mindestens einmal ueberschrieben; eine Korrektur, die man nicht
- * nachlesen kann, ist keine. Die Groesse ist doppelt gedeckelt (100
- * Eintraege je Thema, TTL) — und die ehrliche Grenze steht dazu: die
- * Kundeninstanzen laufen mit allkeys-lru; unter Speicherdruck faellt die
- * Historie VOR den Lektionen, egal welcher TTL hier steht. Richtig so.
- */
-const VORFASSUNGEN_TAGE = 365;
 import { etikettenFuer, lieferJournalSchluessel, JOURNAL_DECKEL, type Lieferung, type LektionsStand } from '../etiketten.js';
 import { klassifiziereFehlschlag, suchProtokollSchluessel, trichterSchluessel, SUCH_DECKEL, type TrichterSuche } from '../recall-trichter.js';
 import { leiteEntscheidungAb, entscheidungsZeile } from '../entscheidung-ableiten.js';
@@ -1669,12 +1657,7 @@ async function handleBrainToolInner(
       // knowledge. SET NX so only the very first learn wins. Fire-and-forget.
       redis.set(`cachly:stats:born_at:${instance_id}`, ts, 'EX', 365 * 86400, 'NX').catch(() => {});
 
-      // Vorfassungen: letzte 100 je Thema, Aufbewahrung VORFASSUNGEN_TAGE
-      // (Entscheidung und Begruendung an der Konstante).
-      const listKey = `cachly:lessons:${topic}`;
-      await redis.rpush(listKey, lesson);
-      await redis.ltrim(listKey, -100, -1);
-      await redis.expire(listKey, VORFASSUNGEN_TAGE * 86400);
+      await merkeVorfassung(redis, topic, lesson);
 
       // Update best key for success/partial; for failure only update if no success exists
       let bestGeschrieben = false;
@@ -2092,8 +2075,7 @@ async function handleBrainToolInner(
           version: 2,
           auto_propagated: true,
         };
-        const teamListKey = `cachly:lessons:${topic}`;
-        redis.rpush(teamListKey, JSON.stringify(teamLesson)).catch(() => {});
+        merkeVorfassung(redis, topic, JSON.stringify(teamLesson)).catch(() => {});
       }
 
       const emoji = outcome === 'success' ? '✅' : outcome === 'partial' ? '⚠️' : '❌';
@@ -5553,10 +5535,7 @@ async function handleBrainToolInner(
         // the concept in the Causal Knowledge Graph so causal_trace / brain_predict
         // / memory_consolidate can see them. Mirrors the learn_from_attempts path;
         // best-effort so a graph hiccup never fails the learn.
-        const listKey = `cachly:lessons:${topic}`;
-        await redis.rpush(listKey, lessonStr);
-        await redis.ltrim(listKey, -100, -1);
-        await redis.expire(listKey, 90 * 86400);
+        await merkeVorfassung(redis, topic, lessonStr);
         try {
           const domain = topic.split(':')[0] ?? 'auto';
           const conceptId = ckgSlug(topic);

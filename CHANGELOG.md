@@ -7,6 +7,14 @@
 
 ---
 
+## [0.10.291] – 2026-11-29 — *"Earlier versions of a lesson are kept 90 days, set in one place."*
+
+- Earlier versions of a lesson (the history behind `learn_from_attempts`) are now kept 90 days instead of one year, at most 100 entries per topic. The data protection concept names 90 days.
+- Six write paths that set no deadline before (learning from Git, CI and editor, team learning) now set 90 days and cap at 100 entries.
+- `memory_consolidate` also shortens the history of a sleeping lesson to at most 30 days. A shorter deadline stays as it is; a dry run touches nothing.
+- Existing lists keep their old deadline until the next write resets it.
+- Tool schema unchanged.
+
 ## [0.10.289] – 2026-11-28 — *"A lesson tells you when its files changed after it was written."*
 
 A lesson that the code has since contradicted used to come back as a normal hit. Nothing warned unless someone marked it (`ersetzt`, withdraw, `lesson_verified` with haelt=false). Example: a note says "strip leading zeros", but a later commit keeps them because the partner now tells 17 and 0017 apart.

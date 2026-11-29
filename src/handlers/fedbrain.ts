@@ -1,3 +1,4 @@
+import { merkeVorfassung } from '../vorfassungen.js';
 import { createHmac } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { ckgSlug, commitThema, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
@@ -254,7 +255,7 @@ export async function handleFedbrainTool(
           tags: markiert(['cls', 'git'], tor.verdacht), depends_on: [], recall_count: 0, ts, verified_at: ts,
           confidence: 0.6, audit_trail: [{ ts, action: 'cls_git_commit' }], version: 3,
         };
-        await redis.rpush(`cachly:lessons:${slug}`, JSON.stringify(lessonObj));
+        await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
         const existing = await redis.get(`cachly:lesson:best:${slug}`);
         if (!existing) await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
 
@@ -296,7 +297,7 @@ export async function handleFedbrainTool(
             depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.75,
             audit_trail: [{ ts, action: 'cls_ci_fixed' }], version: 3,
           };
-          await redis.rpush(`cachly:lessons:${slug}`, JSON.stringify(lessonObj));
+          await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
           await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
         } else if (isBroken) {
           const causeId = ckgSlug(`cause:${ckgSlug(job)}`);
@@ -338,7 +339,7 @@ export async function handleFedbrainTool(
           depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.65,
           audit_trail: [{ ts, action: 'cls_ide_diagnostic' }], version: 3,
         };
-        await redis.rpush(`cachly:lessons:${slug}`, JSON.stringify(lessonObj));
+        await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
         const existingL = await redis.get(`cachly:lesson:best:${slug}`);
         if (!existingL) await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
 
@@ -1169,9 +1170,7 @@ export async function handleFedbrainTool(
           // Auto-inferred git lessons get a 90-day TTL — they self-refresh on the next
           // brain_from_git run, and shouldn't pin memory forever if the repo goes stale.
           await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(lessonObj), 'EX', 90 * 86400);
-          await redis.rpush(`cachly:lessons:${topic}`, JSON.stringify(lessonObj));
-          await redis.ltrim(`cachly:lessons:${topic}`, -100, -1);
-          await redis.expire(`cachly:lessons:${topic}`, 90 * 86400);
+          await merkeVorfassung(redis, topic, JSON.stringify(lessonObj));
           // Ohne Vektor findet die Bedeutungssuche diese Lektion nie (12.10.2026:
           // brain_from_git schrieb weder vec noch vec2). Der Vermerk laesst
           // heileVektorNachtrag (brain.ts) beide beim naechsten smart_recall
@@ -1303,8 +1302,7 @@ export async function handleFedbrainTool(
             depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.65,
             audit_trail: [{ ts, action: 'brain_from_ci_fixed' }], version: 3,
           };
-          await redis.rpush(`cachly:lessons:${slug}`, JSON.stringify(lessonObj));
-          await redis.ltrim(`cachly:lessons:${slug}`, -100, -1);
+          await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
           await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
           if (tor.verdacht.length) markiertAnzahl++;
           fixes++;

@@ -1,3 +1,4 @@
+import { merkeVorfassung } from '../vorfassungen.js';
 import type { Redis } from 'ioredis';
 import { safeJsonParse } from '../utils.js';
 import { STARTER_CORPUS, STARTER_CORPUS_SIZE } from '../starter-corpus.js';
@@ -329,10 +330,7 @@ export async function handleShareTool(
 
         if (!dry_run) {
           await redis.set(bestKey, lessonToStore);
-          const listKey = `cachly:lessons:${topic}`;
-          await redis.rpush(listKey, lessonToStore);
-          await redis.ltrim(listKey, -100, -1);
-          await redis.expire(listKey, 90 * 86400);
+          await merkeVorfassung(redis, topic, lessonToStore);
         }
 
         imported++;
@@ -678,10 +676,7 @@ export async function handleShareTool(
         // Zusage wie im learn-Pfad: gespeichert heisst vermerkt, bis der
         // Vektor nachweislich steht.
         await redis.sadd(VEKTOR_NACHTRAG, lesson.topic).catch(() => { /* still */ });
-        const listKey = `cachly:lessons:${lesson.topic}`;
-        await redis.rpush(listKey, lessonToStore);
-        await redis.ltrim(listKey, -100, -1);
-        await redis.expire(listKey, 90 * 86400);
+        await merkeVorfassung(redis, lesson.topic, lessonToStore);
         seeded++;
       }
 

@@ -1,3 +1,4 @@
+import { merkeVorfassung } from '../vorfassungen.js';
 import { readFileSync } from 'node:fs';
 import { bauabdruck, formatiereBauabdruck } from '../bauabdruck.js';
 import { beurteileSpeicher, zahlAusInfo } from '../speicherlage.js';
@@ -532,8 +533,7 @@ export async function handleTeamTool(
         return storeLessonProposal(redisTL, topic, lesson);
       }
 
-      const key = `cachly:lessons:${topic}`;
-      await redisTL.rpush(key, JSON.stringify(lesson));
+      await merkeVorfassung(redisTL, topic, JSON.stringify(lesson));
       if (outcome === 'success') {
         await redisTL.set(`cachly:lesson:best:${topic}`, JSON.stringify(lesson));
       }
