@@ -155,9 +155,12 @@ describe('Werkzeug-Auswahl: weniger im Katalog, nichts verloren', () => {
    *
    *     34.000  erster Entwurf, 25 Werkzeuge
    *     35.000  angehoben fuer cache_get/cache_set (34.185 gemessen)
-   *     33.000  jetzt, nach dem Kuerzen der Feldprosa (32.422 gemessen)
+   *     33.000  nach dem Kuerzen der Feldprosa (32.422 gemessen)
+   *     33.500  angehoben fuer search_questions an learn_from_attempts (E6b,
+   *             33.253 gemessen). Entscheidung F2 vom 28.11.2026: rund 72 Token
+   *             je Sitzungsstart fuer +5,5 Punkte Findequote@3 (3.003 Fragen).
    */
-  const OBERGRENZE_BYTE = 33_000;
+  const OBERGRENZE_BYTE = 33_500;
 
   it('der Katalog bleibt unter der Obergrenze', () => {
     const { katalog } = sichtbareWerkzeuge(ALLE, {});
@@ -187,8 +190,10 @@ describe('Werkzeug-Auswahl: weniger im Katalog, nichts verloren', () => {
    *     15.000  gemessen 14.848 — learn_from_attempts traegt allein 4.303
    *             Byte Feldprosa; die zu kuerzen ist eine EIGENE Aufgabe
    *             (Beschreibungen steuern Modellverhalten), keine Zeile hier.
+   *     15.500  angehoben fuer search_questions (E6b, 15.288 gemessen),
+   *             gleiche Entscheidung wie oben (F2 vom 28.11.2026).
    */
-  const LEAN_OBERGRENZE_BYTE = 15_000;
+  const LEAN_OBERGRENZE_BYTE = 15_500;
 
   it('lean-Profil: acht Werkzeuge plus Verteiler, unter der eigenen Grenze', () => {
     const { katalog, uebrige } = sichtbareWerkzeuge(ALLE, { CACHLY_PROFILE: 'lean' });

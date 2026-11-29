@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  fehlertexteAus, ohneMarkierungen, eingangsText, schreibeEingaenge,
+  fehlertexteAus, suchfragenAus, ohneMarkierungen, eingangsText, schreibeEingaenge,
   Eingangsbestand, EINGANG_PRAEFIX, EINGAENGE_JE_LEKTION, EINGANG_GEWICHT,
   beurteileDeckung,
 } from './eingaenge.js';
@@ -116,6 +116,17 @@ describe('schreibeEingaenge', () => {
     const n = await schreibeEingaenge(r as never, 't',
       { what_worked: '"no such file" kam zurueck' }, async () => null);
     expect(n).toBe(0);
+  });
+
+  it('suchfragenAus und fehlertexteAus teilen keinen Text doppelt', async () => {
+    const r = new MiniRedis();
+    const n = await schreibeEingaenge(r as never, 't', {
+      what_worked: 'Der Worker meldete "No space left on device".',
+      search_questions: ['no space left on device', 'Warum bricht der Deploy ab?'],
+    }, async () => [1, 0, 0]);
+    expect(n).toBe(2);
+    expect(Object.keys(r.hashes.get(`${EINGANG_PRAEFIX}t`) ?? {})).toHaveLength(2);
+    expect(suchfragenAus(undefined)).toBeUndefined();
   });
 });
 

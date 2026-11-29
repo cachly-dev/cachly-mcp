@@ -31,6 +31,20 @@
  * steht jetzt HIER, und der Bench importiert sie. Zwei Fassungen desselben
  * regulären Ausdrucks wären die Fehlerklasse, die dieses Haus am häufigsten
  * trifft — und die Messung würde etwas anderes prüfen als das Produkt.
+ *
+ * ── Suchfragen als weitere Türen (E6b-1) ─────────────────────────────────────
+ *
+ * Neben den Fehlertexten legt `schreibeEingaenge` bis zu 3 Suchfragen je Lektion
+ * als Türen ab (Feld `search_questions`, Vertrag VERTRAG-e6b.md V1 und V3).
+ * Gemessen am 29.11.2026 (E6b-0, Teil b) an 499 Lektionen, Topf 3.003 Fragen:
+ *
+ *   Findequote-Spalten: Platz 1 / Findequote@3 / Top 10 / im Topf
+ *     Grundlinie, 3.003 Fragen        41,9 / 59,3 / 74,2 / 94,6
+ *     mit Suchfragen (haiku), 3.003   48,3 / 64,8 / 78,2 / 94,6
+ *     Grundlinie, 100 Fragen            37 /   53 /   71 /   97
+ *     mit Suchfragen (haiku), 100       51 /   71 /   83 /   97
+ *
+ * Urteil: nur Lektionen bauen. Die Fragen werden allein eingebettet, ohne Zusatz.
  */
 
 import type { Redis } from 'ioredis';
@@ -52,6 +66,32 @@ export const EINGAENGE_JE_LEKTION = 3;
  */
 export function ohneMarkierungen(text: string): string {
   return text.replace(/<\/?(what_worked|what_failed|context|topic)>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Höchstens so viele Suchfragen je Lektion. */
+export const SUCHFRAGEN_JE_LEKTION = 3;
+
+/**
+ * Säubert das Feld `search_questions`.
+ * undefined/null -> undefined (beim Update: alte Fragen behalten). [] -> [] (löschen).
+ */
+export function suchfragenAus(eingabe: unknown): string[] | undefined {
+  if (eingabe === undefined || eingabe === null) return undefined;
+  let roh: unknown[];
+  if (typeof eingabe === 'string') roh = eingabe.split(/[|\r\n]+/);
+  else if (Array.isArray(eingabe)) roh = eingabe;
+  else return [];
+  const aus: string[] = [];
+  for (const e of roh) {
+    if (typeof e !== 'string') continue;
+    // eslint-disable-next-line no-control-regex
+    const k = e.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F<>]/g, '').replace(/\s+/g, ' ').trim();
+    if (k.length < 8 || k.length > 200) continue;
+    if (aus.some((x) => x.toLowerCase() === k.toLowerCase())) continue;
+    aus.push(k);
+    if (aus.length >= SUCHFRAGEN_JE_LEKTION) break;
+  }
+  return aus;
 }
 
 /**
@@ -118,10 +158,13 @@ export async function schreibeEingaenge(
   einbetten: (text: string) => Promise<number[] | null>,
 ): Promise<number> {
   const texte = fehlertexteAus(eingangsText(lektion));
+  for (const f of suchfragenAus(lektion.search_questions) ?? []) {
+    if (!texte.some((x) => x.toLowerCase() === f.toLowerCase())) texte.push(f);
+  }
   const schluessel = `${EINGANG_PRAEFIX}${topic}`;
 
   if (texte.length === 0) {
-    // Kein Fehlertext in dieser Lektion — dann bekommt sie keinen Eingang.
+    // Kein Fehlertext und keine Suchfrage in dieser Lektion — dann bekommt sie keinen Eingang.
     // Eine leere Tür ist besser als eine erfundene.
     await redis.del(schluessel);
     return 0;

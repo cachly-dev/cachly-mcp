@@ -108,7 +108,7 @@ import {
   VEKTOR_PRAEFIX, NAME_VEKTOR_PRAEFIX, ZWEIT_VEKTOR_PRAEFIX, packe, textFuerVektor, textFuerNamensVektor,
   Vektorbestand, VEKTOR_NACHTRAG, NAME_VEKTOR_NACHTRAG, ZWEIT_VEKTOR_NACHTRAG,
 } from '../bedeutung.js';
-import { schreibeEingaenge, Eingangsbestand } from '../eingaenge.js';
+import { schreibeEingaenge, suchfragenAus, Eingangsbestand } from '../eingaenge.js';
 import { ordneNachHausordnung, rangWerte } from '../ausgabe-ordnung.js';
 import { Seltenheitsbestand } from '../seltenheitsbestand.js';
 import { spurLegen } from '../spuren.js';
@@ -1171,6 +1171,7 @@ async function handleBrainToolInner(
         ersetzt = '',
         gilt_ab = '',
         gilt_fuer: giltFuerEingabe,
+        search_questions: suchfragenEingabe,
       } = geprueft as {
         instance_id: string;
         topic: string;
@@ -1188,6 +1189,7 @@ async function handleBrainToolInner(
         ersetzt?: string;
         gilt_ab?: string;
         gilt_fuer?: unknown;
+        search_questions?: unknown;
         visibility?: 'public' | 'team' | 'private';
         service?: string;
         service_kind?: 'service' | 'system';
@@ -1227,6 +1229,7 @@ async function handleBrainToolInner(
       // Geltungsbereich nach Version (gueltigkeit-version.ts). Beim Update ohne
       // das Feld wird er unten aus der Vorfassung uebernommen.
       let giltFuer = loeseGiltFuerAuf(giltFuerEingabe, undefined);
+      let suchfragen = suchfragenAus(suchfragenEingabe);
 
       /*
        * ── Relative Zeitangaben aufloesen, solange der Bezugspunkt noch da ist ──
@@ -1329,6 +1332,7 @@ async function handleBrainToolInner(
           tags: Array.isArray(tags) ? tags : [],
           ...(autorFeld ? { author: autorFeld } : {}),
           ...(!teamweit ? { visibility, ...(group ? { group } : {}) } : {}),
+          ...(suchfragen !== undefined ? { search_questions: suchfragen } : {}),
         }, rolleFuer(redis));
         raumZwischenspeicher.delete(redis);
         return gespeichert;
@@ -1344,6 +1348,7 @@ async function handleBrainToolInner(
           topic, outcome, what_worked, what_failed, context: ctx, severity,
           file_paths, commands, tags, depends_on,
           ...(giltFuer.angaben.length ? { gilt_fuer: giltFuer.angaben } : {}),
+          ...(suchfragen?.length ? { search_questions: suchfragen } : {}),
           ...(autorFeld ? { author: autorFeld } : {}),
           source: ermittleQuelle(),
           ...(service ? { service } : {}),
@@ -1412,9 +1417,11 @@ async function handleBrainToolInner(
             last_recalled_at?: string;
             outcome?: string;
             gilt_fuer?: unknown;
+            search_questions?: unknown;
             audit_trail?: Array<{ ts: string; action: string; prev_outcome?: string; grund?: string }>;
           };
           giltFuer = loeseGiltFuerAuf(giltFuerEingabe, prev.gilt_fuer);
+          if (suchfragen === undefined) suchfragen = suchfragenAus(prev.search_questions);
           recallCount = prev.recall_count ?? 0;
           lastRecalledAt = prev.last_recalled_at; // learn never stamps it — only recall does
           auditTrail = prev.audit_trail ?? [];
@@ -1532,6 +1539,7 @@ async function handleBrainToolInner(
           ? { gilt_ab: new Date(String(gilt_ab)).toISOString() }
           : {}),
         ...(giltFuer.angaben.length ? { gilt_fuer: giltFuer.angaben } : {}),
+        ...(suchfragen?.length ? { search_questions: suchfragen } : {}),
         ts,
         verified_at: outcome === 'success' || outcome === 'partial' ? ts : undefined,
         confidence: 1.0,
@@ -2133,6 +2141,8 @@ async function handleBrainToolInner(
         giltFuer.angaben.length
           ? `📦 Applies to ${giltFuer.angaben.map((a) => `\`${a}\``).join(', ')}${giltFuer.uebernommen ? ' (carried over from the previous version)' : ''} — if the project does not match, the lesson ranks last in recall and is marked.`
           : '',
+        // Nur melden, was im Bestand liegt: failure nach success schreibt best:* nicht neu.
+        suchfragen?.length && bestGeschrieben ? `Search questions: ${suchfragen.length} stored.` : '',
         ...giltFuer.fehler.map((f) => `⚠️ gilt_fuer not stored, ${f}. Format: package@range, for example next@<15 or python:fastapi@>=0.100 <0.110.`),
         ersetztAltRaw && bestGeschrieben
           ? warumZeile

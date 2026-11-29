@@ -34,7 +34,7 @@
  */
 
 import { Redis } from 'ioredis';
-import { schreibeEingaenge, fehlertexteAus, eingangsText, EINGANG_PRAEFIX } from './eingaenge.js';
+import { schreibeEingaenge, fehlertexteAus, suchfragenAus, eingangsText, EINGANG_PRAEFIX } from './eingaenge.js';
 import {
   NAME_VEKTOR_PRAEFIX, VEKTOR_PRAEFIX, packe, textFuerNamensVektor, textFuerVektor,
 } from './bedeutung.js';
@@ -57,7 +57,7 @@ class Notbremse {
  * kennt, merkt sofort, wenn am Ende viel weniger herauskommt.
  */
 export function wieVieleTragen(lektionen: Array<Record<string, unknown>>): number {
-  return lektionen.filter((l) => fehlertexteAus(eingangsText(l)).length > 0).length;
+  return lektionen.filter((l) => fehlertexteAus(eingangsText(l)).length > 0 || (suchfragenAus(l.search_questions) ?? []).length > 0).length;
 }
 
 function selbstprobe(): void {
@@ -68,6 +68,8 @@ function selbstprobe(): void {
   const ohne = { what_worked: 'Wir haben die Reihenfolge der Schritte getauscht.' };
   p('zählt nur Lektionen mit Fehlertext', wieVieleTragen([mit, ohne, mit]) === 2);
   p('leerer Bestand ergibt null', wieVieleTragen([]) === 0);
+  const nurFrage = { what_worked: 'Wir haben die Reihenfolge getauscht.', search_questions: ['Wie ordne ich die Schritte neu an?'] };
+  p('Lektion mit Suchfrage, aber ohne Fehlertext, wird mitgezählt', wieVieleTragen([nurFrage, ohne]) === 1);
 
   const b = new Notbremse(3);
   b.melde429(); b.melde429();

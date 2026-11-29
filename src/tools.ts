@@ -563,6 +563,11 @@ const TOOLS = [
         //
         // Null von 499 Lektionen trugen das Feld, als es gemessen wurde.
         context:      { type: 'string', description: 'The SYMPTOM in the words someone would search for, before they knew the fix ("deploy stuck, rollout not finishing"). Plus error messages and root cause. Optional but high-value: it is what closes the gap between the question and the answer.' },
+        search_questions: {
+          type: 'array',
+          items: { type: 'string' },
+          description: "Up to 3 short questions a colleague would type to find this lesson BEFORE knowing the answer. Use their everyday words, not the lesson's own terms; same language as the lesson. Omit on update to keep, [] clears.",
+        },
         severity: {
           type: 'string',
           enum: ['critical', 'major', 'minor'],
