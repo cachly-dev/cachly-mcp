@@ -113,15 +113,19 @@ export function kostprobeVerbrauchen(werkzeug: string, path: string = defaultKos
 /**
  * Der Hinweis NACH einer Kostprobe. Bewusst kurz und ohne Druck — das Ergebnis
  * steht darüber und soll wirken, nicht der Text.
+ *
+ * Englisch wie der Rest jeder Werkzeug-Antwort: Bis 0.10.283 hing hier ein
+ * deutscher Satz unter einer englischen causal_trace-Antwort (gesehen beim Dreh
+ * von Film D, 28.11.2026).
  */
 export function kostprobeHinweis(werkzeug: string, verbraucht: number, upgradeUrl: string): string {
   const uebrig = Math.max(0, KOSTPROBEN_JE_WERKZEUG - verbraucht);
   if (uebrig > 0) {
-    return `\n\n_Kostprobe: \`${werkzeug}\` ist eine Premium-Funktion. ` +
-      `Noch ${uebrig} ${uebrig === 1 ? 'freier Lauf' : 'freie Läufe'} auf diesem Rechner._`;
+    return `\n\n_Free trial: \`${werkzeug}\` is a Premium feature. ` +
+      `${uebrig} free ${uebrig === 1 ? 'run' : 'runs'} left on this machine._`;
   }
-  return `\n\n_Das war deine letzte Kostprobe von \`${werkzeug}\`. ` +
-    `Weiter geht es hier: ${upgradeUrl}_`;
+  return `\n\n_That was your last free run of \`${werkzeug}\`. ` +
+    `Continue here: ${upgradeUrl}_`;
 }
 
 /**
@@ -135,11 +139,11 @@ export function schrankeNachKostproben(
   upgradeUrl: string,
 ): string {
   return [
-    `🔒 **\`${werkzeug}\`** — deine ${KOSTPROBEN_JE_WERKZEUG} Kostproben sind aufgebraucht.`,
+    `🔒 **\`${werkzeug}\`** — your ${KOSTPROBEN_JE_WERKZEUG} free runs are used up.`,
     ``,
-    `Es hat dir hier schon ${KOSTPROBEN_JE_WERKZEUG}-mal geantwortet: ${pitch}`,
+    `It already answered you here ${KOSTPROBEN_JE_WERKZEUG} times: ${pitch}`,
     ``,
-    `Dein Gratis-Gedächtnis behält alles andere — Abruf, Lernen, Sitzungen, Kausalgraph. Für immer.`,
-    `Weiter mit der tieferen Schicht → ${upgradeUrl}`,
+    `Your free memory keeps everything else — recall, learning, sessions, causal graph. For good.`,
+    `Continue with the deeper layer → ${upgradeUrl}`,
   ].join('\n');
 }

@@ -7,6 +7,16 @@
 
 ---
 
+## [0.10.292] – 2026-11-29 — *"What the demo film showed, fixed."*
+
+Four faults that the screen recordings for a demo film made visible (real output of 0.10.283, test Brain with made-up lessons).
+
+- **First connection gets a second try and names the real cause.** In a fresh process the first tool call could fail after about 8 s with `Could not reach Brain instance … Technical detail: Connection is closed.`, and the next call worked. ioredis always rejects `connect()` with "Connection is closed"; the real error (timeout, reset, TLS) only came as an `error` event, and a cleanup handler cut the connection on it at once, so the one retry from `reconnectOnce` never ran. Now the first connect uses a fresh client per attempt, at most two attempts with 200 ms between them, and the message shows the real error and the number of attempts. Cleanup handlers are attached only after a successful connect. The message also names the port that was actually used (the TLS port, marked `TLS`); it used to show the unencrypted port, which is closed from outside.
+- **`session_start` no longer lists a replaced lesson.** When a lesson was replaced (`ersetzt`) and its successor exists, the briefing still showed the old one, for example as "👤 priya fixed 2 things: staging:database-host". It is now left out of every briefing list, as `smart_recall` already did. If the successor was deleted, the old lesson counts again.
+- **Free-trial notes are in English.** Under an English `causal_trace` answer the trial note was German ("Kostprobe … Premium-Funktion"). The note after a trial run and the message when the trial runs are used up are now English, like the rest of each answer.
+- **`demo` box has straight edges.** Rows were padded by string length, not by terminal columns, so emoji rows were too wide or too short (dates row 66 columns, category rows 42, box 61). Every row is now padded by its visible width; long texts end with `…`. The dates row says "Period" instead of "Date range" to fit.
+- No change to the tool schema.
+
 ## [0.10.291] – 2026-11-29 — *"Earlier versions of a lesson are kept 90 days, set in one place."*
 
 - Earlier versions of a lesson (the history behind `learn_from_attempts`) are now kept 90 days instead of one year, at most 100 entries per topic. The data protection concept names 90 days.

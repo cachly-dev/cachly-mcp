@@ -4206,10 +4206,18 @@ async function handleBrainToolInner(
       // Fehlschlaege, Zaehlungen) liest aus dieser einen Liste.
       const briefingFragender = await fragenderAusweis(redis, instance_id, author);
       const briefingSichtbar = new Set<string>();
+      // Ersetzte Fassungen (die Nachfolgerin liegt im Bestand) stehen in keiner
+      // Liste des Briefings. Bis 0.10.284 las jeder Abschnitt sie wie gueltiges
+      // Wissen: beim Dreh von Film D (28.11.2026) nannte der Team-Block
+      // "priya fixed 2 things: staging:database-host — STAGING DATABASE IS
+      // db-staging-1", obwohl staging:database-moved sie ersetzt hatte und
+      // smart_recall sie laengst als "hidden — replaced by" fuehrte. Ist die
+      // Nachfolgerin geloescht, gilt die alte Fassung wieder (wie im Abruf).
+      const vorhandeneThemen = new Set(lessonKeys.map(k => k.slice('cachly:lesson:best:'.length)));
       if (lessonKeys.length > 0) {
         const raws = await redis.mget(...lessonKeys);
         for (const raw of raws) {
-          const l = safeJsonParse<Lesson & { visibility?: string; group?: unknown } | null>(raw ?? null, null);
+          const l = safeJsonParse<Lesson & { visibility?: string; group?: unknown; ersetzt_durch?: string } | null>(raw ?? null, null);
           if (!l) continue;
           if (!sichtbarFuer(l, briefingFragender)) continue;
           briefingSichtbar.add(l.topic);
@@ -4217,6 +4225,7 @@ async function handleBrainToolInner(
           // Blosse Kategorie-Themen ("code:", "deploy:") sind ueberschriebene Reste, kein
           // Wissen — dieselbe Regel wie die Prompt-Einblendung (blosses-thema.ts).
           if (istBlossesThema(l.topic)) continue;
+          if (l.ersetzt_durch && vorhandeneThemen.has(l.ersetzt_durch)) continue;
           lessons.push(l);
         }
       }

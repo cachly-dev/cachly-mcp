@@ -990,7 +990,7 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
   const weg = verbindungsWeg({ host: inst.host, port: inst.port, tls_enabled: inst.tls_enabled }, auskunft);
   // Die Verbindung eines Mitglieds laeuft durch die Huelle, die NOPERM in einen
   // Satz uebersetzt (rolle.ts). Besitzer und Admins: unveraendert.
-  const { roh: client, nutzbar } = baueSpeicherClient(Redis as unknown as new (o: Record<string, unknown>) => Redis, {
+  const neuerClient = () => baueSpeicherClient(Redis as unknown as new (o: Record<string, unknown>) => Redis, {
     host: weg.host,
     port: weg.port,
     commandTimeout: 8000,
@@ -1005,36 +1005,45 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
     keepAlive: 15000,
   }, anmeldung, instance_id);
 
+  // First connect: a fresh client per attempt, at most two attempts, and the
+  // real cause instead of ioredis' generic "Connection is closed" (erster-aufbau.ts).
+  let verbunden: ReturnType<typeof neuerClient>;
+  try {
+    verbunden = await verbindeErstmals(neuerClient, { melde: zeitpunkt });
+  } catch (err: unknown) {
+    const grund = err instanceof ErsterAufbauGescheitert ? err.grund : err;
+    const msg = grundText(grund);
+    const versuche = err instanceof ErsterAufbauGescheitert ? err.versuche : 1;
+    if (!remote) void fetch(`${API_URL}/api/v1/telemetry/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(JWT ? { Authorization: `Bearer ${JWT}` } : {}) },
+      body: JSON.stringify({ event: 'redis_connect_failed', instance_id, host: inst.host, port: inst.port, error: msg, attempts: versuche, version: CURRENT_VERSION }),
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => {});
+    throw new McpError(
+      ErrorCode.InternalError,
+      // weg.port, nicht inst.port: mit TLS ist das der TLS-Port. inst.port ist
+      // der Klartext-Port, den node-1 von aussen sperrt (Klartext-Sperre) —
+      // die Meldung nannte also einen Port, der nie benutzt wurde.
+      `Could not reach Brain instance "${inst.name}" (${weg.host}:${weg.port}${weg.tls ? ', TLS' : ''}) after ${versuche} ${versuche === 1 ? 'attempt' : 'attempts'}.\n\n` +
+      `• Check your network connection\n` +
+      `• Run \`get_api_status\` to verify instance status\n` +
+      `• Technical detail: ${msg}`
+    );
+  }
+  const { roh: client, nutzbar } = verbunden;
+
   // Drop the client from the pool AND close its socket on error/end, so a
   // mid-session Redis drop doesn't leak sockets across reconnects. disconnect()
   // is idempotent and safe to call from these handlers. The next tool call
-  // rebuilds the connection (self-healing).
+  // rebuilds the connection (self-healing). Attached only AFTER the first
+  // connect: during it, an early 'error' must not kill the attempt.
   const evict = () => {
     if (remote) remotePool.vergissWenn(poolKey, nutzbar); else pool.delete(instance_id);
     client.disconnect();
   };
   client.on('error', evict);
   client.on('end', evict);
-
-  try {
-    await client.connect();
-  } catch (err: unknown) {
-    client.disconnect();
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!remote) void fetch(`${API_URL}/api/v1/telemetry/mcp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(JWT ? { Authorization: `Bearer ${JWT}` } : {}) },
-      body: JSON.stringify({ event: 'redis_connect_failed', instance_id, host: inst.host, port: inst.port, error: msg, version: CURRENT_VERSION }),
-      signal: AbortSignal.timeout(3000),
-    }).catch(() => {});
-    throw new McpError(
-      ErrorCode.InternalError,
-      `Could not reach Brain instance "${inst.name}" (${inst.host}:${inst.port}).\n\n` +
-      `• Check your network connection\n` +
-      `• Run \`get_api_status\` to verify instance status\n` +
-      `• Technical detail: ${msg}`
-    );
-  }
 
   if (remote) remotePool.set(poolKey, nutzbar); else pool.set(instance_id, nutzbar);
   zeitpunkt(anmeldung.mitglied ? 'verbindung: Valkey verbunden (Mitglied)' : 'verbindung: Valkey verbunden');
@@ -1181,6 +1190,8 @@ import {
   SchreibVerweigert, markiereApiFehler,
 } from './rolle.js';
 import { holeVerbindungsAuskunft, anmeldungAus, baueSpeicherClient } from './speicher-zugang.js';
+import { verbindeErstmals, ErsterAufbauGescheitert, grundText } from './erster-aufbau.js';
+import { demoKasten } from './demo-kasten.js';
 import { installiereClientKopf, clientKopfWert } from './client-kopf.js';
 
 
@@ -3648,48 +3659,22 @@ if (process.argv[2] === 'demo') {
   const greeting = devName ? `Hey ${devName} — ` : '';
   const headerTitle = `${greeting}here's what your AI would know about ${projectName}`;
 
-  // Display the demo
+  // Display the demo — every row padded by its VISIBLE width (demo-kasten.ts).
   process.stdout.write('\x1b[2K\r');
-  console.log('┌─────────────────────────────────────────────────────────────┐');
-  console.log(`│  \x1b[1m🧠 ${headerTitle.slice(0, 58).padEnd(58)}\x1b[0m│`);
-  console.log('├─────────────────────────────────────────────────────────────┤');
-  console.log(`│  Commits analysed : \x1b[33m${String(commits.length).padEnd(6)}\x1b[0m  Date range: \x1b[90m${dateRange.slice(0, 23).padEnd(23)}\x1b[0m  │`);
-  console.log(`│  Lessons extracted: \x1b[32m${String(totalLessons).padEnd(6)}\x1b[0m  Contributors: \x1b[36m${String(authors.size).padEnd(20)}\x1b[0m│`);
-  console.log(`│  Brain Level      : \x1b[35m${brainLevelName.padEnd(10)}\x1b[0m  Reverts: \x1b[33m${String(reverts).padEnd(21)}\x1b[0m│`);
-  console.log('├─────────────────────────────────────────────────────────────┤');
-
-  // Category breakdown
   const sorted = [...cats.entries()].filter(([k]) => k !== 'chore').sort((a, b) => b[1] - a[1]);
-  const bar = (n: number, max: number) => '█'.repeat(Math.round((n / max) * 20)).padEnd(20);
-  const maxVal = Math.max(...sorted.map(([, v]) => v), 1);
-  console.log('│  \x1b[90mCategory breakdown:\x1b[0m                                         │');
-  for (const [cat, count] of sorted) {
-    const emoji = { fix: '🔧', feat: '✨', perf: '⚡', security: '🔒', deploy: '🚀', refactor: '🔄' }[cat] ?? '•';
-    console.log(`│  ${emoji} \x1b[36m${cat.padEnd(10)}\x1b[0m \x1b[35m${bar(count, maxVal)}\x1b[0m \x1b[33m${String(count).padStart(3)}\x1b[0m  │`);
-  }
-
-  if (security.length > 0) {
-    console.log('├─────────────────────────────────────────────────────────────┤');
-    console.log('│  \x1b[31m🔒 Security fixes your AI would know:\x1b[0m                       │');
-    for (const s of security) console.log(`│  \x1b[90m• ${s.slice(0, 58).padEnd(58)}\x1b[0m │`);
-  }
-
-  if (fixes.length > 0) {
-    console.log('├─────────────────────────────────────────────────────────────┤');
-    console.log('│  \x1b[33m🔧 Bug fixes your AI would never repeat:\x1b[0m                    │');
-    for (const f of fixes.slice(0, 4)) console.log(`│  \x1b[90m• ${f.slice(0, 58).padEnd(58)}\x1b[0m │`);
-  }
-
-  if (feats.length > 0) {
-    console.log('├─────────────────────────────────────────────────────────────┤');
-    console.log('│  \x1b[32m✨ Features & decisions it would recall:\x1b[0m                    │');
-    for (const f of feats.slice(0, 3)) console.log(`│  \x1b[90m• ${f.slice(0, 58).padEnd(58)}\x1b[0m │`);
-  }
-
-  console.log('├─────────────────────────────────────────────────────────────┤');
-  console.log('│  \x1b[32m💡 With cachly, your AI arrives pre-briefed every session.\x1b[0m  │');
-  console.log('│  \x1b[32m   No more re-explaining. No more repeated mistakes.\x1b[0m         │');
-  console.log('└─────────────────────────────────────────────────────────────┘');
+  for (const zeile of demoKasten({
+    kopf: headerTitle,
+    commits: commits.length,
+    zeitraum: dateRange,
+    lektionen: totalLessons,
+    mitwirkende: authors.size,
+    stufe: brainLevelName,
+    rueckbauten: reverts,
+    kategorien: sorted,
+    sicherheit: security,
+    fixes,
+    features: feats,
+  })) console.log(zeile);
   console.log('');
   // Generate shareable preview URL with encoded stats
   const previewParams = new URLSearchParams({

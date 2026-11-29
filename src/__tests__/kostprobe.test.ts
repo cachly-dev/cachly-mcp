@@ -74,7 +74,7 @@ describe('Was der Nutzer liest', () => {
 
   it('sagt bei der letzten Kostprobe, dass es die letzte war', () => {
     const text = kostprobeHinweis('causal_trace', KOSTPROBEN_JE_WERKZEUG, 'https://x/billing');
-    expect(text).toContain('letzte');
+    expect(text).toContain('last free run');
     expect(text).toContain('https://x/billing');
   });
 
@@ -86,6 +86,20 @@ describe('Was der Nutzer liest', () => {
     expect(text).toContain('https://x/billing');
     // Und es muss dabeistehen, dass der Gratis-Kern bleibt — sonst liest es
     // sich wie eine Wegnahme.
-    expect(text.toLowerCase()).toContain('gratis');
+    expect(text.toLowerCase()).toContain('free memory');
+  });
+
+  it('spricht Englisch wie der Rest der Antwort — kein deutscher Satz unter causal_trace', () => {
+    // Film D, 28.11.2026: unter einer englischen causal_trace-Antwort stand
+    // "Kostprobe: ... ist eine Premium-Funktion. Noch 2 freie Laeufe".
+    const texte = [
+      kostprobeHinweis('causal_trace', 1, 'https://x/billing'),
+      kostprobeHinweis('causal_trace', KOSTPROBEN_JE_WERKZEUG, 'https://x/billing'),
+      schrankeNachKostproben('causal_trace', 'Root-cause tracing.', 'https://x/billing'),
+    ];
+    for (const text of texte) {
+      expect(text).not.toMatch(/[äöüÄÖÜß]/);
+      expect(text).not.toMatch(/\b(Kostprobe|Premium-Funktion|Noch|deine|Weiter|Gratis)\b/);
+    }
   });
 });
