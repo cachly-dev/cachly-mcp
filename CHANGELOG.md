@@ -7,6 +7,19 @@
 
 ---
 
+## [0.11.0] – 2026-11-30 — *"Speaks the July 2026 protocol too, and the old one exactly as before."*
+
+The MCP specification 2026-07-28 removed the `initialize` handshake: every request carries its protocol version and the client's capabilities in `_meta`, and a server must answer `server/discover`. A client that only speaks the new revision could not use this server: the official TypeScript SDK 2.4.0 client with `pin: '2026-07-28'` stopped after 557 ms with `ERA_NEGOTIATION_FAILED`. The server now serves both revisions from the same process (stdio) and the same endpoint (HTTP).
+
+- **Old clients: no change.** A message without a protocol version in `_meta` goes to the SDK exactly as before: `initialize` still negotiates 2024-10-07 to 2025-11-25, results carry no new fields. Measured: `tools/list` after `initialize` returns 27 tools in 33,263 bytes, the same as 0.10.292.
+- **New clients, without `initialize`:** `server/discover` answers with `supportedVersions: ["2026-07-28"]`, the capabilities, the instructions and the server in `_meta["io.modelcontextprotocol/serverInfo"]`. Every result carries `resultType: "complete"`; `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` and `server/discover` also carry `ttlMs: 0` and `cacheScope: "private"` (no caching, the default of the official SDK). `tools/list` for a new client: 27 tools in 33,553 bytes (+290 bytes, +0.9 %).
+- **Errors of the new revision:** an unknown version gets `-32022` with `supported: ["2026-07-28"]`; a `_meta` without `io.modelcontextprotocol/clientCapabilities` gets `-32602`; `ping`, `initialize` and `logging/setLevel` sent as new-revision requests get `-32601`, because the new revision removed them.
+- **HTTP (remote server):** a POST with the header `MCP-Protocol-Version: 2026-07-28` is served per request and answered as `application/json`. `Mcp-Method` and, for `tools/call`, `Mcp-Name` must match the body (the `=?base64?…?=` form is decoded), otherwise `400` with `-32020`. An unknown method gets `404` with `-32601`, a notification `202`. Sign-in is unchanged and applies to both revisions: `tools/call` without a key or token still gets `401` with `WWW-Authenticate`.
+- **Checked with the official TypeScript SDK 2.4.0 client:** stdio and HTTP, modes default, `auto` and `pin: '2026-07-28'`. All three connect; `auto` and `pin` now land on the new revision.
+- **Not included:** `subscriptions/listen` (the server sends no change notifications), multi round-trip input requests (the server asks the client nothing), the Tasks extension, `outputSchema` and tool annotations. In the new revision the server cannot ask the client for its folders (roots); it uses the environment and the working directory, as it already did for clients without roots.
+- **Why still `@modelcontextprotocol/sdk` 1.x:** the 1.x line does not know 2026-07-28. The 2.x packages do, but their upgrade guide also lists changes for old clients (unanswered malformed frames, error messages without the `MCP error <code>:` prefix, `403` for `Origin: null`, `listChanged: true` added to declared capabilities). This release keeps old clients byte for byte and handles only messages that name the new revision (`src/zwei-epochen.ts`).
+- No change to the tool schema.
+
 ## [0.10.292] – 2026-11-29 — *"What the demo film showed, fixed."*
 
 Four faults that the screen recordings for a demo film made visible (real output of 0.10.283, test Brain with made-up lessons).

@@ -49,10 +49,12 @@ describe('Connector-Logo', () => {
   });
 });
 describe('Quelltext', () => {
-  it('index.ts nutzt serverInfo an beiden Stellen und beantworteLogo im Handler', async () => {
+  it('index.ts nutzt serverInfo an allen drei Stellen und beantworteLogo im Handler', async () => {
     const { readFileSync } = await import('node:fs');
     const q = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
-    expect(q.match(/serverInfo\(CURRENT_VERSION\)/g)?.length).toBe(2);
+    // Drei Stellen: die zwei Server-Aufbauten (initialize) und seit 0.11.0 die
+    // neue Protokoll-Epoche (EPOCHEN, server/discover und _meta jedes Ergebnisses).
+    expect(q.match(/serverInfo\(CURRENT_VERSION\)/g)?.length).toBe(3);
     expect(q).toContain('beantworteLogo(req, res, url.pathname)');
     expect(q).not.toContain("{ name: 'cachly-mcp', version: CURRENT_VERSION }");
   });

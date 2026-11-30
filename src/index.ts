@@ -832,6 +832,9 @@ import {
   tokenFehlerText, KEIN_BRAIN_TEXT, brauchtAnmeldung, WERKZEUG_BRAUCHT_ANMELDUNG, MAX_RUMPF_OHNE_ANMELDUNG,
 } from './remote-oauth.js';
 import { serverInfo, beantworteLogo } from './remote-logo.js';
+import {
+  ZweiEpochenTransport, bedieneNeueHttpAnfrage, istNeueHttpAnfrage, type ClientKennung, type EpochenEinstellung,
+} from './zwei-epochen.js';
 import { ZWEIT_MODELL } from './rangfolge-stellschrauben.js';
 
 // ── Search Engine (imported from search.ts) ─────────────────────────────────
@@ -2223,21 +2226,42 @@ function makeServer(): Server {
 function merkeClientNachHandshake(s: Server): void {
   const vorher = s.oninitialized;
   s.oninitialized = () => {
-    let client: { name?: string; version?: string } | undefined;
-    try { client = s.getClientVersion(); setzeClientKennung(client?.name, client?.version); } catch { /* ohne Kennung bleibt 'unbekannt' */ }
-    // Einmal je Prozess: „der Server wurde verbunden“. Bis heute sah man nur,
-    // dass Plugins sich selbst melden — nicht, ob eine KI den Server ueberhaupt
-    // startet. Erst diese Zahl trennt „nie verbunden“ von „verbunden, aber nie
-    // gefragt“ (19.10.2026: null fremde Abrufe, Ursache sonst nicht messbar).
-    if (!_verbundenGemeldet) {
-      _verbundenGemeldet = true;
-      sendFunnelEvent('mcp_verbunden', { client: String(client?.name ?? 'unbekannt').slice(0, 60), client_version: String(client?.version ?? '').slice(0, 30) });
-    }
-    // Firmenregeln vorladen: die erste Werkzeugantwort wartet dann im Normalfall 0 s.
-    if (!istMehrmandant() && _defaultInstanceId) void holeRegeln(_defaultInstanceId, regelAbruf);
+    let client: ClientKennung | undefined;
+    try { client = s.getClientVersion(); } catch { /* ohne Kennung bleibt 'unbekannt' */ }
+    clientErkannt(client);
     vorher?.();
   };
 }
+
+/**
+ * Ein Client hat sich vorgestellt: alter Weg per initialize, neuer Weg
+ * (2026-07-28) per `_meta` je Anfrage. Beide landen hier, damit Kennung,
+ * Verbunden-Zaehler und das Vorladen der Firmenregeln nicht vom Protokoll abhaengen.
+ */
+function clientErkannt(client: ClientKennung | undefined): void {
+  setzeClientKennung(client?.name, client?.version);
+  // Einmal je Prozess: „der Server wurde verbunden“. Bis heute sah man nur,
+  // dass Plugins sich selbst melden — nicht, ob eine KI den Server ueberhaupt
+  // startet. Erst diese Zahl trennt „nie verbunden“ von „verbunden, aber nie
+  // gefragt“ (19.10.2026: null fremde Abrufe, Ursache sonst nicht messbar).
+  if (!_verbundenGemeldet) {
+    _verbundenGemeldet = true;
+    sendFunnelEvent('mcp_verbunden', { client: String(client?.name ?? 'unbekannt').slice(0, 60), client_version: String(client?.version ?? '').slice(0, 30) });
+  }
+  // Firmenregeln vorladen: die erste Werkzeugantwort wartet dann im Normalfall 0 s.
+  if (!istMehrmandant() && _defaultInstanceId) void holeRegeln(_defaultInstanceId, regelAbruf);
+}
+
+/**
+ * Was die neue Protokoll-Epoche (2026-07-28) ueber diesen Server wissen muss.
+ * Dieselben Werte wie beim alten initialize — eine Quelle, nicht zwei.
+ */
+const EPOCHEN: EpochenEinstellung = {
+  serverInfo: () => serverInfo(CURRENT_VERSION),
+  faehigkeiten: () => CAPABILITIES,
+  anweisungen: () => mcpAnweisungen(),
+  beiClient: clientErkannt,
+};
 
 const server = new Server(
   serverInfo(CURRENT_VERSION),
@@ -5843,6 +5867,53 @@ if (httpPort) {
 
         // ── 3. Die Anfrage laeuft IM Kontext: alles, was sie startet, erbt ihn. ──
         const bediene = async (): Promise<void> => {
+          // ── Neue Epoche (2026-07-28): erkennbar am Kopf MCP-Protocol-Version,
+          //    den jeder neue Client bei JEDEM POST setzt. Ohne diesen Kopf laeuft
+          //    alles wie bisher ueber das SDK. Die Anmeldung oben gilt fuer beide.
+          if (istNeueHttpAnfrage(req.method, req.headers['mcp-protocol-version'])) {
+            let rumpf = vorgelesen;
+            if (rumpf === undefined) {
+              const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
+              if (roh === undefined) {
+                res.writeHead(413, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null }));
+                return;
+              }
+              try {
+                rumpf = JSON.parse(roh);
+              } catch {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error: Invalid JSON' }, id: null }));
+                return;
+              }
+            }
+            // Schliesst der Client die Verbindung vor der Antwort, ist das der Abbruch.
+            const abbruch = new AbortController();
+            res.on('close', () => { if (!res.writableEnded) abbruch.abort(); });
+            try {
+              const a = await bedieneNeueHttpAnfrage({
+                rumpf,
+                koepfe: {
+                  version: req.headers['mcp-protocol-version'],
+                  methode: req.headers['mcp-method'],
+                  name: req.headers['mcp-name'],
+                },
+                baueServer: makeServer,
+                einstellung: EPOCHEN,
+                abbruch: abbruch.signal,
+              });
+              if (res.headersSent || res.destroyed) return;
+              res.writeHead(a.status, a.koepfe);
+              res.end(a.rumpf);
+            } catch (err) {
+              process.stderr.write(`cachly-mcp HTTP (2026-07-28): ${(err as Error).message}\n`);
+              if (!res.headersSent) {
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message }, id: null }));
+              }
+            }
+            return;
+          }
           // JEDE Anfrage bekommt einen eigenen Server samt Transport.
           //
           // Vorher gab es genau einen, beim Start erzeugt. Ein MCP-Server laesst
@@ -5884,7 +5955,10 @@ if (httpPort) {
 } else {
   // ── stdio mode (default for local editor use) ───────────────────────────
   richteStufe2Ein();
-  const transport = new StdioServerTransport();
+  // Beide Protokoll-Epochen auf einer Leitung (zwei-epochen.ts): alte
+  // Nachrichten gehen unveraendert an das SDK, neue (2026-07-28) werden
+  // erkannt, server/discover beantwortet und die Antworten nachgestempelt.
+  const transport = new ZweiEpochenTransport(new StdioServerTransport(), EPOCHEN);
   zeitpunkt('start: Module geladen, stdio verbinden');
   await server.connect(transport);
 
