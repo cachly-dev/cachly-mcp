@@ -7,6 +7,17 @@
 
 ---
 
+## [0.11.2] – 2026-11-30 — *"Says which tools only read."*
+
+Every tool in the catalog now carries MCP tool annotations: a short `title`, `readOnlyHint`, `destructiveHint` (for tools that write) and `openWorldHint`. Before, no tool had any, so hosts had to assume the worst: ChatGPT treats a tool without `readOnlyHint` as a write action and asks for confirmation on every call, including `smart_recall`. The Claude connector directory requires "a `title` and a `readOnlyHint` or `destructiveHint` annotation" on every tool.
+
+- **Read only (13):** `smart_recall`, `recall_best_solution`, `recall_context`, `list_remembered`, `causal_trace`, `brain_predict`, `semantic_search`, `brain_search`, `brain_doctor`, `team_recall`, `cache_get`, `roadmap_list`, `roadmap_next`.
+- **Writes, keeps the old version (8, `destructiveHint: false`):** `session_start`, `session_end`, `session_handoff`, `learn_from_attempts`, `team_learn`, `brain_from_git`, `index_project`, `roadmap_add`. Updating a lesson keeps every earlier version in its history (90 days, up to 100 per topic); `brain_from_git` only writes topics that do not exist yet.
+- **Overwrites or deletes (6, `destructiveHint: true`):** `remember_context`, `forget_context`, `cache_set`, `roadmap_update`, `autopilot`, and the `cachly_tool` dispatcher, because it also reaches tools that delete and tools that call other services (`openWorldHint: true`). All other tools have `openWorldHint: false`: they only work on your own brain, cache or project.
+- **Cost:** the tool list grows by 2,642 bytes (27 tools, +7.9 %), sent with every request. A test keeps the growth at or below 2,700 bytes. `CACHLY_PROFILE=lean` and `CACHLY_PROFILE=recall` carry the hints too, at their smaller size.
+- Hints describe behaviour; they do not enforce it. Sign-in and permissions on the server are unchanged.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.1] – 2026-11-30 — *"Checks where a browser request comes from."*
 
 The MCP specification (Streamable HTTP, security warning) requires: "Servers MUST validate the Origin header on all incoming connections to prevent DNS rebinding attacks. If the Origin header is present and invalid, servers MUST respond with HTTP 403 Forbidden." The HTTP mode (the remote server at `mcp.cachly.dev`) did not check the header. This applies only to HTTP mode; stdio is unchanged.

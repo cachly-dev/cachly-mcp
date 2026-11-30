@@ -1167,6 +1167,7 @@ import { eigeneFassung, pruefeNeueFassung, holeNeueFassungHinweis } from './neue
 import { beiStdinEnde } from './stdin-ende.js';
 import { merkeWerkzeugAufruf, starteBrandWachhund } from './brand-wachhund.js';
 import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
+import { mitHinweisen } from './werkzeug-hinweise.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
@@ -2186,7 +2187,10 @@ const listToolsHandler = async () => {
       `cachly: ${unbekannteKernnamen.length} Kernwerkzeug(e) gibt es gar nicht: ${unbekannteKernnamen.join(', ')}`,
     );
   }
-  return { tools: katalog };
+  // Hinweise (title, readOnlyHint, destructiveHint, openWorldHint) fuer Hosts:
+  // Claude-Verzeichnis verlangt sie, ChatGPT fragt ohne readOnlyHint bei jedem
+  // Aufruf nach (werkzeug-hinweise.ts).
+  return { tools: mitHinweisen(katalog) };
 };
 
 // Bewusst Funktionsdeklarationen statt const: makeServer() steht weiter oben
