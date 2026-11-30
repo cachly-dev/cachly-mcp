@@ -94,6 +94,19 @@ Gemini CLI also follow the server's own instructions; Cline, Continue and Zed re
 rule file. You can also add the server by hand (see [Manual Setup](#manual-setup)).
 </details>
 
+## Agent Skills in the plugin
+
+The plugin carries four Agent Skills in `skills/`. Claude loads a skill only when its description matches the task.
+
+| Skill | What it does |
+|-------|--------------|
+| `cachly-first-ten-minutes` | From a fresh install to the first lesson: seed from git history, recall for the current task, save the first fix. |
+| `cachly-debug-with-history` | Look up earlier causes and fixes (`causal_trace`, `recall_best_solution`) before debugging, then record the result. |
+| `cachly-team-memory` | Share lessons with author names, onboard a teammate, hand work to the next session. Team Brains need the Team plan ([pricing](https://cachly.dev/pricing?utm_source=claude-skill&utm_medium=plugin&utm_campaign=readme)). |
+| `cachly-obsidian-vault` | Keep lessons as Markdown notes in an Obsidian vault with the [cachly Obsidian plugin](https://community.obsidian.md/plugins/cachly). |
+
+The skills contain no code and make no network calls of their own. They only tell Claude which cachly tools to call, and in what order.
+
 ## Remote MCP (HTTP)
 
 `https://mcp.cachly.dev/mcp` opens **your own** Brain. Nothing to install. Send your API key
