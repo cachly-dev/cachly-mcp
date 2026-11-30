@@ -7,6 +7,17 @@
 
 ---
 
+## [0.11.1] – 2026-11-30 — *"Checks where a browser request comes from."*
+
+The MCP specification (Streamable HTTP, security warning) requires: "Servers MUST validate the Origin header on all incoming connections to prevent DNS rebinding attacks. If the Origin header is present and invalid, servers MUST respond with HTTP 403 Forbidden." The HTTP mode (the remote server at `mcp.cachly.dev`) did not check the header. This applies only to HTTP mode; stdio is unchanged.
+
+- **No `Origin` header: no change.** Claude Code, Cursor, VS Code and the connectors of claude.ai and ChatGPT do not run in a browser and send no `Origin`. Their requests run exactly as before.
+- **Allowed:** `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` on any port (your own machine, for example the MCP Inspector against a local server); `https://claude.ai`, `https://claude.com`, `https://chatgpt.com`, `https://chat.openai.com`; and every origin listed in the new setting `MCP_ALLOWED_ORIGINS` (comma-separated, form `https://host[:port]`). An invalid entry stops the server at startup.
+- **Everything else gets `403`** with a JSON-RPC error without `id` (`Forbidden: Origin not allowed`), before sign-in and for both protocol revisions, on `POST`, `GET` and `DELETE` of `/mcp`. This includes `Origin: null`, an origin with a path and two `Origin` headers. The rejected value is not echoed. Each rejected origin is logged once per process (at most 200), so a client that needs an entry in `MCP_ALLOWED_ORIGINS` shows up.
+- **Not affected:** `/health` and the OAuth metadata under `/.well-known/oauth-protected-resource` stay public.
+- **Not included:** a check of the `Host` header, and CORS preflight (`OPTIONS /mcp` still answers `405`, so browser pages on other origins cannot call the server, as before).
+- No change to the tool schema.
+
 ## [0.11.0] – 2026-11-30 — *"Speaks the July 2026 protocol too, and the old one exactly as before."*
 
 The MCP specification 2026-07-28 removed the `initialize` handshake: every request carries its protocol version and the client's capabilities in `_meta`, and a server must answer `server/discover`. A client that only speaks the new revision could not use this server: the official TypeScript SDK 2.4.0 client with `pin: '2026-07-28'` stopped after 557 ms with `ERA_NEGOTIATION_FAILED`. The server now serves both revisions from the same process (stdio) and the same endpoint (HTTP).

@@ -832,6 +832,7 @@ import {
   tokenFehlerText, KEIN_BRAIN_TEXT, brauchtAnmeldung, WERKZEUG_BRAUCHT_ANMELDUNG, MAX_RUMPF_OHNE_ANMELDUNG,
 } from './remote-oauth.js';
 import { serverInfo, beantworteLogo } from './remote-logo.js';
+import { leseErlaubteHerkuenfte, pruefeHerkunft } from './origin-pruefung.js';
 import {
   ZweiEpochenTransport, bedieneNeueHttpAnfrage, istNeueHttpAnfrage, type ClientKennung, type EpochenEinstellung,
 } from './zwei-epochen.js';
@@ -5744,6 +5745,12 @@ if (httpPort) {
     `cachly-mcp HTTP: OAuth ${oauth.resource} -> ${oauth.aussteller}, ` +
     `Unterschrift ${oauth.jwksUrl ? 'hier geprueft' : 'nur in der API geprueft (MCP_OAUTH_JWKS_URL=aus)'}\n`,
   );
+  // Origin-Pruefung (origin-pruefung.ts): Ein kaputter Eintrag in MCP_ALLOWED_ORIGINS bricht den Start ab.
+  const erlaubteHerkuenfte = leseErlaubteHerkuenfte(process.env.MCP_ALLOWED_ORIGINS);
+  process.stderr.write(`cachly-mcp HTTP: Origin-Pruefung an, ${erlaubteHerkuenfte.size} Herkuenfte erlaubt plus localhost\n`);
+  // Jede abgelehnte Herkunft steht einmal je Prozess im Log, damit ein echter
+  // Client auffaellt, der freigeschaltet werden muss. Hoechstens 200 Stueck.
+  const gemeldeteHerkuenfte = new Set<string>();
   const { createServer } = await import('node:http');
   /**
    * Jede 401 sagt error="invalid_token" und nennt die Metadaten (RFC 9728, 5.1):
@@ -5791,6 +5798,19 @@ if (httpPort) {
       return;
     }
     if (url.pathname === '/mcp' || url.pathname === '/') {
+      // ── 0. Origin: ein Browser mit fremder Herkunft bekommt 403 (Spezifikation,
+      //       Schutz gegen DNS-Rebinding). Vor der Anmeldung und vor beiden
+      //       Epochen. Ohne Origin-Kopf aendert sich nichts. ──
+      const herkunft = pruefeHerkunft(req.headersDistinct?.origin ?? req.headers.origin, erlaubteHerkuenfte);
+      if (herkunft.art === 'abgelehnt') {
+        if (!gemeldeteHerkuenfte.has(herkunft.herkunft) && gemeldeteHerkuenfte.size < 200) {
+          gemeldeteHerkuenfte.add(herkunft.herkunft);
+          process.stderr.write(`cachly-mcp HTTP: Origin abgelehnt (${herkunft.grund}): ${herkunft.herkunft}\n`);
+        }
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Forbidden: Origin not allowed' }, id: null }));
+        return;
+      }
       // Caddy setzt X-Real-IP auf die TCP-Adresse des Aufrufers. Die ganze
       // Anfrage, auch die Schluesselpruefung, laeuft mit dieser Adresse.
       const aufrufer = leseAufruferIp(req.headers['x-real-ip'], req.socket.remoteAddress);
