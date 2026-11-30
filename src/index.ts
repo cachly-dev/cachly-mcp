@@ -53,6 +53,7 @@ const _isMain = process.argv[1] != null &&
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { normalisiereAccept, setzeAccept } from './http-accept.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   CallToolRequestSchema,
@@ -5827,7 +5828,7 @@ if (httpPort) {
             : bearer.grund === 'mehrfach' ? 'Der Authorization-Kopf darf nur einmal vorkommen.'
             : bearer.grund === 'kein-bearer' ? 'Nur "Authorization: Bearer <Schluessel oder Token>" wird akzeptiert.'
             : bearer.grund === 'aussteller' ? tokenFehlerText('aussteller')
-            : 'Das ist kein cachly-API-Schluessel (er beginnt mit cky_). Neuen holen: ' + cachlyUrl('/setup-ai', 'setup');
+            : 'That is not a cachly API key (keys start with cky_). Get a new one: ' + cachlyUrl('/setup-ai', 'setup');
           return abweisen(res, 401, grund);
         }
         // ── Ohne Kopf: Lazy Authentication (seit 20.11.2026). ──
@@ -5945,7 +5946,11 @@ if (httpPort) {
           // ging durch, jeder weitere endete mit 500 und leerem Rumpf. Siehe die
           // Begruendung bei makeServer().
           const s = makeServer();
-          const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+          // Accept-Kopf tolerant lesen: Clients, die nur application/json (oder gar
+          // nichts) senden, bekamen 406. Dann antwortet der Transport mit einfachem JSON.
+          const accept = normalisiereAccept(req.method, req.headers.accept);
+          if (accept.aendern) setzeAccept(req, accept.accept);
+          const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: accept.nurJson });
           // Aufraeumen, sobald die Antwort durch ist — sonst haelt jede Anfrage
           // ihren Server fest und der Speicher waechst mit jedem Aufruf.
           res.on('close', () => {

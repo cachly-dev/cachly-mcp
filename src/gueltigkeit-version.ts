@@ -702,7 +702,20 @@ export function leereVersionsSpeicher(): void {
 // 4. Urteil und Herabstufen
 // ═══════════════════════════════════════════════════════════════════════════
 
-export interface Abweichung { angabe: string; hier: string }
+/** `darueber`: der Bereich liegt ueber dem installierten Stand — ein Update wuerde das Projekt in ihn hineinfuehren. */
+export interface Abweichung { angabe: string; hier: string; darueber?: boolean }
+
+/**
+ * Liegt der installierte Stand UNTER jeder Alternative des Bereichs? Dann tritt
+ * das Projekt durch ein Update in den Bereich ein ("@orbit/ui@>=5.0.0" bei 4.8.2).
+ * Reine Obergrenzen ("<15") und umgekehrte Intervalle zaehlen nicht.
+ */
+export function bereichLiegtDarueber(version: unknown, bereich: unknown): boolean {
+  const v = liesVersion(version);
+  const b = liesBereich(bereich);
+  if (!v || !b) return false;
+  return b.every((alt) => alt.some((i) => !i.nicht && !!i.von && vergleiche(v, i.von) < 0));
+}
 
 export type Urteil =
   | { art: 'unbekannt' }
@@ -740,7 +753,7 @@ export function beurteileGiltFuer(giltFuer: unknown, leser: Pick<VersionsLeser, 
     const passt = passtVersion(stand.version, a.bereichText);
     if (passt === null) continue;
     if (passt) geprueft.push({ angabe: a.text, paket: a.paket, hier: anzeige(stand) });
-    else abweichungen.push({ angabe: a.text, hier: anzeige(stand) });
+    else abweichungen.push({ angabe: a.text, hier: anzeige(stand), darueber: bereichLiegtDarueber(stand.version, a.bereichText) });
   }
   if (abweichungen.length > 0) {
     return {
@@ -755,6 +768,8 @@ export function beurteileGiltFuer(giltFuer: unknown, leser: Pick<VersionsLeser, 
 export interface StufeOptionen<T> {
   giltFuerVon: (t: T) => unknown;
   schluesselVon: (t: T) => string;
+  /** `outcome` der Lektion. Eine Warnung (`failure`) vor einem Update wird nicht herabgestuft. */
+  outcomeVon?: (t: T) => unknown;
   /** Wird hoechstens EINMAL und nur gerufen, wenn ein Treffer `gilt_fuer` traegt. */
   leser?: () => Pick<VersionsLeser, 'suche'>;
 }
@@ -780,7 +795,15 @@ export function stufeNachVersion<T>(
       try { leser = (o.leser ?? (() => leseProjektVersionen()))(); } catch { leserFehlt = true; }
     }
     const urteil = leser ? beurteileGiltFuer(gf, leser) : ({ art: 'unbekannt' } as Urteil);
-    if (urteil.art === 'passtNicht') {
+    // Eine Warnung, deren Bereich UEBER dem installierten Stand liegt ("nicht auf
+    // 5.x aktualisieren"), zaehlt VOR dem Update. Wer sie hinten einreiht,
+    // versteckt sie genau dann, wenn sie gebraucht wird. Ist das Projekt schon
+    // DARUEBER hinaus (Tatsache veraltet) oder die Lektion keine Warnung, bleibt
+    // es beim Herabstufen.
+    const warnungVorUpdate = urteil.art === 'passtNicht'
+      && o.outcomeVon?.(t) === 'failure'
+      && urteil.abweichungen.every((d) => d.darueber === true);
+    if (urteil.art === 'passtNicht' && !warnungVorUpdate) {
       hinweise.set(o.schluesselVon(t), urteil.text);
       hinten.push(t);
     } else {
@@ -821,6 +844,10 @@ export function stufeSucheNachProjektversion(
       try { return (JSON.parse(t.content) as { gilt_fuer?: unknown }).gilt_fuer; } catch { return undefined; }
     },
     schluesselVon: (t) => t.key,
+    outcomeVon: (t) => {
+      if (typeof t.content !== 'string' || !t.content.includes('"outcome"')) return undefined;
+      try { return (JSON.parse(t.content) as { outcome?: unknown }).outcome; } catch { return undefined; }
+    },
     leser: () => {
       const s = sucheStart(kontextDateien);
       return leseProjektVersionen(s.start, { obergrenze: s.obergrenze, ...o });
@@ -873,6 +900,7 @@ export function stufeEinblendungNachVersion<B extends { lektion: { topic?: unkno
   const r = stufeNachVersion(sortiert, {
     giltFuerVon: (b) => b.lektion.gilt_fuer,
     schluesselVon: (b) => String(b.lektion.topic ?? ''),
+    outcomeVon: (b) => b.lektion.outcome,
     leser: o.leser ?? (() => leseProjektVersionen(undefined, o)),
   });
   if (r.hinweise.size === 0) return sortiert as B[];

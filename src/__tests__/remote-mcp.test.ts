@@ -529,6 +529,35 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
   const aufruf = (name: string, args: Record<string, unknown>, kopf: Record<string, string> = {}) =>
     rpc(`${base}/mcp`, 'tools/call', { name, arguments: args }, kopf);
 
+  // Film E, 30.11.2026: Clients, die nur application/json (oder keinen Accept) senden,
+  // bekamen 406. Jetzt antwortet der Server mit einfachem JSON.
+  it('POST initialize mit nur "Accept: application/json": 200 und einfaches JSON statt 406', async () => {
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'nur-json', version: '0' } } }),
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type') ?? '').toContain('application/json');
+    expect(JSON.stringify(await r.json())).toContain('serverInfo');
+  });
+
+  it('POST initialize ganz ohne Accept-Kopf: 200', async () => {
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: '' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ohne-accept', version: '0' } } }),
+    });
+    expect(r.status).toBe(200);
+  });
+
+  it('ein Schluessel ohne cky_: 401 mit englischer Meldung', async () => {
+    const r = await rpc(`${base}/mcp`, 'tools/list', {}, { Authorization: 'Bearer kein-schluessel' });
+    expect(r.status).toBe(401);
+    expect(r.text).toContain('That is not a cachly API key (keys start with cky_)');
+    expect(r.text).not.toContain('Das ist kein');
+  });
+
   it('/health zeigt keine Suchanfragen mehr', async () => {
     const h = (await (await fetch(`${base}/health`)).json()) as Record<string, unknown>;
     expect(h.status).toBe('ok');

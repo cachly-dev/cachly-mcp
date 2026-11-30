@@ -332,6 +332,7 @@ import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '..
 import { fuerEigenenSpeicher, hinweise, istMarkiert, markiert, markierungsWarnung, markierungsWarnungAusRohwert, zaehlHinweise } from '../schreibtor.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
+import { kuerzeAnWortgrenze } from '../kuerzen.js';
 import { wartetAufFrischenBestand } from '../bestand-frische.js';
 import { leseZurueckgezogen, ruecknahmeHinweis, ruecknahmeWarnung } from '../zurueckgezogen.js';
 import { holeRegeln, regelBlock, regelHinweisEinmal, passendeRegeln, regelStandImSpeicher, markiereVertraut } from '../firmenregeln.js';
@@ -4750,7 +4751,7 @@ async function handleBrainToolInner(
             const warning = [
               `🚨 **PRE-WARNING** — Read this BEFORE starting:`,
               headline,
-              ...dangerLessons.slice(0, 3).map(l => `  ❌ \`${l.topic}\` — ${(l.what_failed ?? l.what_worked).slice(0, 80)}`),
+              ...dangerLessons.slice(0, 3).map(l => `  ❌ \`${l.topic}\` — ${kuerzeAnWortgrenze(l.what_failed ?? l.what_worked, 80)}`),
               '',
             ];
             lines.splice(2, 0, ...warning); // after '🧠 **Session Briefing**' + empty line
@@ -4778,7 +4779,7 @@ async function handleBrainToolInner(
             lines.push(`  👤 **${teamAuthor}**:`);
             for (const l of tls.slice(0, 3)) {
               const emoji = l.outcome === 'success' ? '✅' : l.outcome === 'partial' ? '⚠️' : '❌';
-              lines.push(`    ${emoji} \`${l.topic}\` — ${l.what_worked.slice(0, 80)}`);
+              lines.push(`    ${emoji} \`${l.topic}\` — ${kuerzeAnWortgrenze(l.what_worked, 80)}`);
               gezeigt.add(l.topic);
             }
             if (tls.length > 3) lines.push(`    … and ${tls.length - 3} more`);
@@ -4938,7 +4939,7 @@ async function handleBrainToolInner(
                 for (const l of catLessons) {
                   const icon = l.outcome === 'failure' ? '❌' : l.severity === 'critical' ? '🚨' : l.severity === 'major' ? '⚠️' : '✅';
                   const body = (l.outcome === 'failure' ? l.what_failed : l.what_worked) ?? '';
-                  lines.push(`    ${icon} \`${l.topic}\`${body ? ` — ${body.slice(0, 80)}` : ''}`);
+                  lines.push(`    ${icon} \`${l.topic}\`${body ? ` — ${kuerzeAnWortgrenze(body, 80)}` : ''}`);
                 }
               }
               if (newLessons.length > 20) {
@@ -5807,7 +5808,7 @@ async function handleBrainToolInner(
               const sev = ld.severity === 'critical' ? ' 🔴' : ld.severity === 'major' ? ' 🟡' : '';
               const by = ld.author ? ` · 👤 ${ld.author}` : '';
               const topic = h.key.replace('cachly:lesson:best:', '');
-              relatedLessons.push(`  - ${emoji} \`${topic}\`${sev}${by} — ${(ld.what_worked ?? '').slice(0, 100)}`);
+              relatedLessons.push(`  - ${emoji} \`${topic}\`${sev}${by} — ${kuerzeAnWortgrenze(ld.what_worked ?? '', 100)}`);
             }
           } catch { /* non-critical */ }
         }
@@ -5829,7 +5830,7 @@ async function handleBrainToolInner(
             const emoji = ld.outcome === 'success' ? '✅' : ld.outcome === 'partial' ? '⚠️' : '❌';
             const sev = ld.severity === 'critical' ? ' 🔴' : ld.severity === 'major' ? ' 🟡' : '';
             const by = ld.author ? ` · 👤 ${ld.author}` : '';
-            relatedLessons.push(`  - ${emoji} \`${topic}\`${sev}${by} — ${(ld.what_worked ?? '').slice(0, 100)}`);
+            relatedLessons.push(`  - ${emoji} \`${topic}\`${sev}${by} — ${kuerzeAnWortgrenze(ld.what_worked ?? '', 100)}`);
           }
         }
 
@@ -6497,7 +6498,7 @@ async function handleBrainToolInner(
         for (const l of failures.slice(0, 6)) {
           const sev = l.severity === 'critical' ? ' 🔴' : l.severity === 'major' ? ' 🟡' : '';
           const by = l.author ? ` · 👤 ${l.author}` : '';
-          lines.push(`  - ❌ \`${l.topic}\`${sev}${by} — ${(l.what_worked ?? '').slice(0, 100)}`);
+          lines.push(`  - ❌ \`${l.topic}\`${sev}${by} — ${kuerzeAnWortgrenze(l.what_worked ?? '', 100)}`);
         }
         lines.push(``);
       }
@@ -6506,7 +6507,7 @@ async function handleBrainToolInner(
         for (const l of successes.slice(0, 6)) {
           const emoji = l.outcome === 'partial' ? '⚠️' : '✅';
           const by = l.author ? ` · 👤 ${l.author}` : '';
-          lines.push(`  - ${emoji} \`${l.topic}\`${by} — ${(l.what_worked ?? '').slice(0, 100)}`);
+          lines.push(`  - ${emoji} \`${l.topic}\`${by} — ${kuerzeAnWortgrenze(l.what_worked ?? '', 100)}`);
         }
         lines.push(``);
       }
