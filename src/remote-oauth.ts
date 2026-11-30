@@ -282,17 +282,18 @@ export function pruefeAnsprueche(
 /** Text fuer den Menschen. Nennt nie das Token. */
 export function tokenFehlerText(f: TokenFehler): string {
   switch (f) {
-    case 'aussteller': return 'Das Token stammt nicht vom cachly-Anmeldedienst.';
-    case 'abgelaufen': return 'Die Anmeldung ist abgelaufen. Bitte neu anmelden.';
-    case 'noch-nicht-gueltig': return 'Das Token ist noch nicht gueltig (Uhrzeit pruefen).';
-    case 'zielgruppe': return 'Das Token ist nicht fuer diesen MCP-Server ausgestellt (Zielgruppe passt nicht).';
-    case 'typ': return 'Das ist kein Zugangstoken.';
-    case 'inhaber': return 'Dem Token fehlt der Inhaber.';
-    case 'algorithmus': return 'Das Token ist mit einem nicht erlaubten Verfahren unterschrieben.';
-    case 'schluessel-unbekannt': return 'Der Schluessel, mit dem das Token unterschrieben ist, ist unbekannt.';
-    case 'unterschrift': return 'Die Unterschrift des Tokens ist ungueltig.';
-    case 'jwks-fehlt': return 'Der cachly-Anmeldedienst ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.';
-    default: return 'Das Token hat keine gueltige Form.';
+    // Englisch seit 30.11.2026: diese Texte lesen Clients in aller Welt.
+    case 'aussteller': return 'The token was not issued by the cachly sign-in service.';
+    case 'abgelaufen': return 'Your sign-in has expired. Please sign in again.';
+    case 'noch-nicht-gueltig': return 'The token is not valid yet (check the clock).';
+    case 'zielgruppe': return 'The token was not issued for this MCP server (audience does not match).';
+    case 'typ': return 'This is not an access token.';
+    case 'inhaber': return 'The token has no subject.';
+    case 'algorithmus': return 'The token is signed with an algorithm that is not allowed.';
+    case 'schluessel-unbekannt': return 'The key that signed the token is unknown.';
+    case 'unterschrift': return 'The token signature is invalid.';
+    case 'jwks-fehlt': return 'The cachly sign-in service is not reachable right now. Please try again in a moment.';
+    default: return 'The token is malformed.';
   }
 }
 
@@ -480,10 +481,7 @@ export function waehleStandardBrain(body: unknown): string {
 
 /** Die Antwort auf einen Werkzeugaufruf, wenn das Konto kein laufendes Brain hat. */
 export const KEIN_BRAIN_TEXT = [
-  'Zu deinem cachly-Konto gehoert noch kein laufendes Brain.',
-  `Lege eines an oder starte es im Dashboard: ${DASHBOARD_URL}`,
-  'Danach geht es hier ohne neue Anmeldung weiter (spaetestens nach einer Minute).',
-  '',
   'Your cachly account has no running Brain yet.',
   `Create or start one in the dashboard: ${DASHBOARD_URL}`,
+  'After that it works here without signing in again (within a minute).',
 ].join('\n');

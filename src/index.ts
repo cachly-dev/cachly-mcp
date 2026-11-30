@@ -2191,7 +2191,14 @@ const listToolsHandler = async () => {
   // Hinweise (title, readOnlyHint, destructiveHint, openWorldHint) fuer Hosts:
   // Claude-Verzeichnis verlangt sie, ChatGPT fragt ohne readOnlyHint bei jedem
   // Aufruf nach (werkzeug-hinweise.ts).
-  return { tools: mitHinweisen(katalog) };
+  //
+  // Remote (mcp.cachly.dev) laufen nur Kernwerkzeuge ohne Dateizugriff
+  // (istRemoteErlaubt). Bis 30.11.2026 standen trotzdem alle in der Liste:
+  // autopilot, brain_from_git, index_project und der Verteiler scheiterten bei
+  // jedem Aufruf, und das Claude-Verzeichnis lehnt einen Verteiler ab, der Lesen
+  // und Schreiben mischt. Jetzt zeigt der Remote-Server nur, was dort laeuft.
+  const sichtbar = istMehrmandant() ? katalog.filter((w) => istRemoteErlaubt(w.name)) : katalog;
+  return { tools: mitHinweisen(sichtbar) };
 };
 
 // Bewusst Funktionsdeklarationen statt const: makeServer() steht weiter oben
@@ -2384,7 +2391,7 @@ const callToolHandler = async (request: { params: { name: string; arguments?: un
     const innen = typeof p.tool === 'string' ? p.tool : '';
     if (!innen) {
       return {
-        content: [{ type: 'text', text: 'cachly_tool braucht das Feld "tool" — den Namen des Werkzeugs.' }],
+        content: [{ type: 'text', text: 'cachly_tool needs the field "tool": the name of the tool to run.' }],
         isError: true,
       };
     }
@@ -2392,7 +2399,7 @@ const callToolHandler = async (request: { params: { name: string; arguments?: un
       .find((w) => w.name === innen);
     if (!werkzeug) {
       return {
-        content: [{ type: 'text', text: `Kein Werkzeug namens "${innen}". Die Liste steht in der Beschreibung von ${VERTEILER}.` }],
+        content: [{ type: 'text', text: `No tool named "${innen}". The list is in the description of ${VERTEILER}.` }],
         isError: true,
       };
     }
@@ -5824,9 +5831,9 @@ if (httpPort) {
         const bearer = leseBearer(req.headersDistinct?.authorization ?? req.headers.authorization, { aussteller: oauth.aussteller });
         if (bearer.art === 'abgelehnt') {
           // Der Grund nennt die Art des Fehlers, nie den Kopf.
-          const grund = bearer.grund === 'zu-lang' ? 'Der Authorization-Kopf ist zu lang.'
-            : bearer.grund === 'mehrfach' ? 'Der Authorization-Kopf darf nur einmal vorkommen.'
-            : bearer.grund === 'kein-bearer' ? 'Nur "Authorization: Bearer <Schluessel oder Token>" wird akzeptiert.'
+          const grund = bearer.grund === 'zu-lang' ? 'The Authorization header is too long.'
+            : bearer.grund === 'mehrfach' ? 'Send the Authorization header only once.'
+            : bearer.grund === 'kein-bearer' ? 'Only "Authorization: Bearer <API key or token>" is accepted.'
             : bearer.grund === 'aussteller' ? tokenFehlerText('aussteller')
             : 'That is not a cachly API key (keys start with cky_). Get a new one: ' + cachlyUrl('/setup-ai', 'setup');
           return abweisen(res, 401, grund);
@@ -5859,7 +5866,7 @@ if (httpPort) {
         }
         const instanzKopf = leseInstanzKopf(req.headers['x-cachly-instance']);
         if (instanzKopf.art === 'abgelehnt') {
-          return abweisen(res, 400, 'X-Cachly-Instance muss eine Instanz-ID (UUID) sein.');
+          return abweisen(res, 400, 'X-Cachly-Instance must be an instance ID (UUID).');
         }
         const gewaehlt = instanzKopf.art === 'ok' ? instanzKopf.instanzId : undefined;
 
@@ -5871,7 +5878,7 @@ if (httpPort) {
             kontext = baueKontext(bearer.schluessel, instanzId);
           } catch (err) {
             if (err instanceof ZugangAbgelehnt) return abweisen(res, err.httpStatus, err.message, err.retryAfterS);
-            return abweisen(res, 502, 'Die cachly-API ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.');
+            return abweisen(res, 502, 'The cachly API is not reachable right now. Please try again in a moment.');
           }
         }
         // ── 2b. Mit Zugangstoken: erst hier pruefen (Unterschrift, Zielgruppe, Ablauf),
@@ -5886,7 +5893,7 @@ if (httpPort) {
               return err.grund === 'jwks-fehlt' ? abweisen(res, 502, err.message) : abweisen(res, 401, err.message);
             }
             if (err instanceof ZugangAbgelehnt) return abweisen(res, err.httpStatus, err.message, err.retryAfterS);
-            return abweisen(res, 502, 'Die cachly-API ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.');
+            return abweisen(res, 502, 'The cachly API is not reachable right now. Please try again in a moment.');
           }
         }
 

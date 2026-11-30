@@ -431,13 +431,13 @@ export function baueZugangsAufloeser(
 
   const zuVieleAnfragen = (r: { retryAfterS?: number }): ZugangAbgelehnt => {
     const s = r.retryAfterS && r.retryAfterS > 0 ? Math.min(Math.ceil(r.retryAfterS), 3600) : 60;
-    return new ZugangAbgelehnt(429, `Die cachly-API begrenzt gerade die Anfragen. Bitte in ${s} s erneut versuchen.`, s);
+    return new ZugangAbgelehnt(429, `The cachly API is rate-limiting requests right now. Please try again in ${s} s.`, s);
   };
 
   async function ohneMerker(schluessel: string, instanzKopf: string | undefined, anmeldung: boolean): Promise<string> {
     const abgelehnt = anmeldung
-      ? 'Die cachly-API hat die Anmeldung abgelehnt (abgelaufen oder widerrufen). Bitte neu anmelden.'
-      : 'Der Schluessel wurde abgelehnt (ungueltig, abgelaufen oder widerrufen).';
+      ? 'The cachly API rejected your sign-in (expired or revoked). Please sign in again.'
+      : 'The API key was rejected (invalid, expired or revoked). Get a new one: https://cachly.dev/setup-ai';
     if (instanzKopf) {
       const r = await abruf(`/api/v1/instances/${instanzKopf}`, schluessel);
       if (r.status === 429) throw zuVieleAnfragen(r);
@@ -446,17 +446,17 @@ export function baueZugangsAufloeser(
       // 403 und 404 bewusst gleich: wer fremde Instanz-IDs probiert, erfaehrt nichts.
       if (r.status === 403 || r.status === 404) {
         throw new ZugangAbgelehnt(403, anmeldung
-          ? 'Dein Konto hat keinen Zugriff auf die angegebene Instanz (Kopf X-Cachly-Instance).'
-          : 'Dieser Schluessel gilt nicht fuer die angegebene Instanz (Kopf X-Cachly-Instance).');
+          ? 'Your account has no access to the instance in the X-Cachly-Instance header.'
+          : 'This API key is not valid for the instance in the X-Cachly-Instance header.');
       }
-      throw new ZugangAbgelehnt(502, `Die cachly-API antwortete mit ${r.status}; bitte spaeter erneut versuchen.`);
+      throw new ZugangAbgelehnt(502, `The cachly API answered ${r.status}. Please try again in a moment.`);
     }
     const r = await abruf('/api/v1/instances', schluessel);
     if (r.status === 429) throw zuVieleAnfragen(r);
     if (r.status === 401) throw new ZugangAbgelehnt(401, abgelehnt);
     if (anmeldung) {
       if (r.status !== 200) {
-        throw new ZugangAbgelehnt(502, `Die cachly-API antwortete mit ${r.status}; bitte spaeter erneut versuchen.`);
+        throw new ZugangAbgelehnt(502, `The cachly API answered ${r.status}. Please try again in a moment.`);
       }
       // Claude.ai und ChatGPT koennen keinen Instanzkopf setzen: der Server waehlt
       // nach einer festen Regel (waehleStandardBrain). Kein Brain ist kein Fehler
@@ -466,12 +466,12 @@ export function baueZugangsAufloeser(
     if (r.status === 403) {
       throw new ZugangAbgelehnt(
         400,
-        'Dieser Schluessel ist an ein einzelnes Brain gebunden und darf keine Instanzliste lesen. ' +
-          'Setze den Kopf "X-Cachly-Instance: <Instanz-ID>" (die ID steht im Dashboard unter cachly.dev/instances).',
+        'This API key is bound to a single Brain and cannot list instances. ' +
+          'Set the header "X-Cachly-Instance: <instance-id>" (the ID is in the dashboard at cachly.dev/instances).',
       );
     }
     if (r.status !== 200) {
-      throw new ZugangAbgelehnt(502, `Die cachly-API antwortete mit ${r.status}; bitte spaeter erneut versuchen.`);
+      throw new ZugangAbgelehnt(502, `The cachly API answered ${r.status}. Please try again in a moment.`);
     }
     const daten = (r.body as { data?: Array<{ id?: unknown }> } | null)?.data;
     const ids = (Array.isArray(daten) ? daten : [])
@@ -479,12 +479,12 @@ export function baueZugangsAufloeser(
       .filter((id) => UUID_FORM.test(id));
     if (ids.length === 1) return ids[0];
     if (ids.length === 0) {
-      throw new ZugangAbgelehnt(400, 'Zu diesem Schluessel gehoert noch kein Brain. Lege eines an: https://cachly.dev/setup-ai');
+      throw new ZugangAbgelehnt(400, 'This API key has no Brain yet. Create one: https://cachly.dev/setup-ai');
     }
     throw new ZugangAbgelehnt(
       400,
-      `Zu diesem Schluessel gehoeren ${ids.length} Brains. Waehle eines mit dem Kopf "X-Cachly-Instance: <Instanz-ID>" ` +
-        `(Dashboard: cachly.dev/instances).`,
+      `This API key has ${ids.length} Brains. Pick one with the header "X-Cachly-Instance: <instance-id>" ` +
+        `(dashboard: cachly.dev/instances).`,
     );
   }
 
@@ -509,7 +509,7 @@ export function baueZugangsAufloeser(
         if (opt?.grenze) {
           const g = opt.grenze.zaehle(aufruferIp || 'unbekannt');
           if (!g.erlaubt) {
-            throw new ZugangAbgelehnt(429, `Zu viele Schluesselpruefungen von dieser Adresse. Bitte in ${g.retryAfterS} s erneut versuchen.`, g.retryAfterS);
+            throw new ZugangAbgelehnt(429, `Too many key checks from this address. Please try again in ${g.retryAfterS} s.`, g.retryAfterS);
           }
         }
         p = ohneMerker(schluessel, instanzKopf, art?.anmeldung === true)
@@ -545,20 +545,21 @@ export function baueZugangsAufloeser(
  * Kopf kommt, liest hier, was fehlt.
  * Nennt nie einen Schluessel.
  */
+// Englisch seit 30.11.2026 (Product-Hunt-Start): vorher stand der deutsche Satz
+// vorn, und englische Clients lasen ihn zuerst.
 export const ANLEITUNG_OHNE_KOPF = [
-  'Dieser Remote-MCP-Server braucht deine Anmeldung oder deinen cachly-Schluessel, damit er DEIN Brain oeffnet.',
-  'The remote MCP server needs your sign-in or your cachly API key to open YOUR Brain.',
+  'This remote MCP server needs your sign-in or your cachly API key to open YOUR Brain.',
   '',
-  'Claude.ai / ChatGPT: Konnektor mit der URL https://mcp.cachly.dev/mcp hinzufuegen und mit dem cachly-Konto anmelden (OAuth).',
+  'Claude.ai / ChatGPT: add a connector with the URL https://mcp.cachly.dev/mcp and sign in with your cachly account (OAuth).',
   '',
-  'Mit festem Kopf / with a fixed header:',
-  '1. Schluessel holen / get a key: https://cachly.dev/setup-ai',
-  '2. Kopf setzen / set the header, zum Beispiel / for example:',
+  'With a fixed header:',
+  '1. Get an API key: https://cachly.dev/setup-ai',
+  '2. Set the header, for example:',
   '   claude mcp add --transport http cachly https://mcp.cachly.dev/mcp --header "Authorization: Bearer <key>"',
-  '   (Cursor / VS Code: "url" und "headers" in der mcp.json, siehe https://cachly.dev/docs)',
-  '3. Mehrere Brains im Konto? Zusaetzlich / more than one Brain? Add: --header "X-Cachly-Instance: <instance-id>"',
+  '   (Cursor / VS Code: "url" and "headers" in mcp.json, see https://cachly.dev/docs)',
+  '3. More than one Brain in your account? Add: --header "X-Cachly-Instance: <instance-id>"',
   '',
-  'Lieber lokal, ohne Kopf: npx @cachly-dev/mcp-server@latest autopilot',
+  'Prefer local, without a header: npx @cachly-dev/mcp-server@latest autopilot',
 ].join('\n');
 
 /** Kernwerkzeuge, die trotzdem nicht remote laufen, weil sie den Rechner des Servers anfassen. */
@@ -572,7 +573,8 @@ export const NUR_LOKAL_WERKZEUGE: ReadonlySet<string> = new Set([
  * Im HTTP-Modus laufen nur die Kernwerkzeuge (Gedaechtnis, Roadmap, Cache, Team) ohne
  * die lokalen. Der lange Schwanz (team.ts, fedbrain.ts, ...) ist NICHT freigegeben:
  * jedes dort ungeprueft freigegebene Werkzeug waere ein neuer Weg zu Dateien oder
- * Zustand des Servers. Die Liste der Werkzeuge bleibt trotzdem vollstaendig sichtbar.
+ * Zustand des Servers. Seit 30.11.2026 zeigt tools/list im HTTP-Modus auch nur diese
+ * Werkzeuge (listToolsHandler in index.ts); vorher standen alle drin und scheiterten.
  */
 export function istRemoteErlaubt(name: string): boolean {
   return KERNWERKZEUGE.includes(name) && !NUR_LOKAL_WERKZEUGE.has(name);
@@ -583,10 +585,9 @@ export const PFAD_ARGUMENTE: readonly string[] = ['workspace_path', 'repo_path',
 
 export function nurLokalText(name: string): string {
   return (
-    `Das Werkzeug "${name}" ist ueber den Remote-Server (mcp.cachly.dev) nicht verfuegbar: ` +
-    `es liest Dateien auf deinem Rechner oder gehoert nicht zu den Kernwerkzeugen. ` +
-    `Lokal geht es: npx @cachly-dev/mcp-server@latest autopilot. ` +
-    `/ "${name}" is not available on the remote server; run the local server for it.`
+    `The tool "${name}" is not available on the remote server (mcp.cachly.dev): ` +
+    `it reads files on your machine or is not one of the core tools. ` +
+    `Run the local server for it: npx @cachly-dev/mcp-server@latest autopilot`
   );
 }
 
@@ -603,8 +604,8 @@ export function bereinigeArgumente(
   if (typeof gegeben === 'string' && gegeben.trim() !== '' && gegeben.trim().toLowerCase() !== instanzId) {
     return {
       fehler:
-        'Die Instanz in instance_id ist nicht die, die dieser Schluessel freigibt. ' +
-        'Lass instance_id weg: dieser Server nimmt immer das Brain des Schluessels (oder des Kopfs X-Cachly-Instance).',
+        'The instance in instance_id is not the one this key opens. ' +
+        'Leave instance_id out: this server always uses the Brain of your key (or of the X-Cachly-Instance header).',
     };
   }
   const sauber: Record<string, unknown> = { ...args };

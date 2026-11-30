@@ -419,7 +419,7 @@ describe('Zugang aufloesen mit Anmeldung', () => {
   it('API sagt 401: Anmeldung abgelaufen, der Text nennt das Token nicht', async () => {
     const z = baueZugangsAufloeser(async () => ({ status: 401, body: null }));
     const f = await z.loese(TOKEN, undefined, undefined, { anmeldung: true }).catch((e: Error) => e);
-    expect((f as Error).message).toMatch(/neu anmelden/);
+    expect((f as Error).message).toMatch(/sign in again/);
     expect((f as Error).message).not.toContain(TOKEN);
   });
 

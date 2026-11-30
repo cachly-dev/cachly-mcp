@@ -161,7 +161,7 @@ describe('Zugang aufloesen: die API entscheidet', () => {
     const viele = baueZugangsAufloeser(async () => liste([INST_1, INST_2]));
     await expect(viele.loese(KEY_A, undefined)).rejects.toThrow(/X-Cachly-Instance/);
     const keine = baueZugangsAufloeser(async () => liste([]));
-    await expect(keine.loese(KEY_A, undefined)).rejects.toThrow(/noch kein Brain/);
+    await expect(keine.loese(KEY_A, undefined)).rejects.toThrow(/has no Brain yet/);
   });
 
   it('gebundener Schluessel (Liste 403): Hinweis auf den Kopf, kein Absturz', async () => {
@@ -213,7 +213,7 @@ describe('Zugang aufloesen: die API entscheidet', () => {
     t = ZUGANG_TTL_MS - 1;
     await expect(z.loese(KEY_A, undefined)).resolves.toBe(INST_1); // noch im Fenster
     t = ZUGANG_TTL_MS + 1;
-    await expect(z.loese(KEY_A, undefined)).rejects.toThrow(/abgelehnt/);
+    await expect(z.loese(KEY_A, undefined)).rejects.toThrow(/was rejected/);
     expect(aufrufe).toBe(2);
   });
 
@@ -653,7 +653,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     // INST_2 ist neuer, laeuft aber nicht; INST_3 laeuft, ist aelter. Gewaehlt: INST_1.
     for (const fremd of [INST_2, INST_3]) {
       const r = await aufruf('smart_recall', { query: 'x', instance_id: fremd }, { Authorization: `Bearer ${t}` });
-      expect(sseOderJson(r.text).result!.content![0].text!).toContain('nicht die, die dieser Schluessel freigibt');
+      expect(sseOderJson(r.text).result!.content![0].text!).toContain('is not the one this key opens');
     }
   });
 
@@ -664,7 +664,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     expect(r.status).toBe(200);
     const antwort = sseOderJson(r.text).result!;
     expect(antwort.isError).toBe(true);
-    expect(antwort.content![0].text).toContain('kein laufendes Brain');
+    expect(antwort.content![0].text).toContain('has no running Brain');
     expect(antwort.content![0].text).toContain('https://cachly.dev/instances');
   });
 
@@ -692,7 +692,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     const t = unterschreibe(anmeldung, zugangsAnsprueche('https://evil.example/realms/test', RESSOURCE, 'mit-brains'));
     const r = await rpc(`${base}/mcp`, 'tools/list', {}, { Authorization: `Bearer ${t}` });
     expect(r.status).toBe(401);
-    expect((JSON.parse(r.text) as { error: { message: string } }).error.message).toContain('nicht vom cachly-Anmeldedienst');
+    expect((JSON.parse(r.text) as { error: { message: string } }).error.message).toContain('not issued by the cachly sign-in service');
   });
 
   it('die API lehnt das Token ab (widerrufen): 401 invalid_token, damit der Client neu anmeldet', async () => {
@@ -735,7 +735,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     const r = await aufruf('smart_recall', { query: 'x', instance_id: INST_2 }, { Authorization: `Bearer ${KEY_A}` });
     expect(r.status).toBe(200);
     const text = sseOderJson(r.text).result!.content![0].text!;
-    expect(text).toContain('nicht die, die dieser Schluessel freigibt');
+    expect(text).toContain('is not the one this key opens');
   });
 
   it('gueltiger Schluessel: kein Anmelde-Ablauf, kein Anlegen eines Kontos (Fund der Live-Probe)', async () => {
@@ -747,9 +747,9 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
   it('Werkzeuge mit Dateizugriff laufen nicht, Pfade werden nicht gelesen', async () => {
     const r = await aufruf('brain_from_git', { repo_path: '/' }, { Authorization: `Bearer ${KEY_A}` });
     const text = sseOderJson(r.text).result!.content![0].text!;
-    expect(text).toContain('nicht verfuegbar');
+    expect(text).toContain('is not available on the remote server');
     const r2 = await aufruf('index_project', { dir: '/' }, { Authorization: `Bearer ${KEY_A}` });
-    expect(sseOderJson(r2.text).result!.content![0].text!).toContain('nicht verfuegbar');
+    expect(sseOderJson(r2.text).result!.content![0].text!).toContain('is not available on the remote server');
   });
 
   it('API antwortet 429: der Aufrufer bekommt 429 mit Retry-After, kein 502', async () => {
@@ -784,7 +784,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     const r = await rpc(`${base}/mcp`, 'tools/list', {}, { Authorization: `Bearer ${KEY_A}`, 'X-Real-IP': '198.51.100.50' });
     expect(r.status).toBe(200);
     const z = await aufruf('smart_recall', { query: 'x', instance_id: INST_2 }, { Authorization: `Bearer ${KEY_A}` });
-    expect(sseOderJson(z.text).result!.content![0].text!).toContain('nicht die, die dieser Schluessel freigibt');
+    expect(sseOderJson(z.text).result!.content![0].text!).toContain('is not the one this key opens');
   });
 
   it('kein Schluessel und kein Token in stderr', () => {

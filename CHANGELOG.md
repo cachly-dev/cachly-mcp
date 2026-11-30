@@ -7,6 +7,18 @@
 
 ---
 
+## [0.11.4] – 2026-11-30 — *"The remote server lists only what it can run, in English."*
+
+- **The remote tool list shows only tools that run remotely.** On `mcp.cachly.dev`, `autopilot`, `brain_from_git` and `index_project` read files on the machine, and the `cachly_tool` dispatcher only reaches core tools; all four were listed but failed on every call. They are now left out of `tools/list` on the remote server (23 tools instead of 27). The local server is unchanged.
+- **Remote error texts are English.** Sign-in help (`401`), "no Brain yet", rate limits, instance mismatches, "not available remotely", token errors and the dispatcher's own errors used to start in German.
+- No change to tool names, descriptions or input schemas.
+
+## [0.11.3] – 2026-11-30 — *"Warnings stay up front, lines end at a word, JSON-only clients connect."*
+
+- A failure lesson whose `gilt_fuer` range lies above the installed version (for example "do not upgrade to 5" while the project is on 4.8.2) stays in front in `smart_recall` and the injection instead of ranking last.
+- Briefing lines in `session_start` (including the PRE-WARNING) end at the last whole word with "…" instead of cutting a word.
+- Remote server: a `POST` with `Accept: application/json` or no `Accept` header gets plain JSON instead of `406`. Clients that accept both types still get the event stream.
+
 ## [0.11.2] – 2026-11-30 — *"Says which tools only read."*
 
 Every tool in the catalog now carries MCP tool annotations: a short `title`, `readOnlyHint`, `destructiveHint` (for tools that write) and `openWorldHint`. Before, no tool had any, so hosts had to assume the worst: ChatGPT treats a tool without `readOnlyHint` as a write action and asks for confirmation on every call, including `smart_recall`. The Claude connector directory requires "a `title` and a `readOnlyHint` or `destructiveHint` annotation" on every tool.
