@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.6] – 2026-11-30 — *"The remote server describes its tools instead of giving orders."*
+
+- **Remote tool descriptions say what a tool does and when it fits, with no commands.** The Claude connector directory rejects descriptions that tell Claude how to behave. On `mcp.cachly.dev`, 9 of 23 listed tools now have a descriptive text (`smart_recall`, `recall_best_solution`, `recall_context`, `learn_from_attempts`, `session_end`, `session_handoff`, `roadmap_add`, `roadmap_next`, `brain_predict`). Example: "Call it FIRST at the start of every coding task" became "Useful at the start of a coding task". The server `instructions` on the remote server now explain what cachly is and which tool answers which need, without "REQUIRED FIRST STEP". The local server keeps its texts byte for byte.
+- **`demo` counts only real lessons.** A repo with the commits "init" and one fix showed "Lessons extracted: 2" above a breakdown with 1 fix. The number now leaves out `chore` commits like the breakdown does (2 becomes 1).
+- **Version hints are English.** `gilt_fuer` notes in English tool output were German ("gilt fuer next@<15, hier 15.2.0"). They now read "applies to next@<15, here 15.2.0", and the banner reads "NOT VERIFIED FOR THIS VERSION". Format errors for `gilt_fuer` input are English too.
+- No change to tool names, input schemas or the local tool descriptions.
+
 ## [0.11.5] – 2026-11-30 — *"Google Antigravity is a supported editor."*
 
 - **`init --editor antigravity` writes a working config.** It creates `.agents/mcp_config.json` with `mcpServers.cachly` (on Windows `cmd /c npx`, elsewhere `npx`; no API key in the file) and the rule block in `AGENTS.md`.

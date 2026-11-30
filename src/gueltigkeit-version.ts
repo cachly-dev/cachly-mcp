@@ -231,10 +231,10 @@ const PRAEFIX: Record<string, Oekosystem> = { npm: 'npm', go: 'go', python: 'pyt
 
 /** Eine Angabe lesen. Der Fehlertext sagt, WAS an dieser Angabe nicht stimmt. */
 export function liesAngabe(roh: unknown): { angabe: Angabe } | { fehler: string } {
-  if (typeof roh !== 'string') return { fehler: 'keine Zeichenkette' };
+  if (typeof roh !== 'string') return { fehler: 'not a string' };
   const glatt = roh.replace(/\s+/g, ' ').trim();
-  if (!glatt) return { fehler: 'leer' };
-  if (glatt.length > BEREICH_MAX_ZEICHEN + 80) return { fehler: 'zu lang' };
+  if (!glatt) return { fehler: 'empty' };
+  if (glatt.length > BEREICH_MAX_ZEICHEN + 80) return { fehler: 'too long' };
 
   let rest = glatt;
   let oekosystem: Oekosystem | null = null;
@@ -244,11 +244,11 @@ export function liesAngabe(roh: unknown): { angabe: Angabe } | { fehler: string 
     rest = rest.slice(pf[0].length);
   }
   const at = rest.indexOf('@', 1);
-  if (at < 0) return { fehler: 'es fehlt "@bereich" (Form: paket@bereich)' };
+  if (at < 0) return { fehler: 'missing "@range" (form: package@range)' };
   const paket = rest.slice(0, at).trim();
   const bereichText = rest.slice(at + 1).trim();
-  if (!paket || !/^[@A-Za-z0-9._~/+-]+$/.test(paket)) return { fehler: 'Paketname unlesbar' };
-  if (!liesBereich(bereichText)) return { fehler: `Bereich "${bereichText.slice(0, 40)}" unlesbar` };
+  if (!paket || !/^[@A-Za-z0-9._~/+-]+$/.test(paket)) return { fehler: 'package name unreadable' };
+  if (!liesBereich(bereichText)) return { fehler: `range "${bereichText.slice(0, 40)}" unreadable` };
   return { angabe: { text: glatt, oekosystem, paket, bereichText } };
 }
 
@@ -273,7 +273,7 @@ export function pruefeGiltFuer(eingabe: unknown): GiltFuerPruefung {
     if ('fehler' in l) {
       fehler.push(`"${String(e).slice(0, 60)}": ${l.fehler}`);
     } else if (!angaben.includes(l.angabe.text)) {
-      if (angaben.length >= GILT_FUER_MAX) fehler.push(`"${l.angabe.text.slice(0, 60)}": mehr als ${GILT_FUER_MAX} Angaben`);
+      if (angaben.length >= GILT_FUER_MAX) fehler.push(`"${l.angabe.text.slice(0, 60)}": more than ${GILT_FUER_MAX} entries`);
       else angaben.push(l.angabe.text);
     }
   }
@@ -723,7 +723,7 @@ export type Urteil =
   | { art: 'passtNicht'; abweichungen: Abweichung[]; text: string };
 
 function anzeige(s: PaketStand): string {
-  return s.ab ? `ab ${s.version} laut ${s.quelle}` : s.version;
+  return s.ab ? `from ${s.version} per ${s.quelle}` : s.version;
 }
 
 function listeAus(giltFuer: unknown): unknown[] {
@@ -759,7 +759,7 @@ export function beurteileGiltFuer(giltFuer: unknown, leser: Pick<VersionsLeser, 
     return {
       art: 'passtNicht',
       abweichungen,
-      text: abweichungen.map((d) => `gilt fuer ${d.angabe}, hier ${d.hier}`).join('; '),
+      text: abweichungen.map((d) => `applies to ${d.angabe}, here ${d.hier}`).join('; '),
     };
   }
   return geprueft.length > 0 ? { art: 'passt', geprueft } : { art: 'unbekannt' };
@@ -864,7 +864,7 @@ export function versionsNotizen(sichtbar: ReadonlyArray<{ key: string }>, hinwei
     const h = hinweise.get(t.key);
     if (h) {
       out.push(
-        `⚠️ \`${t.key.replace('cachly:lesson:best:', '')}\` ${h} — passt nicht zu den Versionen dieses Projekts, steht deshalb hinter den passenden Treffern.`,
+        `⚠️ \`${t.key.replace('cachly:lesson:best:', '')}\` ${h} — does not match this project's versions, so it ranks after the matching results.`,
       );
     }
   }
@@ -880,12 +880,12 @@ export function versionsBanner(giltFuer: unknown, o: LeseOptionen & { leser?: Pi
   } catch { urteil = { art: 'unbekannt' }; }
   const liste = listeAus(giltFuer).filter((x): x is string => typeof x === 'string').join(', ');
   if (urteil.art === 'passtNicht') {
-    return `⚠️ **GILT NICHT FUER DIESEN STAND** — ${urteil.text}. Der Text unten bleibt lesbar, ist fuer diese Version aber nicht gesichert.`;
+    return `⚠️ **NOT VERIFIED FOR THIS VERSION** — ${urteil.text}. The text below stays readable, but it is not confirmed for this version.`;
   }
   if (urteil.art === 'passt') {
-    return `📦 Gilt fuer ${liste} — passt zu diesem Projekt (${urteil.geprueft.map((g) => `${g.paket} ${g.hier}`).join(', ')}).`;
+    return `📦 Applies to ${liste} — matches this project (${urteil.geprueft.map((g) => `${g.paket} ${g.hier}`).join(', ')}).`;
   }
-  return `📦 Gilt fuer ${liste} — die Version in diesem Projekt ist nicht bekannt.`;
+  return `📦 Applies to ${liste} — the version in this project is unknown.`;
 }
 
 /**

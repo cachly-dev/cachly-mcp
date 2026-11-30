@@ -81,6 +81,21 @@ export function zaehleLektionen(subjects: readonly string[]): number {
   return themen.size;
 }
 
+/**
+ * Lektionen, die `demo` zeigt: wie zaehleLektionen, aber ohne `chore`. Die
+ * Aufschluesselung im Kasten blendet chore aus ("init", "wip", "update"); die
+ * Zahl darueber muss dieselben Commits meinen, sonst steht dort "Lessons
+ * extracted: 2" und darunter nur ein Fix (0.11.4, Repo mit "init" + einem Fix).
+ */
+export function zaehleDemoLektionen(subjects: readonly string[]): number {
+  const themen = new Set<string>();
+  for (const s of subjects) {
+    if (!s || commitArt(s) === 'chore') continue;
+    themen.add(lektionsThema(s));
+  }
+  return themen.size;
+}
+
 /** Rueckbau: die Betreffzeile beginnt mit "Revert" (so schreibt sie `git revert`). */
 export function istRueckbau(subject: string): boolean {
   return /^\s*["']?revert\b/i.test(subject);

@@ -1169,6 +1169,7 @@ import { beiStdinEnde } from './stdin-ende.js';
 import { merkeWerkzeugAufruf, starteBrandWachhund } from './brand-wachhund.js';
 import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { mitHinweisen } from './werkzeug-hinweise.js';
+import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
@@ -1184,7 +1185,7 @@ import {
 import { netBalance } from './ambient-recall.js';
 import { handleShareTool } from './handlers/share.js';
 import { handleVizTool } from './handlers/viz.js';
-import { commitArt, istRueckbau, zaehleLektionen } from './commit-art.js';
+import { commitArt, istRueckbau, zaehleDemoLektionen } from './commit-art.js';
 import type { Instance } from './handlers/brain.js';
 
 // ── Tools (imported from tools.ts) ─────────────────────────────────────────
@@ -2082,7 +2083,7 @@ session_start gives a briefing at the start of a session; it does not replace sm
  * Im HTTP-Betrieb gibt es keine Platte je Konto: dort nie.
  */
 export function mcpAnweisungen(instanzId: string = _defaultInstanceId): string {
-  if (istMehrmandant()) return CACHLY_MCP_INSTRUCTIONS;
+  if (istMehrmandant()) return REMOTE_ANWEISUNGEN;
   const zeile = regelAnweisungsZeile(instanzId);
   return zeile ? `${CACHLY_MCP_INSTRUCTIONS}\n\n${zeile}` : CACHLY_MCP_INSTRUCTIONS;
 }
@@ -2198,7 +2199,7 @@ const listToolsHandler = async () => {
   // jedem Aufruf, und das Claude-Verzeichnis lehnt einen Verteiler ab, der Lesen
   // und Schreiben mischt. Jetzt zeigt der Remote-Server nur, was dort laeuft.
   const sichtbar = istMehrmandant() ? katalog.filter((w) => istRemoteErlaubt(w.name)) : katalog;
-  return { tools: mitHinweisen(sichtbar) };
+  return { tools: mitHinweisen(istMehrmandant() ? mitRemoteBeschreibungen(sichtbar) : sichtbar) };
 };
 
 // Bewusst Funktionsdeklarationen statt const: makeServer() steht weiter oben
@@ -3690,11 +3691,11 @@ if (process.argv[2] === 'demo') {
     if (c.author) authors.add(c.author);
   }
 
-  // Gezaehlt wie brain_from_git: eine Lektion je Thema, leere Betreffzeilen
-  // nicht. Hier stand frueher "Commits minus chore" und daneben eine
+  // Eine Lektion je Thema; leere Betreffzeilen und chore ("init") nicht, wie in
+  // der Aufschluesselung darunter. Hier stand frueher "Commits minus chore" und daneben eine
   // geschaetzte Stundenzahl ("Time wasted re-explaining", 45 Minuten je
   // Werktag seit dem ersten Commit). Beides war keine Zaehlung.
-  const totalLessons = zaehleLektionen(commits.map(c => c.subject));
+  const totalLessons = zaehleDemoLektionen(commits.map(c => c.subject));
   const dateRange = `${commits[commits.length - 1]?.date ?? '?'} → ${commits[0]?.date ?? '?'}`;
 
   // Brain Level based on total lessons (matches Go ComputeBrainLevel thresholds)

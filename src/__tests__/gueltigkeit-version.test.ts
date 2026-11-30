@@ -404,12 +404,12 @@ describe('beurteileGiltFuer / stufeNachVersion', () => {
 
   it('passtNicht nennt Angabe UND die Version des Projekts', () => {
     const u = beurteileGiltFuer(['next@<15'], leserMit({ next: { version: '15.2.0' } }));
-    expect(u).toMatchObject({ art: 'passtNicht', text: 'gilt fuer next@<15, hier 15.2.0' });
+    expect(u).toMatchObject({ art: 'passtNicht', text: 'applies to next@<15, here 15.2.0' });
   });
 
   it('eine nur deklarierte Grenze wird als solche benannt', () => {
     const u = beurteileGiltFuer(['next@<15'], leserMit({ next: { version: '15.2.0', ab: true, quelle: 'package.json' } }));
-    expect(u).toMatchObject({ art: 'passtNicht', text: 'gilt fuer next@<15, hier ab 15.2.0 laut package.json' });
+    expect(u).toMatchObject({ art: 'passtNicht', text: 'applies to next@<15, here from 15.2.0 per package.json' });
   });
 
   it('mehrere Angaben gelten zusammen; nur die verletzten werden genannt', () => {
@@ -449,7 +449,7 @@ describe('beurteileGiltFuer / stufeNachVersion', () => {
     const r = stufeNachVersion(treffer, opt(() => leserMit({ next: { version: '15.2.0' } })));
     expect(r.treffer.map((t) => t.name)).toEqual(['b-ohne', 'd-passt', 'e-unbekannt', 'a-alt', 'c-alt']);
     expect([...r.hinweise.keys()]).toEqual(['a-alt', 'c-alt']);
-    expect(r.hinweise.get('a-alt')).toBe('gilt fuer next@<15, hier 15.2.0');
+    expect(r.hinweise.get('a-alt')).toBe('applies to next@<15, here 15.2.0');
     expect(r.treffer).toHaveLength(treffer.length);
   });
 

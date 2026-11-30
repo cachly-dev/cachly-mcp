@@ -67,7 +67,7 @@ describe('Warnung vor dem Update (gilt_fuer ueber dem installierten Stand)', () 
     const a = await suche();
     expect(warnungVorn(a).w).toBeGreaterThanOrEqual(0);
     expect(warnungVorn(a).vorn).toBe(true);
-    expect(a).not.toContain('`deps:orbit-ui-pin` gilt fuer');
+    expect(a).not.toContain('`deps:orbit-ui-pin` applies to');
   });
 
   it('KONTROLLE: Projekt schon DRUEBER hinaus (6.1.0, Bereich >=5 <6): wird weiter herabgestuft', async () => {
@@ -75,7 +75,7 @@ describe('Warnung vor dem Update (gilt_fuer ueber dem installierten Stand)', () 
     projektMit('6.1.0');
     const a = await suche();
     expect(warnungVorn(a).vorn).toBe(false);
-    expect(a).toContain('`deps:orbit-ui-pin` gilt fuer @orbit/ui@>=5.0.0 <6');
+    expect(a).toContain('`deps:orbit-ui-pin` applies to @orbit/ui@>=5.0.0 <6');
   });
 
   it('KONTROLLE: keine Warnung (success) mit Bereich ueber dem Stand: wird weiter herabgestuft', async () => {
@@ -83,7 +83,7 @@ describe('Warnung vor dem Update (gilt_fuer ueber dem installierten Stand)', () 
     projektMit('4.8.2');
     const a = await suche();
     expect(warnungVorn(a).vorn).toBe(false);
-    expect(a).toContain('`deps:orbit-ui-pin` gilt fuer');
+    expect(a).toContain('`deps:orbit-ui-pin` applies to');
   });
 
   it('KONTROLLE: Version unbekannt (Paket fehlt im Projekt): keine Aenderung, Warnung vorn', async () => {
@@ -92,7 +92,7 @@ describe('Warnung vor dem Update (gilt_fuer ueber dem installierten Stand)', () 
     leereVersionsSpeicher();
     const a = await suche();
     expect(warnungVorn(a).vorn).toBe(true);
-    expect(a).not.toContain('gilt fuer @orbit/ui');
+    expect(a).not.toContain('applies to @orbit/ui');
   });
 
 

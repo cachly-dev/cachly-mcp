@@ -3,7 +3,7 @@
  *
  * Der Fall: "next@<15" steht an einer Lektion, das Projekt hat next 15.2.0.
  * Die Lektion bleibt auffindbar, steht aber hinter den passenden Treffern und
- * traegt den Hinweis "gilt fuer next@<15, hier 15.2.0". Lektionen OHNE
+ * traegt den Hinweis "applies to next@<15, here 15.2.0". Lektionen OHNE
  * gilt_fuer aendern sich nicht — und lesen auch keine Datei.
  */
 
@@ -117,7 +117,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     stelleProjektAuf(projekt); // Ordner ohne Manifest: Versionen unbekannt
     const antwort = await suche('plugh Router-Cache Navigation dreissig Sekunden Cache');
     expect(reihenfolge(antwort).altZuerst).toBe(true);
-    expect(antwort).not.toContain('passt nicht zu den Versionen');
+    expect(antwort).not.toContain("does not match this project's versions");
   });
 
   it('next 15: die alte Fassung steht HINTER der neuen und traegt den Hinweis — bleibt aber im Abruf', async () => {
@@ -129,8 +129,8 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     expect(r.a, 'die alte Fassung darf nicht verschwinden').toBeGreaterThanOrEqual(0);
     expect(r.n).toBeGreaterThanOrEqual(0);
     expect(r.altZuerst).toBe(false);
-    expect(antwort).toContain('`next:router-cache-alt` gilt fuer next@<15, hier ab 15.2.0 laut package.json');
-    expect(antwort).toContain('passt nicht zu den Versionen dieses Projekts');
+    expect(antwort).toContain('`next:router-cache-alt` applies to next@<15, here from 15.2.0 per package.json');
+    expect(antwort).toContain("does not match this project's versions");
     expect(gelesen(), 'Gegenstueck zum Test ohne gilt_fuer: hier WIRD gelesen').toBe(true);
     // Die passende Fassung bekommt keinen Hinweis
     expect(antwort).not.toContain('`next:router-cache-neu` gilt fuer');
@@ -142,7 +142,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     stelleProjektAuf(projekt);
     const antwort = await suche('plugh Router-Cache Navigation dreissig Sekunden Cache');
     expect(reihenfolge(antwort).altZuerst).toBe(true);
-    expect(antwort).toContain('`next:router-cache-neu` gilt fuer next@>=15, hier ab 14.2.3 laut package.json');
+    expect(antwort).toContain('`next:router-cache-neu` applies to next@>=15, here from 14.2.3 per package.json');
     expect(antwort).not.toContain('`next:router-cache-alt` gilt fuer');
   });
 
@@ -153,7 +153,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     writeFileSync(join(projekt, 'node_modules', 'next', 'package.json'), JSON.stringify({ name: 'next', version: '15.3.1' }));
     stelleProjektAuf(projekt);
     const antwort = await suche('plugh Router-Cache Navigation dreissig Sekunden Cache');
-    expect(antwort).toContain('gilt fuer next@<15, hier 15.3.1');
+    expect(antwort).toContain('applies to next@<15, here 15.3.1');
   });
 
   it('Monorepo: die Kontextdatei bestimmt das Paket (apps/web hat next 14, die Wurzel next 15)', async () => {
@@ -168,7 +168,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     });
     expect(reihenfolge(mitDatei).altZuerst).toBe(true);
     expect(mitDatei).not.toContain('`next:router-cache-alt` gilt fuer');
-    expect(mitDatei).toContain('`next:router-cache-neu` gilt fuer next@>=15, hier ab 14.1.0');
+    expect(mitDatei).toContain('`next:router-cache-neu` applies to next@>=15, here from 14.1.0');
   });
 
   it('KEIN gilt_fuer im Bestand: die Antwort bleibt unmarkiert und es wird keine Ablage angelegt', async () => {
@@ -179,7 +179,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     expect(gelesen()).toBe(false);
     const antwort = await suche('plugh Router-Cache dreissig Sekunden');
     expect(antwort).toContain('next:cache-a');
-    expect(antwort).not.toContain('passt nicht zu den Versionen');
+    expect(antwort).not.toContain("does not match this project's versions");
     expect(antwort).not.toContain('gilt fuer');
     // Nichts gelesen, nichts geschrieben: die Ablage haette hier entstehen muessen, wenn gelesen worden waere
     expect(gelesen()).toBe(false);
@@ -193,7 +193,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     stelleProjektAuf(projekt);
     const antwort = await suche('plugh Router-Cache Navigation dreissig Sekunden Cache');
     expect(reihenfolge(antwort).altZuerst).toBe(true);
-    expect(antwort).not.toContain('passt nicht zu den Versionen');
+    expect(antwort).not.toContain("does not match this project's versions");
   });
 
   // ── recall_best_solution ──────────────────────────────────────────────────
@@ -204,20 +204,20 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     schreibePackageJson(projekt, '^15.2.0');
     stelleProjektAuf(projekt);
     const falsch = await einzeln('next:cache-alt');
-    expect(falsch).toContain('GILT NICHT FUER DIESEN STAND');
-    expect(falsch).toContain('gilt fuer next@<15, hier ab 15.2.0 laut package.json');
+    expect(falsch).toContain('NOT VERIFIED FOR THIS VERSION');
+    expect(falsch).toContain('applies to next@<15, here from 15.2.0 per package.json');
     expect(falsch).toContain('plugh Cache bleibt.'); // bleibt lesbar
 
     schreibePackageJson(projekt, '^14.2.3');
     stelleProjektAuf(projekt);
     const richtig = await einzeln('next:cache-alt');
-    expect(richtig).not.toContain('GILT NICHT FUER DIESEN STAND');
-    expect(richtig).toContain('passt zu diesem Projekt');
+    expect(richtig).not.toContain('NOT VERIFIED FOR THIS VERSION');
+    expect(richtig).toContain('matches this project');
 
     stelleProjektAuf(mkdtempSync(join(tmpdir(), 'gf-leer-')));
     const unbekannt = await einzeln('next:cache-alt');
-    expect(unbekannt).not.toContain('GILT NICHT FUER DIESEN STAND');
-    expect(unbekannt).toContain('nicht bekannt');
+    expect(unbekannt).not.toContain('NOT VERIFIED FOR THIS VERSION');
+    expect(unbekannt).toContain('the version in this project is unknown');
   });
 
   it('einzeln abgerufen ohne gilt_fuer: keine Versionszeile', async () => {
@@ -226,7 +226,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     stelleProjektAuf(projekt);
     const antwort = await einzeln('next:cache-plain');
     expect(antwort).not.toContain('Applies to');
-    expect(antwort).not.toContain('GILT NICHT');
+    expect(antwort).not.toContain('NOT VERIFIED');
   });
 
   // ── Einblendung (Hook) ────────────────────────────────────────────────────
@@ -268,7 +268,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
       expect(themen[0]).toBe('next:router-cache-neu');
       expect(themen).toContain('next:router-cache-alt'); // nicht versteckt
       const text = promptKontext(a);
-      expect(text).toContain('next:router-cache-alt [gilt fuer next@<15, hier ab 15.2.0 laut package.json]:');
+      expect(text).toContain('next:router-cache-alt [applies to next@<15, here from 15.2.0 per package.json]:');
       expect(text).not.toContain('next:router-cache-neu [');
     });
 
@@ -301,7 +301,7 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
       leereVersionsSpeicher();
       const a = await selectRelevantMitLeser(frage, lektionen, { apiUrl: 'http://127.0.0.1:9', jwt: '', instanceId: '' }, { tiefe: 0 });
       expect(a.lessons.map((l) => l.topic)[0]).toBe('next:router-cache-neu');
-      expect(promptKontext(a)).toContain('[gilt fuer next@<15, hier ab 15.2.0 laut package.json]');
+      expect(promptKontext(a)).toContain('[applies to next@<15, here from 15.2.0 per package.json]');
     });
   });
 });
