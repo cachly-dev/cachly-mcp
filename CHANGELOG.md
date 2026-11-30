@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.5] – 2026-11-30 — *"Google Antigravity is a supported editor."*
+
+- **`init --editor antigravity` writes a working config.** It creates `.agents/mcp_config.json` with `mcpServers.cachly` (on Windows `cmd /c npx`, elsewhere `npx`; no API key in the file) and the rule block in `AGENTS.md`.
+- **`autopilot` and `setup` detect Antigravity** via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or a `.agents/` folder, and `uninstall` removes the entry again.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.4] – 2026-11-30 — *"The remote server lists only what it can run, in English."*
 
 - **The remote tool list shows only tools that run remotely.** On `mcp.cachly.dev`, `autopilot`, `brain_from_git` and `index_project` read files on the machine, and the `cachly_tool` dispatcher only reaches core tools; all four were listed but failed on every call. They are now left out of `tools/list` on the remote server (23 tools instead of 27). The local server is unchanged.

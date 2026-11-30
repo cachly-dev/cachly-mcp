@@ -1,5 +1,5 @@
 /**
- * Der MCP-Eintrag `cachly` fuer Codex und Gemini CLI (GROW-018, 16.10.2026).
+ * Der MCP-Eintrag `cachly` fuer Codex, Gemini CLI und Antigravity (GROW-018, 16.10.2026).
  *
  * Beide lesen kein .mcp.json. Bis 0.10.207 bekamen sie beim Einrichten nur
  * Hooks; den MCP-Server musste jeder selbst mit `codex mcp add` bzw.
@@ -123,12 +123,14 @@ const istObjekt = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /**
- * Schreibt mcpServers.cachly in .gemini/settings.json. Eine Datei, die sich
- * nicht als reines JSON lesen laesst (Gemini erlaubt Kommentare), bleibt
- * unberuehrt — wie bei den Gemini-Hooks (ambient-hooks.ts).
+ * Schreibt mcpServers.cachly in eine JSON-Datei des Projekts. Eine Datei, die
+ * sich nicht als reines JSON lesen laesst (Kommentare), bleibt unberuehrt.
  */
-export async function installGeminiMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
-  const datei = GEMINI_SETTINGS_DATEI;
+async function schreibeMcpServersJson(
+  projectDir: string,
+  datei: string,
+  eintrag: { command: string; args: string[]; env: Record<string, string> },
+): Promise<McpEintragErgebnis> {
   const pfad = resolve(projectDir, datei);
   const roh = existsSync(pfad) ? await readFile(pfad, 'utf-8') : '';
   const text = roh.charCodeAt(0) === 0xfeff ? roh.slice(1) : roh;
@@ -143,10 +145,48 @@ export async function installGeminiMcp(projectDir: string, env: Record<string, s
   if (d.mcpServers !== undefined && !istObjekt(d.mcpServers)) {
     return { datei, status: 'skipped', grund: 'has a "mcpServers" field that is not an object' };
   }
-  const eintrag = { command: SERVER_BEFEHL, args: [...SERVER_ARGS], env };
   const neu = { ...d, mcpServers: { ...(d.mcpServers ?? {}), cachly: eintrag } };
   if (JSON.stringify(neu) === JSON.stringify(d)) return { datei, status: 'unchanged' };
   await mkdir(dirname(pfad), { recursive: true });
   await writeFile(pfad, JSON.stringify(neu, null, 2) + '\n', 'utf-8');
   return { datei, status: roh ? 'updated' : 'written' };
+}
+
+/** .gemini/settings.json: mcpServers.cachly neben den Gemini-Hooks (ambient-hooks.ts). */
+export async function installGeminiMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
+  return schreibeMcpServersJson(projectDir, GEMINI_SETTINGS_DATEI, { command: SERVER_BEFEHL, args: [...SERVER_ARGS], env });
+}
+
+// ── Google Antigravity (CLI `agy` und IDE): JSON ─────────────────────────────
+
+/**
+ * Die Projektdatei, die Antigravity liest. Gemessen am 30.11.2026 mit agy
+ * 1.5.20 unter Windows 11: `<Projekt>/.agents/mcp_config.json` mit
+ * `{"mcpServers": {"cachly": {command, args, env}}}`; agy rief damit die
+ * cachly-Werkzeuge auf. Die globale Datei laut Google-Doku ist
+ * `~/.gemini/config/mcp_config.json` — die schreibt cachly nicht.
+ */
+export const ANTIGRAVITY_MCP_DATEI = '.agents/mcp_config.json';
+
+/**
+ * Start-Befehl fuer Antigravity. Unter Windows ist `npx` eine .cmd-Datei und
+ * muss ueber `cmd /c` laufen (so gemessen); sonst `npx` direkt.
+ */
+export function antigravityServerBefehl(plattform: NodeJS.Platform = process.platform): { command: string; args: string[] } {
+  return plattform === 'win32'
+    ? { command: 'cmd', args: ['/c', SERVER_BEFEHL, ...SERVER_ARGS] }
+    : { command: SERVER_BEFEHL, args: [...SERVER_ARGS] };
+}
+
+/**
+ * Schreibt mcpServers.cachly in .agents/mcp_config.json. Kein Schluessel in der
+ * Datei: der Server holt ihn aus der Umgebung (CACHLY_JWT) oder
+ * ~/.cachly/credentials.json.
+ */
+export async function installAntigravityMcp(
+  projectDir: string,
+  env: Record<string, string>,
+  plattform: NodeJS.Platform = process.platform,
+): Promise<McpEintragErgebnis> {
+  return schreibeMcpServersJson(projectDir, ANTIGRAVITY_MCP_DATEI, { ...antigravityServerBefehl(plattform), env });
 }

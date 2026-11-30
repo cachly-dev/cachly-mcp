@@ -103,6 +103,28 @@ export function globalerEditorDa(editor: string, h: Heim, existiert: (p: string)
   return false;
 }
 
+/**
+ * Ist Google Antigravity (CLI `agy` oder IDE) auf diesem Rechner? Drei Spuren:
+ * agy.exe im Windows-Installordner (%LOCALAPPDATA%\agy\bin), `agy` in einem
+ * PATH-Ordner, ein Ordner ~/.gemini/antigravity* im Heimordner.
+ * `liste` liefert die Namen eines Ordners (nur fuer den Heim-Ordner-Test).
+ */
+export function antigravityDa(
+  h: Heim,
+  umgebung: { localAppData?: string; path?: string },
+  existiert: (p: string) => boolean,
+  liste: (p: string) => string[] = () => [],
+): boolean {
+  if (umgebung.localAppData && existiert(join(umgebung.localAppData, 'agy', 'bin', 'agy.exe'))) return true;
+  if (h.plattform === 'win32' && !umgebung.localAppData && existiert(join(h.heim, 'AppData', 'Local', 'agy', 'bin', 'agy.exe'))) return true;
+  const trenner = h.plattform === 'win32' ? ';' : ':';
+  const endungen = h.plattform === 'win32' ? ['agy.exe', 'agy.cmd', 'agy'] : ['agy'];
+  for (const ordner of (umgebung.path ?? '').split(trenner).filter(Boolean)) {
+    if (endungen.some((n) => existiert(join(ordner, n)))) return true;
+  }
+  return liste(join(h.heim, '.gemini')).some((n) => n.startsWith('antigravity'));
+}
+
 /** Der Heimordner dieses Prozesses. */
 export function diesesHeim(): Heim {
   return { heim: homedir(), plattform: process.platform, appData: process.env.APPDATA };
@@ -209,8 +231,9 @@ export async function setzeAnweisungsblock(datei: string, block: string, prefix?
 /** Alle Dateien, in die der Anweisungsblock geschrieben wird. */
 export const ANWEISUNGS_DATEIEN: readonly AnweisungsDatei[] = [
   { pfad: ['CLAUDE.md'], editoren: ['claude'], ordner: ['.claude'] },
-  // AGENTS.md lesen Codex und Zed (Zed als Rueckfall, siehe unten).
-  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed'], ordner: ['.codex'] },
+  // AGENTS.md lesen Codex, Zed (als Rueckfall, siehe unten) und Antigravity (agy
+  // hielt sich damit am 30.11.2026 an das Protokoll; `.agents/` ist sein Projektordner).
+  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity'], ordner: ['.codex', '.agents'] },
   { pfad: ['.github', 'copilot-instructions.md'], editoren: ['copilot'] },
   { pfad: ['.cursor', 'rules', 'cachly.mdc'], prefix: CURSOR_MDC_FRONTMATTER, editoren: ['cursor'], ordner: ['.cursor'] },
   { pfad: ['.windsurfrules'], editoren: ['windsurf'], ordner: ['.windsurf'] },

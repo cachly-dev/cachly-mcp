@@ -1,10 +1,11 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  codexMcpBlock, installCodexMcp, installGeminiMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
+  codexMcpBlock, installAntigravityMcp, installCodexMcp, installGeminiMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
 } from '../editor-mcp-eintrag.js';
+import { ANWEISUNGS_DATEIEN, antigravityDa, sollSchreiben } from '../projektdateien.js';
 
 /**
  * MCP-Eintrag fuer Codex (.codex/config.toml) und Gemini CLI (.gemini/settings.json),
@@ -96,5 +97,66 @@ describe('Gemini CLI: .gemini/settings.json', () => {
     const p = projekt();
     expect((await installGeminiMcp(p, ENV)).status).toBe('written');
     expect(readFileSync(join(p, '.gemini', 'settings.json'), 'utf8')).not.toContain('CACHLY_JWT');
+  });
+});
+
+describe('Antigravity: .agents/mcp_config.json', () => {
+  it('Windows: cmd /c npx; kein Schluessel in der Datei', async () => {
+    const p = projekt();
+    expect((await installAntigravityMcp(p, ENV, 'win32')).status).toBe('written');
+    const roh = readFileSync(join(p, '.agents', 'mcp_config.json'), 'utf8');
+    expect(roh).not.toContain('CACHLY_JWT');
+    expect(JSON.parse(roh)).toEqual({
+      mcpServers: { cachly: { command: 'cmd', args: ['/c', 'npx', '-y', '@cachly-dev/mcp-server@latest'], env: ENV } },
+    });
+  });
+
+  it('macOS/Linux: npx direkt; fremde Server bleiben; zweiter Lauf: unveraendert', async () => {
+    const p = projekt();
+    mkdirSync(join(p, '.agents'));
+    writeFileSync(join(p, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: { fremd: { serverUrl: 'https://x' } } }));
+    expect((await installAntigravityMcp(p, ENV, 'linux')).status).toBe('updated');
+    const d = JSON.parse(readFileSync(join(p, '.agents', 'mcp_config.json'), 'utf8'));
+    expect(d.mcpServers.fremd).toEqual({ serverUrl: 'https://x' });
+    expect(d.mcpServers.cachly).toEqual({ command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'], env: ENV });
+    expect((await installAntigravityMcp(p, ENV, 'linux')).status).toBe('unchanged');
+  });
+
+  it('Kommentare: Datei bleibt byte-gleich', async () => {
+    const p = projekt();
+    mkdirSync(join(p, '.agents'));
+    const text = '{\n  // eigene Notiz\n  "mcpServers": {}\n}\n';
+    writeFileSync(join(p, '.agents', 'mcp_config.json'), text);
+    expect((await installAntigravityMcp(p, ENV, 'linux')).status).toBe('skipped');
+    expect(readFileSync(join(p, '.agents', 'mcp_config.json'), 'utf8')).toBe(text);
+  });
+});
+
+describe('Antigravity: Erkennung', () => {
+  const win = { heim: 'C:\Users\a', plattform: 'win32' as const };
+  const lin = { heim: '/home/a', plattform: 'linux' as const };
+  it('agy.exe im LOCALAPPDATA-Ordner', () => {
+    const exe = join('C:\L', 'agy', 'bin', 'agy.exe');
+    expect(antigravityDa(win, { localAppData: 'C:\L' }, (x) => x === exe)).toBe(true);
+  });
+  it('agy in einem PATH-Ordner (Linux)', () => {
+    expect(antigravityDa(lin, { path: '/usr/bin:/opt/agy' }, (x) => x === join('/opt/agy', 'agy'))).toBe(true);
+  });
+  it('Ordner ~/.gemini/antigravity*', () => {
+    expect(antigravityDa(lin, {}, () => false, () => ['settings.json', 'antigravity-browser'])).toBe(true);
+  });
+  it('nichts da: false', () => {
+    expect(antigravityDa(lin, { path: '/usr/bin' }, () => false)).toBe(false);
+  });
+});
+
+describe('Antigravity: Regeldatei und Aufraeumen', () => {
+  it('init --editor antigravity bekommt AGENTS.md, nicht GEMINI.md', () => {
+    const f = (d: { pfad: readonly string[] }) => d.pfad.join('/');
+    const p = projekt();
+    const sollen = ANWEISUNGS_DATEIEN.filter((d) => sollSchreiben(d, p, p, existsSync, join, 'antigravity')).map(f);
+    expect(sollen).toContain('AGENTS.md');
+    expect(sollen).not.toContain('GEMINI.md');
+    expect(sollen).not.toContain('CLAUDE.md');
   });
 });

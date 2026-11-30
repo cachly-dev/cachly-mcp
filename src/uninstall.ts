@@ -12,7 +12,7 @@ import {
   CURSOR_HOOKS_DATEI, CURSOR_HOOK_DIR, GEMINI_HOOK_DIR, GEMINI_SETTINGS_DATEI,
 } from './ambient-hooks.js';
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
-import { CODEX_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
+import { ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
 import { COPILOT_ABLAGE_ORDNER } from './copilot-hook.js';
 import { credentialsPath } from './credentials.js';
 import { defaultLedgerPath, readLedger } from './ambient-ledger.js';
@@ -378,6 +378,7 @@ function planeMcp(o: PlanEingabe, plan: Plan): void {
   for (const [editor, rel] of Object.entries(EDITOR_FILES)) {
     dateien.set(rel, editor === 'continue' ? 'continue' : editor === 'zed' ? 'zed' : rel === '.vscode/mcp.json' ? 'vscode' : 'mcpServers');
   }
+  dateien.set(ANTIGRAVITY_MCP_DATEI, 'mcpServers');
   for (const [rel, format] of dateien) {
     const pfad = resolve(o.projekt, rel);
     const text = liesDatei(pfad);

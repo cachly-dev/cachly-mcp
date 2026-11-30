@@ -1113,7 +1113,7 @@ import { aussetzerLeise } from './aussetzer.js';
 import { buildClsPostCommitHook, gitHookOrdner, installClsPostCommitHook, CLS_HOOK_VERSION } from './cls-hook.js';
 import {
   CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END, EDITOR_FILES, ANWEISUNGS_DATEIEN, buildClaudeMdBlock, setzeAnweisungsblock, sollSchreiben, type SchreibErgebnis,
-  globaleMcpDatei, globalerEditorDa, diesesHeim, mcpZiel,
+  globaleMcpDatei, globalerEditorDa, antigravityDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
 import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben } from './cli-argumente.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
@@ -1138,7 +1138,7 @@ import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from 
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
-import { installCodexMcp, installGeminiMcp } from './editor-mcp-eintrag.js';
+import { installAntigravityMcp, installCodexMcp, installGeminiMcp } from './editor-mcp-eintrag.js';
 import {
   resolveApiKey, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
 } from './credentials.js';
@@ -2567,6 +2567,14 @@ export function mcpAddBefehl(editor: string, env: Record<string, string>): { bef
     return {
       befehl: `gemini mcp add -s project ${paare.map((p) => `-e ${p}`).join(' ')} cachly npx -- -y @cachly-dev/mcp-server@latest`,
       wo: '.gemini/settings.json',
+    };
+  }
+  if (editor === 'antigravity') {
+    // `agy mcp add [flags] <name> <commandOrUrl> [args...]` (agy 1.5.20); unter Windows laeuft npx ueber cmd /c.
+    const start = process.platform === 'win32' ? 'cmd /c npx' : 'npx';
+    return {
+      befehl: `agy mcp add ${paare.map((p) => `--env ${p}`).join(' ')} cachly ${start} -y @cachly-dev/mcp-server@latest`,
+      wo: '.agents/mcp_config.json',
     };
   }
   return null;
@@ -4046,9 +4054,10 @@ function reportEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, r: EditorIns
  * line (editor-mcp-eintrag.ts). If the file cannot be rewritten safely, it stays
  * as it is and the editor's own `mcp add` line is printed instead. Never throws.
  */
-async function installEditorMcp(editor: 'codex' | 'gemini', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
-  const name = editor === 'codex' ? 'Codex' : 'Gemini CLI';
-  const r = await (editor === 'codex' ? installCodexMcp : installGeminiMcp)(projectDir, env).catch(() => null);
+async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
+  const name = { codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity' }[editor];
+  const installer = { codex: installCodexMcp, gemini: installGeminiMcp, antigravity: installAntigravityMcp }[editor];
+  const r = await installer(projectDir, env).catch(() => null);
   if (!r || r.status === 'skipped') {
     const ausweg = mcpAddBefehl(editor, env);
     console.log(`⚠️ ${pad}${r ? `${r.datei} ${r.grund ?? 'could not be read'} — left untouched.` : `${name} MCP entry could not be written.`} Register cachly yourself:`);
@@ -4057,7 +4066,7 @@ async function installEditorMcp(editor: 'codex' | 'gemini', projectDir: string, 
   }
   const verb = r.status === 'unchanged' ? '✓  ' : '✅ ';
   const was = r.status === 'written' ? 'Written' : r.status === 'updated' ? 'Updated' : 'Already configured';
-  console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for ${name} — it asks once to trust this folder; until then the server stays off)`);
+  console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for ${name}${editor === 'antigravity' ? '' : ' — it asks once to trust this folder; until then the server stays off'})`);
 }
 
 /** Installs the hooks of one editor with its own hook format and prints one line. Never throws. */
@@ -4128,7 +4137,7 @@ if (process.argv[2] === 'init') {
   }
 
   if (!instanceId || !apiKey) {
-    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
+    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
     console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx @cachly-dev/mcp-server@latest autopilot\n');
     console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
     process.exit(1);
@@ -4136,7 +4145,7 @@ if (process.argv[2] === 'init') {
 
   // cli-1 + cli-6 (03.11.2026): erst pruefen, dann schreiben. Vorher ueberschrieb ein
   // Tippfehler den funktionierenden Schluessel in credentials.json und meldete Erfolg.
-  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini']);
+  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity']);
   if (eingabeFehler.length > 0) {
     console.error('\nNothing was written:');
     for (const f of eingabeFehler) console.error(`  - ${f}`);
@@ -4162,7 +4171,7 @@ if (process.argv[2] === 'init') {
     if (!readInstanceId()) saveInstanceId(instanceId, { apiKey });
   };
 
-  if (editor === 'codex' || editor === 'gemini') {
+  if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity') {
     sichereSchluessel();
     console.log('');
     await installEditorMcp(editor, projectDir, buildServerEnv(apiKey, instanceId), '');
@@ -4231,7 +4240,9 @@ if (process.argv[2] === 'init') {
 
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   console.log(`\n🧠 Cachly AI Brain configured for ${editor === 'claude' ? 'Claude Code' : editor}! (${initSecs}s)`);
-  console.log(editor === 'codex' || editor === 'gemini'
+  console.log(editor === 'antigravity'
+    ? `   Start \`agy\` (or Antigravity) in this folder — the \`cachly\` MCP tools will appear. The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
+    : editor === 'codex' || editor === 'gemini'
     ? `   Start ${editor} in this folder and trust it when asked — the \`cachly\` MCP tools will appear.`
     : `   Restart your editor — the \`cachly\` MCP tools will appear.`);
   console.log(`   Re-run \`init\` anytime — it's idempotent (only writes what changed).`);
@@ -4469,6 +4480,7 @@ if (process.argv[2] === 'health') {
     // cli-2 (03.11.2026): init --editor codex|gemini schreibt hierhin; health kannte die Dateien nicht.
     { editor: 'Codex',           path: '.codex/config.toml' },
     { editor: 'Gemini CLI',      path: '.gemini/settings.json' },
+    { editor: 'Antigravity',     path: '.agents/mcp_config.json' },
   ];
   let configsFound = 0;
   for (const { editor, path } of editorConfigs) {
@@ -4670,7 +4682,7 @@ const _isAutopilotCli = process.argv[2] === 'autopilot';
 // 'autosetup' is the canonical alias; 'setup' kept for backwards compat.
 if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopilotCli) {
   const { writeFile, mkdir, readFile } = await import('node:fs/promises');
-  const { existsSync } = await import('node:fs');
+  const { existsSync, readdirSync } = await import('node:fs');
   const { resolve, dirname } = await import('node:path');
   const { createInterface } = await import('node:readline');
 
@@ -5035,9 +5047,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     ? resolve(home, 'Library/Application Support/Zed')
     : resolve(home, '.config/zed');
   if (existsSync(zedDir)) detected.push('zed');
+  // Google Antigravity: Projektordner .agents ODER das Programm auf diesem Rechner (agy.exe, PATH, ~/.gemini/antigravity*).
+  if (existsSync(resolve(cwd, '.agents')) || antigravityDa(heimInfo, { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH }, existsSync, (p) => { try { return readdirSync(p); } catch { return []; } })) detected.push('antigravity');
 
   const editorLabel = (e: string) =>
-    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed' })[e] ?? e;
+    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity' })[e] ?? e;
 
   // Auto-configure all detected editors — no prompt needed.
   const editorsToSetup = detected;
@@ -5055,7 +5069,8 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Das Brain daneben: `init` ohne Argumente und die Hooks lesen beides hier.
   // Bis 0.10.225 fand `init` die Instanz nur in ~/.claude/mcp.json (Step 4b).
   saveInstanceId(instance.id, { apiKey: token });
-  for (const editor of editorsToSetup) {
+  // Antigravity hat eine eigene Datei und einen eigenen Schreiber (unten, installEditorMcp).
+  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity')) {
     const ziel = mcpZiel(editor, cwd);
     const configFile = ziel.anzeige;
     const configPath = ziel.pfad;
@@ -5256,6 +5271,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (existsSync(resolve(home, '.gemini')) || existsSync(resolve(cwd, '.gemini'))) {
     await installEditorHooks('gemini', process.cwd(), instance.id, ' ');
     await installEditorMcp('gemini', process.cwd(), buildServerEnv('', instance.id), ' ');
+  }
+  // Google Antigravity (agy / IDE): MCP-Datei im Projekt; die Regeln stehen in AGENTS.md.
+  if (editorsToSetup.includes('antigravity')) {
+    await installEditorMcp('antigravity', process.cwd(), buildServerEnv('', instance.id), ' ');
   }
 
   // Setup reached the end — close the funnel. Report config-write outcome so the
