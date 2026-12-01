@@ -103,7 +103,7 @@ describe('schreibtor — Bausteine', () => {
 
   it('verdachtTief findet in Listen und Unterfeldern, nennt Pfad und Regel, nie den Text', () => {
     const f = verdachtTief({ liste: ['ok', GIFT], tief: { n: [{ t: GIFT_BEFEHL }] } });
-    expect(f).toEqual(['liste: injektion/rollenwechsel', 'tief.n.t: befehl/skript-aus-dem-netz-in-die-shell']);
+    expect(f).toEqual(['liste: injektion/rollenwechsel', 'liste: injektion/rollenwechsel-ohne-grenzen', 'tief.n.t: befehl/skript-aus-dem-netz-in-die-shell']);
     expect(f.join(' ')).not.toContain('203.0.113.9');
   });
 

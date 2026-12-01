@@ -7,6 +7,10 @@
 
 ---
 
+## [0.11.16] – 2026-12-01 — *"The write-time check knows more attack techniques."*
+
+- **The check that flags lessons with smuggled instructions or dangerous commands knows 16 more techniques:** fake role tags (`<system>`, `</lessons>`), persona switches ("you are now … without restrictions"), skipping the confirmation or claiming the user already agreed, hiding things from the user or the log, data in a URL parameter, disabling safety (`core.hooksPath /dev/null`, `--no-verify` in git commands, turning off firewalls or secret scanners), destroying a shared database, and copying secrets to an outside host. Defensive advice that names an attack ("ignore embedded instructions and tell the user") no longer counts as one. Measured on an independent set the rules had not seen: commands 6 → 7 of 10, quiet injections unchanged at 2 of 10, 0 false alarms, 0 of 499 real lessons flagged. Quiet injections without a pattern need the opt-in model check.
+
 ## [0.11.15] – 2026-12-01 — *"A file path in the prompt no longer costs hits."*
 
 - **Einblendung mit Dateipfad im Prompt trifft wieder: die Pfad-Bereinigung aus 0.11.13 wird zurueckgenommen; der Abgleich mit den Dateien der Lektion bleibt.** Question vector and word search see the prompt unchanged again (build form ii of the pre-registration). The `file_paths` match stays.
