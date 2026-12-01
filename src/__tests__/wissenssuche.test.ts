@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  WISSEN_PLATZ_MAX, WISSEN_PLATZ_TOKEN, WISSEN_RUHE_MS, quellenZeile, setzeWissenZustandZurueck, wissensAbschnitt, wissensPlatz,
+  WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, WISSEN_WERKZEUG_MS, WISSEN_PLATZ_MAX, WISSEN_PLATZ_TOKEN, WISSEN_RUHE_MS, quellenZeile, setzeWissenZustandZurueck, wissensAbschnitt, wissensPlatz,
   wissensSucheMitApi, type WissensTreffer,
 } from '../wissenssuche.js';
 import { markiereVertraut } from '../firmenregeln.js';
@@ -69,9 +69,15 @@ describe('Der Platz', () => {
 
   it('die Suche, die zu lange braucht, ergibt keinen Platz und keine Ausnahme', async () => {
     const t0 = Date.now();
-    const r = await wissensPlatz(PROMPT, () => new Promise<WissensTreffer[]>(() => {}));
+    const r = await wissensPlatz(PROMPT, () => new Promise<WissensTreffer[]>(() => {}), 200);
     expect(r.stand).toBe('fehler');
+    expect(r.text).toBe('');
     expect(Date.now() - t0).toBeLessThan(2500);
+  });
+
+  it('die Hook-Frist ist 4 s (vorher 1,5 s), die Werkzeug-Frist bleibt bei 1,5 s', () => {
+    expect(WISSEN_ABRUF_MS).toBe(4000);
+    expect(WISSEN_WERKZEUG_MS).toBe(1500);
   });
 });
 
@@ -213,15 +219,64 @@ describe('Der Hook je Prompt', () => {
     expect(aufrufe).toHaveLength(0);
   });
 
-  it('Fehler und Haenger der API: die Lektionen kommen trotzdem, und das schnell', async () => {
+  it('Fehler und Haenger der API: die Lektionen kommen trotzdem, dazu eine Hinweiszeile statt Stille', async () => {
     const t0 = Date.now();
     const haengt = hookNetz(() => new Promise<Response>(() => {}), []);
     const a = await runEinblendung(eingabe(PROMPT), { cfg: cfg('haengt'), fetchFn: haengt, protokoll: false });
-    expect(Date.now() - t0).toBeLessThan(4000);
-    expect(JSON.parse(a).hookSpecificOutput.additionalContext).toContain('betrieb:staging-datenbank');
+    const dauer = Date.now() - t0;
+    expect(dauer).toBeGreaterThanOrEqual(WISSEN_ABRUF_MS - 100);
+    expect(dauer).toBeLessThan(7000);
+    const ctxA: string = JSON.parse(a).hookSpecificOutput.additionalContext;
+    expect(ctxA).toContain('betrieb:staging-datenbank');
+    expect(ctxA).toContain(WISSEN_FEHLER_HINWEIS);
+    expect(ctxA).not.toContain('Company knowledge entries');
     const kaputt = hookNetz(() => { throw new Error('netz'); }, []);
     const b = await runEinblendung(eingabe(PROMPT), { cfg: cfg('kaputt'), fetchFn: kaputt, protokoll: false });
-    expect(JSON.parse(b).hookSpecificOutput.additionalContext).toContain('betrieb:staging-datenbank');
+    const ctxB: string = JSON.parse(b).hookSpecificOutput.additionalContext;
+    expect(ctxB).toContain('betrieb:staging-datenbank');
+    expect(ctxB).toContain(WISSEN_FEHLER_HINWEIS);
+  }, 15_000);
+
+  it('Antwort nach 2 s (frueher verworfen): der Block kommt jetzt', async () => {
+    const langsam = hookNetz(async () => {
+      await new Promise((f) => setTimeout(f, 2000));
+      return antwort({ pool: 3, hits: [{ id: 'a', level: 'org', title: 'Staging-Zugang', text: 'Zugang ueber den Tunnel.', score: 0.7, fits: true }] });
+    }, []);
+    const aus = await runEinblendung(eingabe(PROMPT), { cfg: cfg('langsam'), fetchFn: langsam, protokoll: false });
+    const ctx: string = JSON.parse(aus).hookSpecificOutput.additionalContext;
+    expect(ctx).toContain('Staging-Zugang');
+    expect(ctx).toContain('Company knowledge entries');
+    expect(ctx).not.toContain(WISSEN_FEHLER_HINWEIS);
+  }, 15_000);
+
+  it('leer (kein Treffer, kurzer Prompt) und aus (kein Zugang): keine Hinweiszeile', async () => {
+    const leer = hookNetz(() => antwort({ pool: 3, hits: [] }), []);
+    const a = await runEinblendung(eingabe(PROMPT), { cfg: cfg('leer'), fetchFn: leer, protokoll: false });
+    expect(JSON.parse(a).hookSpecificOutput.additionalContext).not.toContain(WISSEN_FEHLER_HINWEIS);
+    const kurz = await runEinblendung(eingabe('ok weiter'), { cfg: cfg('kurz2'), fetchFn: leer, protokoll: false });
+    expect(kurz).not.toContain(WISSEN_FEHLER_HINWEIS);
+    // 'aus': ohne Suche meldet wissensPlatz stand 'aus' und keinen Text.
+    expect((await wissensPlatz(PROMPT, null)).stand).toBe('aus');
+    // 404 (alte API) ist 'leer', kein Fehler.
+    const alt = hookNetz(() => new Response('', { status: 404 }), []);
+    const c = await runEinblendung(eingabe(PROMPT), { cfg: cfg('alt'), fetchFn: alt, protokoll: false });
+    expect(JSON.parse(c).hookSpecificOutput.additionalContext).not.toContain(WISSEN_FEHLER_HINWEIS);
+  });
+
+  it('PreToolUse ruft keine Wissenssuche und zeigt keine Hinweiszeile', async () => {
+    const aufrufe: string[] = [];
+    const netz = hookNetz(() => { throw new Error('darf nicht gerufen werden'); }, aufrufe);
+    const aus = await runEinblendung(eingabe(PROMPT, 'PreToolUse'), { cfg: cfg('pre2'), fetchFn: netz, protokoll: false });
+    expect(aufrufe).toHaveLength(0);
+    expect(aus).not.toContain(WISSEN_FEHLER_HINWEIS);
+  });
+
+  it('Werkzeuge: Zeitablauf bleibt still (leere Liste), nur der Hook meldet Fehler', async () => {
+    const haengt = () => new Promise<unknown>(() => {});
+    const still = wissensSucheMitApi('inst-w1', haengt, 'recall', { fristMs: 100 })!;
+    expect(await still('a b c', 3)).toEqual([]);
+    const meldet = wissensSucheMitApi('inst-w2', haengt, 'prompt', { fristMs: 100, fehlerMelden: true })!;
+    await expect(meldet('a b c', 3)).rejects.toThrow();
   });
 });
 

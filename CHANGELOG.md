@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.19] – 2026-12-01 — *"A slow answer is no longer a silent one."*
+
+- **Company knowledge in the prompt hook now waits 4 s instead of 1.5 s.** It runs in parallel to the lessons (8 s), so the worst case is not longer; the hook's total limit stays at 8 s. Measured under load (16 busy processes): the knowledge API once needed 1871 ms and the block was dropped silently; in 3 of 7 real runs it was missing and the AI ignored the company rule.
+- **When the search fails or times out, the prompt now carries one line** ("Company knowledge could not be loaded in time. If the task touches company rules, call smart_recall first."). Only on failure, never when there is simply no hit or the feature is off. The frame text around the entries is unchanged.
+- The company rules at session start wait 4 s as well (parallel to the lesson stock). `session_start` and `smart_recall` keep 1.5 s. PreToolUse still asks for no company knowledge.
+- Not solved: a search slower than 4 s still shows no entries, only the hint.
+
 ## [0.11.18] – 2026-12-01 — *"Quiet injections get a second reader, if you want one."*
 
 - **New per-Brain setting: Extended protection (off by default).** When the Brain owner switches it on, every new or changed lesson is marked `tuersteher:ungeprueft` and queued. A server job then asks a language model in our own gateway (data centre in the EU) whether the lesson tries to steer a future AI or slip in a dangerous command. A hit sets `tuersteher:verdacht`; the lesson then reaches no AI on any read path (see 0.11.14). Until the check is done, the lesson is held back too, so there is no window. If the model is unreachable for 10 minutes, the rule verdict applies.

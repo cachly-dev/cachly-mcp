@@ -28,6 +28,8 @@ import { entschaerfe } from './einblendung-rahmen.js';
 
 export const REGEL_BLOCK_DECKEL = 5000;
 export const REGEL_ABRUF_MS = 1500; // laenger wartet keine Antwort auf die Regeln
+/** Frist beim Sitzungsbeginn im Hook: die Regeln laufen parallel zum Bestand, der Hook darf lange warten. */
+export const REGEL_HOOK_MS = 4000;
 export const REGEL_FRISCH_MS = 600_000; // danach im Hintergrund neu fragen
 export const REGEL_TREFFER_MAX = 3;
 export const REGEL_TREFFER_BELEGE = 2;
@@ -196,11 +198,11 @@ export async function holeRegeln(
 }
 
 /** Ein Abruf ueber fetch, fuer Hook und `join` (der Server nutzt seinen eigenen apiFetch). */
-export function regelAbrufMitFetch(apiUrl: string, jwt: string, fetchFn: typeof fetch = fetch): RegelAbruf {
+export function regelAbrufMitFetch(apiUrl: string, jwt: string, fetchFn: typeof fetch = fetch, fristMs: number = REGEL_ABRUF_MS): RegelAbruf {
   return async (pfad, optionen) => {
     const res = await fetchFn(`${apiUrl}${pfad}`, {
       headers: { Authorization: `Bearer ${jwt}`, ...(optionen?.headers ?? {}) },
-      signal: AbortSignal.timeout(REGEL_ABRUF_MS),
+      signal: AbortSignal.timeout(fristMs),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();

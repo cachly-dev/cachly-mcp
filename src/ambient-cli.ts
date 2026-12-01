@@ -29,8 +29,8 @@ import {
   frageAusPrompt,
   type EinblendConfig,
 } from './einblendung.js';
-import { holeRegeln, merkeRegelLieferung, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
-import { wissensAbrufMitFetch, wissensPlatz, wissensSucheMitApi } from './wissenssuche.js';
+import { holeRegeln, merkeRegelLieferung, REGEL_HOOK_MS, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
+import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, wissensAbrufMitFetch, wissensPlatz, wissensSucheMitApi } from './wissenssuche.js';
 
 /** The subset of the Claude Code hook payload we care about. */
 export interface HookPayload {
@@ -227,10 +227,10 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     let kontext = '';
     if (event === 'SessionStart') {
       // Fetch fresh — this warms the stock for every prompt of the session.
-      // Die Firmenregeln kommen parallel zum Bestand (hoechstens 1,5 s) und stehen zuerst.
+      // Die Firmenregeln kommen parallel zum Bestand (hoechstens 4 s, wie das Wissen im Prompt) und stehen zuerst.
       const [{ lessons }, regeln] = await Promise.all([
         holeBestand(deps.cfg, { force: true, fetchFn: deps.fetchFn }),
-        holeRegeln(deps.cfg.instanceId, regelAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn)),
+        holeRegeln(deps.cfg.instanceId, regelAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, REGEL_HOOK_MS), { zeitlimitMs: REGEL_HOOK_MS }),
       ]);
       kontext = sitzungsKontext(lessons, regeln);
       // Marke: die erste Werkzeugantwort des Servers laesst den Block dann weg.
@@ -238,11 +238,11 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     } else {
       const query = recallQueryFor(payload);
       if (query === null) return '';
-      // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 1,5 s.
+      // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
       // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.
       const wissen = event === 'PreToolUse'
         ? Promise.resolve(null)
-        : wissensPlatz(query, wissensSucheMitApi(deps.cfg.instanceId, wissensAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn), 'prompt'));
+        : wissensPlatz(query, wissensSucheMitApi(deps.cfg.instanceId, wissensAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, WISSEN_ABRUF_MS), 'prompt', { fristMs: WISSEN_ABRUF_MS, fehlerMelden: true }));
       const r = await promptEinblendung(query, deps.cfg, {
         nebenlauf: deps.nebenlauf,
         abrufMs: PROMPT_ABRUF_MS,
@@ -257,7 +257,9 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
       });
       // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Wissen, dann Lektionen.
       const platz = await wissen;
-      kontext = platz?.text ? [platz.text, r.kontext].filter(Boolean).join('\n\n') : r.kontext;
+      // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler'.
+      const wissenText = platz?.text || (platz?.stand === 'fehler' ? WISSEN_FEHLER_HINWEIS : '');
+      kontext = wissenText ? [wissenText, r.kontext].filter(Boolean).join('\n\n') : r.kontext;
     }
     if (!kontext) return '';
     try {

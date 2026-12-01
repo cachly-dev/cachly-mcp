@@ -40,7 +40,20 @@ export type WissensSuche = (frage: string, k: number) => Promise<WissensTreffer[
 
 export const WISSEN_PLATZ_MAX = 3; // hoechstens 3 Eintraege
 export const WISSEN_PLATZ_TOKEN = 300; // eigener Deckel, zusaetzlich zu den 600 der Lektionen
-export const WISSEN_ABRUF_MS = 1500; // laenger wartet kein Prompt auf das Wissen
+/**
+ * Frist fuer die Wissenssuche im Hook (UserPromptSubmit). Bis 01.12.2026 stand hier 1500 ms.
+ * Gemessen: unter Last antwortete die API einmal nach 1871 ms, der Block fiel still weg; in
+ * 3 von 7 echten Laeufen fehlte er, und die KI ignorierte die Firmenregel. Die Suche laeuft
+ * PARALLEL zu den Lektionen (die haben 8 s, einblendung.ts ABRUF_TIMEOUT_MS). Der schlimmste
+ * Fall wird also nicht laenger; die Gesamtfrist des Hooks (8 s) bleibt. PreToolUse fragt das
+ * Wissen weiter gar nicht.
+ */
+export const WISSEN_ABRUF_MS = 4000;
+/** Frist in den Werkzeugantworten (session_start, smart_recall): dort wartet jemand, es bleibt bei 1,5 s. */
+export const WISSEN_WERKZEUG_MS = 1500;
+/** Eine Zeile, wenn die Suche im Hook scheitert. Nur bei stand 'fehler', nie bei 'leer' oder 'aus'. */
+export const WISSEN_FEHLER_HINWEIS =
+  'Company knowledge could not be loaded in time. If the task touches company rules, call smart_recall first.';
 export const WISSEN_RUHE_MS = 600_000; // nach pool 0 oder 404: so lange nicht mehr fragen
 export const WISSEN_MIN_WOERTER = 3;
 
@@ -124,14 +137,18 @@ function platzText(treffer: WissensTreffer[]): { text: string; treffer: WissensT
 /**
  * Der Platz des Wissens in der Einblendung je Prompt. Wirft nie.
  *  - suche null: stand 'aus'. Prompt unter 3 Woertern: stand 'leer', die Suche wird nicht gerufen.
- *  - Suche wirft oder braucht ueber WISSEN_ABRUF_MS: stand 'fehler', nichts.
+ *  - Suche wirft oder braucht ueber die Frist (Standard WISSEN_ABRUF_MS): stand 'fehler', nichts.
  *  - Nur Treffer mit fits=true; hoechstens WISSEN_PLATZ_MAX und WISSEN_PLATZ_TOKEN.
  */
-export async function wissensPlatz(prompt: string, suche: WissensSuche | null): Promise<WissensPlatz> {
+export async function wissensPlatz(
+  prompt: string,
+  suche: WissensSuche | null,
+  fristMs: number = WISSEN_ABRUF_MS,
+): Promise<WissensPlatz> {
   try {
     if (!suche) return keinPlatz('aus');
     if (woerter(prompt) < WISSEN_MIN_WOERTER) return keinPlatz('leer');
-    const roh = await mitLimit(Promise.resolve().then(() => suche(prompt, WISSEN_PLATZ_MAX)), WISSEN_ABRUF_MS);
+    const roh = await mitLimit(Promise.resolve().then(() => suche(prompt, WISSEN_PLATZ_MAX)), fristMs);
     const passend = (Array.isArray(roh) ? roh : [])
       .filter((t) => !!t && t.fits === true && typeof t.titel === 'string')
       .slice(0, WISSEN_PLATZ_MAX);
@@ -166,13 +183,13 @@ export type WissensAbruf = (pfad: string, optionen: { method: 'POST'; body: stri
 export type WissensZweck = 'prompt' | 'focus' | 'recall';
 
 /** Ein Abruf ueber fetch, fuer den Hook (der Server nutzt seinen eigenen apiFetch). */
-export function wissensAbrufMitFetch(apiUrl: string, jwt: string, fetchFn: typeof fetch = fetch): WissensAbruf {
+export function wissensAbrufMitFetch(apiUrl: string, jwt: string, fetchFn: typeof fetch = fetch, fristMs: number = WISSEN_ABRUF_MS): WissensAbruf {
   return async (pfad, optionen) => {
     const res = await fetchFn(`${apiUrl}${pfad}`, {
       method: optionen.method,
       body: optionen.body,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
-      signal: AbortSignal.timeout(WISSEN_ABRUF_MS),
+      signal: AbortSignal.timeout(fristMs),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
@@ -242,11 +259,18 @@ function alsTreffer(roh: unknown): WissensTreffer | null {
 }
 
 /**
- * Die Suche ueber die API. Zeitdeckel WISSEN_ABRUF_MS. Antwortet die API mit pool 0
+ * Die Suche ueber die API. Zeitdeckel `opt.fristMs` (Standard WISSEN_WERKZEUG_MS). Mit
+ * `opt.fehlerMelden` wirft ein Fehler (Zeitablauf, HTTP, Netz) nach aussen, damit der Hook
+ * ihn als stand 'fehler' sieht; 404 bleibt still (alte API). Antwortet die API mit pool 0
  * (dieses Brain sieht kein Wissen) oder mit 404 (alte API), merkt sie es auf der Platte
  * und fragt 10 Minuten lang nicht mehr. Der Rest ist Rauschen: kein Aufruf wirft nach aussen.
  */
-export function wissensSucheMitApi(instanceId: string, abruf: WissensAbruf, zweck: WissensZweck): WissensSuche | null {
+export function wissensSucheMitApi(
+  instanceId: string,
+  abruf: WissensAbruf,
+  zweck: WissensZweck,
+  opt: { fristMs?: number; fehlerMelden?: boolean } = {},
+): WissensSuche | null {
   if (!instanceId) return null;
   return async (frage, k) => {
     try {
@@ -256,7 +280,7 @@ export function wissensSucheMitApi(instanceId: string, abruf: WissensAbruf, zwec
           `/api/v1/instances/${instanceId}/knowledge/search`,
           { method: 'POST', body: JSON.stringify({ query: frage.slice(0, 2000), k, purpose: zweck }) },
         )),
-        WISSEN_ABRUF_MS,
+        opt.fristMs ?? WISSEN_WERKZEUG_MS,
       );
       const a = antwort && typeof antwort === 'object' ? (antwort as Record<string, unknown>) : {};
       if (Number(a.pool) === 0) { merkeRuhe(instanceId); return []; }
@@ -264,7 +288,8 @@ export function wissensSucheMitApi(instanceId: string, abruf: WissensAbruf, zwec
       const hits = Array.isArray(a.hits) ? a.hits : [];
       return hits.map(alsTreffer).filter((t): t is WissensTreffer => t !== null);
     } catch (e) {
-      if (/\b404\b/.test(String((e as Error)?.message ?? ''))) merkeRuhe(instanceId);
+      if (/\b404\b/.test(String((e as Error)?.message ?? ''))) { merkeRuhe(instanceId); return []; }
+      if (opt.fehlerMelden) throw e;
       return [];
     }
   };
