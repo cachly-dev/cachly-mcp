@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.13] – 2026-12-01 — *"A file path no longer hides the lesson."*
+
+- **Automatic injection finds lessons when the prompt contains a file path.** The same question matched a lesson without a path (similarity 0.57) and missed it with one (below the 0.55 threshold). Now paths, code spans and links are removed before the question vector and the word search. A lesson whose `file_paths` end in the same file (file name or folder/file) is also offered, but only if the question shares at least one content word with it: a path alone injects nothing.
+- Measured and pre-registered (`bench/VORREGISTRIERUNG-einblendung-pfad.md`), chosen on half A, confirmed once on half B (96 path prompts built from 16 lessons, 1,501 unchanged test questions, 150 short foreign questions, no reader): hits on path questions 74.0 → 95.8 %; control with a foreign path 60.4 → 59.4 %; unchanged test set 57.0 → 56.8 % (largest loss of a language group 0.7 points); false injections on foreign questions 92.0 → 88.7 %.
+- Limit: the test set has only 16 lessons with file paths; the measurement ran without the reader.
+- No change to tool names, input schemas or tool descriptions.
+
 ## [0.11.12] – 2026-12-01 — *"Your teammates are one link away."*
 
 - **`brain_from_git` points to teammates.** When the imported repo has other commit authors in the last 90 days (bots and you excluded), the answer ends with one line: how many, plus a link to invite them to the team. Only the count is shown, never names or e-mail addresses. Tool schema and description are unchanged.

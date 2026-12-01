@@ -59,7 +59,8 @@ import {
   SINN_EINBLENDUNG_PLAETZE,
   SINN_EINBLENDUNG_ZEITLIMIT_MS,
 } from './rangfolge-stellschrauben.js';
-import { sinnTreffer, type ExportVektor } from './einblendung-sinn.js';
+import { sinnTreffer, lektionsNaehe, type ExportVektor } from './einblendung-sinn.js';
+import { ohnePfade, pfadeAusFrage, pfadTreffer } from './einblendung-pfad.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
 import { stufeEinblendungNachVersion } from './gueltigkeit-version.js';
 import {
@@ -891,14 +892,18 @@ export async function promptEinblendung(
   // (leser = false) zaehlt jede Sekunde: dann auch kein Bedeutungsweg.
   const mitSinn = leser && !sinnwegAus() && lessons.length > 0;
   const sinnStart = Date.now();
+  // Dateipfade (E2): Wortweg und Fragevektor sehen die Frage ohne Pfade; die
+  // Pfade selbst nominieren ueber `file_paths` der Lektionen (pfadTreffer).
+  const fragePfade = pfadeAusFrage(prompt);
+  const frage = ohnePfade(prompt).trim() ? ohnePfade(prompt) : prompt;
   const [o, frageVektor] = await Promise.all([
-    ordneMitLeser(prompt, lessons, cfg, {
+    ordneMitLeser(frage, lessons, cfg, {
       minBelege: BASIS_MIN_BELEGE,
       tiefe: leser ? LESER_TIEFE : 0,
       zeitlimitMs: LESER_HOOK_ZEITLIMIT_MS,
       fetchFn,
     }),
-    mitSinn ? frageVektorApi(cfg, prompt, { fetchFn }) : Promise.resolve(null),
+    mitSinn ? frageVektorApi(cfg, frage, { fetchFn }) : Promise.resolve(null),
   ]);
   const sinnMs = mitSinn ? Date.now() - sinnStart : 0;
 
@@ -910,6 +915,18 @@ export async function promptEinblendung(
     ? sinnTreffer(frageVektor, lessons, vektoren, { plaetze: Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK) })
       .map((t) => ({ lektion: t.lektion, punkte: t.naehe, belege: 0, sinn: t.naehe }))
     : [];
+  // Pfad-Nominierte stehen VOR den Bedeutungsplaetzen; die Obergrenze bleibt.
+  // Mit Fragevektor ordnet bei gleicher Pfadguete die Naehe, sonst die Zahl der Belege.
+  const plaetze = Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK);
+  const nominiert: Geordnet[] = pfadTreffer(fragePfade, frage, lessons)
+    .map((t) => {
+      const naehe = frageVektor && vektoren ? lektionsNaehe(frageVektor, vektoren[String(t.lektion.topic ?? '')]) : -2;
+      return { t, naehe };
+    })
+    .sort((a, b) => (b.t.guete - a.t.guete) || (b.naehe - a.naehe) || (b.t.belege - a.t.belege))
+    .map(({ t, naehe }) => ({ lektion: t.lektion, punkte: naehe > -2 ? naehe : t.belege, belege: t.belege, ...(naehe > -2 ? { sinn: naehe } : {}) }));
+  const nominiertThemen = new Set(nominiert.map((x) => x.lektion.topic));
+  sinn.splice(0, sinn.length, ...[...nominiert, ...sinn.filter((x) => !nominiertThemen.has(x.lektion.topic))].slice(0, plaetze));
   const sinnThemen = new Set(sinn.map((x) => x.lektion.topic));
   const liste: Geordnet[] = [
     ...sinn,

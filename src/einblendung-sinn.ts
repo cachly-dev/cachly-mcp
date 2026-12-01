@@ -43,6 +43,18 @@ export interface SinnOptionen {
   hintergrund?: number;
 }
 
+/** Die Bedeutungsnaehe einer Lektion zur Frage (groesserer Wert aus Volltext- und Namensvektor), -2 ohne Vektor. */
+export function lektionsNaehe(frage: number[], vek: ExportVektor | undefined): number {
+  let naehe = -2;
+  if (!vek) return naehe;
+  for (const roh of [vek.v, vek.n]) {
+    if (!roh) continue;
+    const v = entpacke(roh);
+    if (v && v.length === frage.length) naehe = Math.max(naehe, kosinus(frage, v));
+  }
+  return naehe;
+}
+
 /**
  * Die Lektionen, die der Frage nach Bedeutung nahe genug sind — beste zuerst,
  * hoechstens `plaetze`.

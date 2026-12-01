@@ -425,6 +425,33 @@ export const SINN_EINBLENDUNG_HINTERGRUND = 10;
 /** Zeitlimit fuer den Fragevektor (POST /api/v1/embed): 1500 ms. Laeuft parallel zum Leser. */
 export const SINN_EINBLENDUNG_ZEITLIMIT_MS = 1500;
 
+/**
+ * Dateipfade in der Einblendung (einblendung-pfad.ts), seit 01.12.2026.
+ *
+ * Anlass: Dieselbe Frage lag ohne Dateipfad bei Naehe 0,57 (eingeblendet) und mit
+ * Pfad unter 0,55 (nicht). Zwei Aenderungen (Bauform iii der Vorregistrierung
+ * bench/VORREGISTRIERUNG-einblendung-pfad.md):
+ *   1. Pfade, Code-Spans und Links werden vor Fragevektor und Wortweg entfernt.
+ *   2. Eine Lektion, deren `file_paths` zu einem Pfad der Frage passen, wird
+ *      nominiert und steht vor den Bedeutungsplaetzen — aber nur, wenn die Frage
+ *      auch inhaltlich etwas mit ihr teilt.
+ *
+ * PFAD_EINBLENDUNG_MIN_GUETE = 1: Pfadguete mindestens 1 (nur der Dateiname gleich
+ * genuegt; 2 = Ordner/Datei gleich). Beim Gitter 1 oder 2 gewaehlt auf Haelfte A.
+ * PFAD_EINBLENDUNG_MIN_BELEGE = 1: mindestens 1 Frage-Inhaltswort im Lektionstext
+ * (das Wort-Tor, ohne Pfadwoerter). Ein Pfad allein blendet NICHTS ein.
+ * Die Naehe-Schwelle (0,35 bis 0,50) aenderte auf A nichts und fehlt deshalb.
+ *
+ * Gemessen (Haelfte B, einmal bestaetigt; 96 Pfad-Prompts aus 16 Lektionen,
+ * Pruefsatz 1.501, fremd 150), ohne Leser:
+ *   Treffer Pfad-Fragen            74,0 -> 95,8 %   (+21,9)
+ *   Kontrolle (fremder Pfad)       60,4 -> 59,4 %   (-1,0)
+ *   Pruefsatz gesamt              57,0 -> 56,8 %   (groesster Verlust einer Sprachgruppe 0,7)
+ *   Fehleinblendung fremd          92,0 -> 88,7 %
+ */
+export const PFAD_EINBLENDUNG_MIN_GUETE = 1;
+export const PFAD_EINBLENDUNG_MIN_BELEGE = 1;
+
 
 
 
