@@ -24,6 +24,16 @@ Free tier: 25 MB, no credit card, German servers (GDPR).
 
 Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, JetBrains
 
+Plugins: Claude Code (`/plugin marketplace add cachly-dev/cachly-mcp`), VS Code (https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain), JetBrains (https://plugins.jetbrains.com/plugin/32059-cachly-brain), Obsidian (https://cachly.dev/docs/obsidian).
+
+## Company knowledge
+
+Confluence spaces sync hourly (page restrictions respected): https://cachly.dev/docs/company-knowledge. Solved Jira tickets become lessons after an admin approves them: https://cachly.dev/docs/jira-lessons. Company rules reach every AI from the first session: https://cachly.dev/docs/company-rules.
+
+## Privacy by design
+
+Servers and stored data are in Germany. Storing and searching use only an embedding model on cachly's own EU servers; no LLM reads your lessons. A question in one language finds lessons written in another: https://cachly.dev/blog/cross-language-retrieval-ai-brain
+
 ## How it works
 
 1. Session starts → AI receives: last session summary, open failures, relevant lessons, memory crystal (compressed history)
@@ -139,9 +149,10 @@ Each page names its source and date for every statement about another product.
 ## Pricing
 
 - Free: 25 MB, 1 instance, €0/month
-- Solo: 200 MB, one person, €19/month
+- Solo: 200 MB, one person, €9.90/month
 - Team: 900 MB, up to 5 people, everything included, €49/month
 - Business: 7 GB, up to 20 people, SSO included, €199/month
+- Enterprise: on request, more than 20 people: https://cachly.dev/enterprise
 
 All plans: German servers, GDPR-compliant.
 
