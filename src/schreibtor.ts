@@ -287,6 +287,12 @@ export function zurueckgehaltenZeile(
   if (lektionen.length === 0) return '';
   const regeln = [...new Set(lektionen.flatMap((l) => verdachtsRegeln(l).split(', ')))].join(', ');
   const n = lektionen.length;
+  // Erweiterter Schutz: noch nicht geprueft (und von den Regeln nicht markiert) -> kurze Wartezeile.
+  const nurWartend = lektionen.every((l) => Array.isArray(l?.tags) && !(l.tags as unknown[]).includes(VERDACHT_TAG));
+  if (nurWartend) {
+    return `${n} lesson${n === 1 ? '' : 's'} withheld: ${n === 1 ? 'it is' : 'they are'} still being checked by extended protection `
+      + '(a few seconds, at most a few minutes).';
+  }
   return `${n} lesson${n === 1 ? '' : 's'} withheld: flagged at write time as a possible instruction `
     + `(${n === 1 || !regeln.includes(', ') ? 'rule' : 'rules'}: ${regeln}). The owner can review ${n === 1 ? 'it' : 'them'} in the dashboard.`;
 }

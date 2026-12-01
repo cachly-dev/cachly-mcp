@@ -32,7 +32,7 @@ Confluence spaces sync hourly (page restrictions respected): https://cachly.dev/
 
 ## Privacy by design
 
-Stored data is in Germany (Nuremberg). Search results are re-ranked by a model on cachly's own server in France (EU). Storing and searching use only this re-ranker and an embedding model; no LLM reads your lessons. A question in one language finds lessons written in another: https://cachly.dev/blog/cross-language-retrieval-ai-brain Before a lesson is stored, keys and passwords in it are redacted; the value never reaches the store. Lessons that try to give instructions to the reading AI are flagged and never reach an AI.
+Stored data is in Germany (Nuremberg). Search results are re-ranked by a model on cachly's own server in France (EU). Storing and searching use only this re-ranker and an embedding model; no LLM reads your lessons unless you switch on the opt-in Extended protection (off by default, per Brain), which has a model in Germany (trooper.ai) check new lessons for smuggled instructions. A question in one language finds lessons written in another: https://cachly.dev/blog/cross-language-retrieval-ai-brain Before a lesson is stored, keys and passwords in it are redacted; the value never reaches the store. Lessons that try to give instructions to the reading AI are flagged and never reach an AI.
 
 ## How it works
 

@@ -12,6 +12,7 @@ import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
 import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
+import { schutzAn, mitUngeprueft, vormerken } from '../erweiterter-schutz.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -873,13 +874,15 @@ export async function handleSyndicateTool(
           if (parsed && parsed.source !== source) { skipped++; continue; }
         }
 
+        // Erweiterter Schutz: fremde Lektionen sind ungeprueft, bis der Server sie geprueft hat.
+        const schutzAktiv = await schutzAn(redis);
         const record = JSON.stringify({
           topic: l.topic,
           outcome: l.outcome || 'success',
           what_worked: l.what_worked,
           what_failed: l.what_failed || '',
           severity: l.severity || 'minor',
-          tags: markiert(tor.felder.tags, tor.verdacht),
+          tags: schutzAktiv ? mitUngeprueft(markiert(tor.felder.tags, tor.verdacht)) : markiert(tor.felder.tags, tor.verdacht),
           visibility: 'team',
           confidence: calculateConfidence({ ts: now, verified_at: now, recall_count: l.confirm_count }),
           recall_count: 0,
@@ -890,6 +893,7 @@ export async function handleSyndicateTool(
         });
 
         await redis.set(bestKey, record);
+        if (schutzAktiv) await vormerken(redis, l.topic);
         await merkeVorfassung(redis, l.topic, record);
         installed++;
       }

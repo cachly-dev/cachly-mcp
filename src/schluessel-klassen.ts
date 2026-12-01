@@ -40,6 +40,8 @@ export const SCHLUESSEL_KLASSEN: Readonly<Record<string, SchluesselKlasse>> =
   Object.freeze({
     // ── S: Team-Daten ──────────────────────────────────────────────────────
     team: 'S',
+    // Erweiterter Schutz (Schalter + Warteschlange): schreibt nur die API und der Besitzer-MCP, nie ein Mitglied.
+    schutz: 'S',
 
     // ── W: Wissen (Bauplan A4, wortgleich) ─────────────────────────────────
     lesson: 'W',

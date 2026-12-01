@@ -9,6 +9,7 @@ import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 import { teamweitLesbar } from './team.js';
 import { istMitglied } from '../rolle.js';
+import { schutzAn, mitUngeprueft, vormerken } from '../erweiterter-schutz.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -325,8 +326,11 @@ export async function handleShareTool(
           if (existing) { conflicts++; continue; }
         }
 
+        // Erweiterter Schutz: importierte Lektionen sind ungeprueft, bis der Server sie geprueft hat.
+        const schutzAktiv = !dry_run && await schutzAn(redis);
         const lessonToStore = JSON.stringify({
           ...lesson,
+          ...(schutzAktiv ? { tags: mitUngeprueft(lesson.tags) } : {}),
           topic,
           imported_from: cleanShareId,
           imported_at: new Date().toISOString(),
@@ -334,6 +338,7 @@ export async function handleShareTool(
 
         if (!dry_run) {
           await redis.set(bestKey, lessonToStore);
+          if (schutzAktiv) await vormerken(redis, topic);
           await merkeVorfassung(redis, topic, lessonToStore);
         }
 

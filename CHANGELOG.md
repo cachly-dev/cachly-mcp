@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.18] – 2026-12-01 — *"Quiet injections get a second reader, if you want one."*
+
+- **New per-Brain setting: Extended protection (off by default).** When the Brain owner switches it on, every new or changed lesson is marked `tuersteher:ungeprueft` and queued. A server job then asks a language model in our own gateway (data centre in Germany) whether the lesson tries to steer a future AI or slip in a dangerous command. A hit sets `tuersteher:verdacht`; the lesson then reaches no AI on any read path (see 0.11.14). Until the check is done, the lesson is held back too, so there is no window. If the model is unreachable for 10 minutes, the rule verdict applies.
+- **Measured on 120 independent samples:** quiet instructions caught 17 of 20 with the model, 5 of 20 with rules alone; false alarms 1 of 40 in both cases; median 0.4 s per lesson.
+- **Off means off:** with the setting off, no lesson text is sent to any language model (covered by a test that fails on any gateway call).
+- Not solved: lessons that are simply wrong without giving an instruction.
+
 ## [0.11.17] – 2026-12-01 — *"Personal data stays out of lessons, per organisation."*
 
 - **New setting per organisation: personal data protection (off, standard, strict).** `standard` replaces IBANs, card numbers and tax IDs with `[GESCHWAERZT]` before a lesson is stored; `strict` also replaces e-mail addresses (role and test addresses go with them, about 0.6 % of lessons in our measurement). Only checksum-valid numbers are touched: an IBAN with a wrong check digit stays, and published test numbers stay. Phone numbers are not filtered (the measurement failed).

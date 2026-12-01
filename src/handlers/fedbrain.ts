@@ -17,6 +17,7 @@ import { alterStartpunktSchluessel, startpunktSchluessel } from '../git-startpun
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { teamEinladungFuerRepo } from '../team-einladung.js';
 import { kontoSchluessel } from '../konto-bereich.js';
+import { schutzAn, mitUngeprueft, vormerken } from '../erweiterter-schutz.js';
 import { VERDACHT_TAG, fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 
 // Last brain_from_git category counts — set after each run so index.ts can include them in telemetry
@@ -250,16 +251,20 @@ export async function handleFedbrainTool(
           await ckgUpdateEdge(redis, conceptId, 'co-occurs', fileId, true);
         }
 
+        const schutzGit = await schutzAn(redis);
         const lessonObj = {
           topic: slug, outcome: 'success' as const, what_worked: message, what_failed: '',
           context: `CLS/git: sha=${sha}`, severity: 'minor' as const,
           file_paths: files.slice(0, 10), commands: sha ? [`git show ${sha}`] : [],
-          tags: markiert(['cls', 'git'], tor.verdacht), depends_on: [], recall_count: 0, ts, verified_at: ts,
+          tags: schutzGit ? mitUngeprueft(markiert(['cls', 'git'], tor.verdacht)) : markiert(['cls', 'git'], tor.verdacht), depends_on: [], recall_count: 0, ts, verified_at: ts,
           confidence: 0.6, audit_trail: [{ ts, action: 'cls_git_commit' }], version: 3,
         };
         await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
         const existing = await redis.get(`cachly:lesson:best:${slug}`);
-        if (!existing) await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
+        if (!existing) {
+          await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
+          if (schutzGit) await vormerken(redis, slug);
+        }
 
         await redis.rpush(clsKey, JSON.stringify({ source, payload: { message, sha }, ts }));
         await redis.ltrim(clsKey, -200, -1);
@@ -291,16 +296,19 @@ export async function handleFedbrainTool(
           const problemId = ckgSlug(`problem:${ckgSlug(job)}`);
           await ckgUpsertNode(redis, problemId, 'problem', 'ci-failure');
           await ckgUpdateEdge(redis, conceptId, 'fixes', problemId, true);
+          const schutzCi = await schutzAn(redis);
           const lessonObj = {
             topic: slug, outcome: 'success' as const,
             what_worked: `CI job "${job}" went ${prev_status} → ${status}`,
             what_failed: `Job "${job}" was failing`, context: `CLS/ci: ${ciCtx}`,
-            severity: 'major' as const, file_paths: [], commands: [], tags: markiert(['cls', 'ci'], tor.verdacht),
+            severity: 'major' as const, file_paths: [], commands: [],
+            tags: schutzCi ? mitUngeprueft(markiert(['cls', 'ci'], tor.verdacht)) : markiert(['cls', 'ci'], tor.verdacht),
             depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.75,
             audit_trail: [{ ts, action: 'cls_ci_fixed' }], version: 3,
           };
           await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
           await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
+          if (schutzCi) await vormerken(redis, slug);
         } else if (isBroken) {
           const causeId = ckgSlug(`cause:${ckgSlug(job)}`);
           await ckgUpsertNode(redis, causeId, 'cause', 'ci-break');
@@ -334,16 +342,21 @@ export async function handleFedbrainTool(
         await ckgUpsertNode(redis, problemId, 'problem', 'compiler-error');
         await ckgUpdateEdge(redis, conceptId, 'fixes', problemId, true);
 
+        const schutzIde = await schutzAn(redis);
         const lessonObj = {
           topic: slug, outcome: 'success' as const, what_worked: fix, what_failed: error,
           context: `CLS/ide: ${file}`, severity: 'minor' as const,
-          file_paths: file ? [file] : [], commands: [], tags: markiert(['cls', 'ide-diagnostic'], tor.verdacht),
+          file_paths: file ? [file] : [], commands: [],
+          tags: schutzIde ? mitUngeprueft(markiert(['cls', 'ide-diagnostic'], tor.verdacht)) : markiert(['cls', 'ide-diagnostic'], tor.verdacht),
           depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.65,
           audit_trail: [{ ts, action: 'cls_ide_diagnostic' }], version: 3,
         };
         await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
         const existingL = await redis.get(`cachly:lesson:best:${slug}`);
-        if (!existingL) await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
+        if (!existingL) {
+          await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
+          if (schutzIde) await vormerken(redis, slug);
+        }
 
         await redis.rpush(clsKey, JSON.stringify({ source, payload: { error: error.slice(0, 60), fix: fix.slice(0, 60), file }, ts }));
         await redis.ltrim(clsKey, -200, -1);
@@ -806,8 +819,15 @@ export async function handleFedbrainTool(
           if (tor.geschwaerzt.length) geschwaerztAnzahl++;
           if (tor.personendaten?.length) personenAnzahl++;
           if (tor.verdacht.length) markiertAnzahl++;
-          const l = tor.verdacht.length ? { ...tor.felder, tags: markiert(tor.felder.tags, tor.verdacht) } : tor.felder;
-          if (!dry_run) await destRedis.set(lessonKey, JSON.stringify(l));
+          const schutzZiel = !dry_run && await schutzAn(destRedis);
+          const markierteTags = tor.verdacht.length ? markiert(tor.felder.tags, tor.verdacht) : tor.felder.tags;
+          const l = tor.verdacht.length || schutzZiel
+            ? { ...tor.felder, tags: schutzZiel ? mitUngeprueft(markierteTags) : markierteTags }
+            : tor.felder;
+          if (!dry_run) {
+            await destRedis.set(lessonKey, JSON.stringify(l));
+            if (schutzZiel) await vormerken(destRedis, node.id);
+          }
           lessonsTransferred++;
           if (transferLog.length < 8) {
             const icon = l.outcome === 'success' ? '✅' : l.outcome === 'failure' ? '❌' : '⚠️';

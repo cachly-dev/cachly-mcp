@@ -331,6 +331,7 @@ import { schwaerzeFelder } from '../geheimnis-filter.js';
 import type { PersonendatenArt } from '../personendaten-filter.js';
 import { holePersonendatenArten, merkePersonendatenStufe, personendatenHinweis, schwaerzePersonendatenLektion } from '../personendaten-stufe.js';
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
+import { schutzAn, mitUngeprueft, vormerken, UNGEPRUEFT_TAG } from '../erweiterter-schutz.js';
 import { schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
@@ -1514,6 +1515,9 @@ async function handleBrainToolInner(
         await redis.set(depKey, JSON.stringify(depTopics), 'EX', 90 * 86400);
       }
 
+      // Erweiterter Schutz (pro Brain, Standard AUS): ungeprueft, bis der Server die Lektion mit einem
+      // Sprachmodell geprueft hat; bis dahin erreicht sie keine KI (erweiterter-schutz.ts).
+      const schutzAktiv = await schutzAn(redis);
       const lessonObj = {
         topic,
         outcome,
@@ -1523,7 +1527,7 @@ async function handleBrainToolInner(
         severity,
         file_paths,
         commands,
-        tags,
+        tags: schutzAktiv ? mitUngeprueft(tags) : tags,
         depends_on,
         // Auch hier der hergeleitete Name — sonst traegt die gespeicherte
         // Lektion selbst keinen Autor, waehrend der Kausalgraph einen hat.
@@ -1686,6 +1690,7 @@ async function handleBrainToolInner(
         await redis.set(`cachly:lesson:best:${topic}`, lesson);
         bestGeschrieben = true;
       }
+      if (schutzAktiv && bestGeschrieben) await vormerken(redis, topic);
 
       // Die ALTE Seite der Ersetzung markieren — erst wenn die neue wirklich
       // im Bestand liegt. Der Abruf verdraengt sie dann und nennt die
@@ -5229,6 +5234,8 @@ async function handleBrainToolInner(
 
       // ── AUTO-LEARN from session summary (no manual call needed) ─────────────
       // Parse the summary for actionable lessons and store them automatically.
+      // Erweiterter Schutz: automatisch gelernte Lektionen sind ungeprueft, bis der Server sie geprueft hat.
+      const schutzSitzung = await schutzAn(redis);
       const autoLearned: string[] = [];
       try {
         // Extract key sentences from the summary that contain action verbs
@@ -5272,9 +5279,12 @@ async function handleBrainToolInner(
             auto_learned: true,
             session_ts: now.toISOString(),
             version: 2,
-            ...(tor.verdacht.length ? { tags: [VERDACHT_TAG] } : {}),
+            ...(tor.verdacht.length || schutzSitzung
+              ? { tags: [...(tor.verdacht.length ? [VERDACHT_TAG] : []), ...(schutzSitzung ? [UNGEPRUEFT_TAG] : [])] }
+              : {}),
           };
           await redis.set(key, JSON.stringify(lesson));
+          if (schutzSitzung) await vormerken(redis, topic);
           // 90-day TTL for auto-learned lessons
           await redis.expire(key, 90 * 86400);
           autoLearned.push(topic);
@@ -5376,9 +5386,12 @@ async function handleBrainToolInner(
                 auto_learned: true,
                 source: 'ambient-git',
                 version: 3,
-                ...(commitTor.verdacht.length ? { tags: [VERDACHT_TAG] } : {}),
+                ...(commitTor.verdacht.length || schutzSitzung
+                  ? { tags: [...(commitTor.verdacht.length ? [VERDACHT_TAG] : []), ...(schutzSitzung ? [UNGEPRUEFT_TAG] : [])] }
+                  : {}),
               };
               await redis.set(key, JSON.stringify(commitLesson));
+              if (schutzSitzung) await vormerken(redis, topic);
               await redis.expire(key, 60 * 86400); // 60 day TTL for git lessons
               ambientLearned.push(topic);
               if (commitTor.geschwaerzt.length) ambientGeschwaerzt++;
@@ -5546,6 +5559,7 @@ async function handleBrainToolInner(
       };
       const redis = await getConnection(instance_id);
       const stored: string[] = [];
+      const schutzBeob = await schutzAn(redis);
       const skipped: string[] = [];
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
@@ -5592,13 +5606,16 @@ async function handleBrainToolInner(
           recall_count: 0,
           auto_learned: true,
           version: 2,
-          ...(tor.verdacht.length ? { tags: [VERDACHT_TAG] } : {}),
+          ...(tor.verdacht.length || schutzBeob
+            ? { tags: [...(tor.verdacht.length ? [VERDACHT_TAG] : []), ...(schutzBeob ? [UNGEPRUEFT_TAG] : [])] }
+            : {}),
         };
         const lessonStr = JSON.stringify(lesson);
         if (tor.geschwaerzt.length) geschwaerztAnzahl++;
         if (tor.verdacht.length) markiertAnzahl++;
 
         await redis.set(key, lessonStr);
+        if (schutzBeob) await vormerken(redis, topic);
 
         // Make auto-learned lessons FIRST-CLASS, not just a bare best-key pointer:
         // append to the topic history (audit + consolidation source) and register
