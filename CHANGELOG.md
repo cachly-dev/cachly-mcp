@@ -7,6 +7,15 @@
 
 ---
 
+## [0.11.10] – 2026-12-01 — *"Automatic injection understands meaning, not only words."*
+
+- **The prompt hook now finds lessons by meaning, across languages.** Before, the hook that injects lessons into each prompt chose candidates only by shared words. A German question did not find the matching English lesson, even though `smart_recall` did. Now up to 2 of the 3 injected lessons can come from a comparison by meaning (bge-m3 vectors, the same as `smart_recall`). A lesson qualifies at a similarity of at least 0.55 and at least 0.03 above the 10th-best lesson for that prompt.
+- Measured on 3,003 test questions over 499 lessons, settings chosen on one half and reported on the other half (1,501 questions), without the reranker: the right lesson is among the injected ones in 57.0 % instead of 47.1 % of cases. English questions against mostly German lessons: 47.2 % instead of 37.1 %. On 300 short questions with no matching lesson, the share of prompts that get any injection rises from 90.7 % to 92.0 %. With shuffled expectations the hit rate falls to 0.6 %, so the measurement does not measure itself. With the production reranker in place (about 530 questions per half): 54.4 % → 58.8 % and 51.3 % → 58.7 %, and no language group gets worse. Script: `src/bench/einblendung-sinn-messen.ts`, plan written before the evaluation: `src/bench/VORREGISTRIERUNG-einblendung-sinn.md`.
+- **What it costs.** The hook makes one more call per prompt, to `POST /api/v1/embed`, in parallel with the reranker. The prompt text goes to the same cachly server as before. If the call fails or takes longer than 1.5 s, the hook uses the word path as before. Before an edit (`PreToolUse`) there is no extra call. Switch off with `CACHLY_EINBLENDUNG_SINN=0`.
+- **"yesterday's date" is no longer dated.** When a lesson is saved, words like "yesterday" get the date in brackets. The possessive form ("the PDF showed yesterday's date") usually means "the day before", not the day before saving. It used to become "yesterday (2026-11-30)'s date". "yesterday's", "today's" and "tomorrow's" now stay as written; "yesterday" alone is still dated.
+- The lesson vectors come with the background refresh of the lesson store (`/export` with the header `X-Cachly-Vektoren: 1`). A server without this feature sends no vectors, and the hook keeps the word path.
+- No change to tool names, input schemas or tool descriptions.
+
 ## [0.11.9] – 2026-12-01 — *"A lesson found by meaning is no longer hidden."*
 
 - **Lessons found only by meaning now count as evidence.** `smart_recall` finds lessons by meaning through the local vectors in every plan. A lesson found only that way had no evidence attached, so the answer said "No matches found … highest semantic similarity 0.00", even when the right lesson was in first place. Example from 1 December: a German question about the invoice date in a confirmation mail, and the matching English lesson scored 0.572 but was hidden. Local similarity now counts as evidence from 0.60 up. That threshold was measured on 100 questions over 499 lessons: at most 10 % of the best wrong lessons reach it.

@@ -388,6 +388,43 @@ export const LESER_ZEITLIMIT_MS = 2500;
  */
 export const LESER_MAX_ZEICHEN = 1500;
 
+/**
+ * Der Bedeutungsweg der Einblendung (einblendung-sinn.ts), seit 01.12.2026.
+ *
+ * Anlass: Der Hook fand Lektionen nur ueber gemeinsame Woerter. Eine deutsche
+ * Frage fand eine englische Lektion nicht (Brain
+ * `einblendung:hook-findet-nicht-ueber-sprachgrenzen`). Der Leser hilft dort
+ * nicht: er urteilt nicht sprachuebergreifend (deutsch flach ~0,07).
+ *
+ * Bauform: Bis zu SINN_EINBLENDUNG_PLAETZE Lektionen aus dem Bedeutungsweg
+ * stehen VOR der Wortliste. Zugelassen ist eine Lektion, wenn ihre Naehe
+ * (Kosinus bge-m3, groesserer Wert aus Volltext- und Namensvektor) mindestens
+ * SINN_EINBLENDUNG_SCHWELLE betraegt UND mindestens SINN_EINBLENDUNG_ABSTAND
+ * ueber der Naehe des 10. Platzes liegt (der 10. Platz ist der Hintergrund
+ * dieser Frage: manche Fragen liegen allen Lektionen nahe).
+ *
+ * Gemessen (bench/einblendung-sinn-messen.ts, VORREGISTRIERUNG-einblendung-sinn.md):
+ * 499 Lektionen, 3.003 Pruefragen, 300 kurze fremde Fragen. Gewaehlt auf
+ * Haelfte A, berichtet Haelfte B (1.501 Fragen), ohne Leser:
+ *   Treffer unter den eingeblendeten  47,1 -> 57,0 %
+ *   englische Fragen                  37,1 -> 47,2 %
+ *   reines Deutsch                    40,3 -> 50,7 %
+ *   Fehleinblendung fremde Fragen     90,7 -> 92,0 %  (Anzahl 2,49 -> 2,55)
+ *   Gegenprobe (vertauschte Erwartungen): 0,6 %
+ * Mit dem echten Leser (Wortordnung NACH dem Leser, wie im Hook):
+ *   Haelfte B, 529 Fragen   54,4 -> 58,8 %   (1 Platz statt 2: 60,3 %)
+ *   Haelfte A, 526 Fragen   51,3 -> 58,7 %   (1 Platz statt 2: 57,0 %)
+ * "1 Platz ist besser" war auf B nachtraeglich gesehen und hielt auf A nicht.
+ * Gewaehlt: Schwelle 0,55, Abstand 0,03, hoechstens 2 Plaetze.
+ */
+export const SINN_EINBLENDUNG_SCHWELLE = 0.55;
+export const SINN_EINBLENDUNG_ABSTAND = 0.03;
+export const SINN_EINBLENDUNG_PLAETZE = 2;
+/** Der Hintergrund-Platz fuer den Abstand: der 10. Platz (1-basiert). */
+export const SINN_EINBLENDUNG_HINTERGRUND = 10;
+/** Zeitlimit fuer den Fragevektor (POST /api/v1/embed): 1500 ms. Laeuft parallel zum Leser. */
+export const SINN_EINBLENDUNG_ZEITLIMIT_MS = 1500;
+
 
 
 

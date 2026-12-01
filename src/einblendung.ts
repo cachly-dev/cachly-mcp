@@ -53,7 +53,13 @@ import { regelBlock, type RegelStand } from './firmenregeln.js';
 import { leserText as leserTextZuschnitt } from './seltenheitsbestand.js';
 import { mischeMitLeser } from './leser.js';
 import { LeserSicherung, dateiSpeicher, frageLeser, type LeserAntwort } from './leser-sicherung.js';
-import { LESER_TIEFE_EINBLENDUNG, LESER_ZEITLIMIT_MS } from './rangfolge-stellschrauben.js';
+import {
+  LESER_TIEFE_EINBLENDUNG,
+  LESER_ZEITLIMIT_MS,
+  SINN_EINBLENDUNG_PLAETZE,
+  SINN_EINBLENDUNG_ZEITLIMIT_MS,
+} from './rangfolge-stellschrauben.js';
+import { sinnTreffer, type ExportVektor } from './einblendung-sinn.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
 import { stufeEinblendungNachVersion } from './gueltigkeit-version.js';
 import {
@@ -213,6 +219,70 @@ export function sicherungsPfad(instanceId: string): string {
   return join(tmpdir(), `cachly-leser-sicherung-${kurzHash(instanceId)}.json`);
 }
 
+/**
+ * Wo die Bedeutungsvektoren einer Instanz liegen — getrennt vom Bestand, damit
+ * dessen Logik (Vorab-Bestand, Frist) unberuehrt bleibt. Geschrieben bei jedem
+ * Export mit Vektoren, gelesen je Prompt.
+ */
+export function vektorPfad(instanceId: string): string {
+  return join(tmpdir(), `cachly-ambient-vektoren-${kurzHash(instanceId)}.json`);
+}
+
+function schreibeVektoren(instanceId: string, vektoren: Record<string, ExportVektor>): void {
+  try {
+    writeFileSync(vektorPfad(instanceId), JSON.stringify({ at: Date.now(), vektoren }), { mode: 0o600 });
+  } catch { /* bestes Bemuehen: ohne Datei nimmt der Hook den Wortweg */ }
+}
+
+/** Die vorgehaltenen Vektoren, oder null, wenn es keine (lesbaren) gibt. */
+export function leseVektoren(instanceId: string): Record<string, ExportVektor> | null {
+  try {
+    const c = JSON.parse(readFileSync(vektorPfad(instanceId), 'utf8')) as { vektoren?: unknown };
+    if (c?.vektoren && typeof c.vektoren === 'object' && !Array.isArray(c.vektoren)) {
+      return c.vektoren as Record<string, ExportVektor>;
+    }
+  } catch { /* keine Datei = kein Bedeutungsweg */ }
+  return null;
+}
+
+/** Ist der Bedeutungsweg abgeschaltet (CACHLY_EINBLENDUNG_SINN=0/off/aus/false)? */
+export function sinnwegAus(): boolean {
+  return ['0', 'off', 'aus', 'false'].includes(String(process.env.CACHLY_EINBLENDUNG_SINN || '').toLowerCase());
+}
+
+/**
+ * Der Fragevektor vom Server (POST /api/v1/embed, Suchzeile). Dasselbe Modell,
+ * mit dem die Lektionsvektoren gebaut sind. null bei jedem Fehler oder nach
+ * dem Zeitlimit — dann bleibt es beim Wortweg.
+ */
+export async function frageVektorApi(
+  cfg: EinblendConfig,
+  prompt: string,
+  { zeitlimitMs = SINN_EINBLENDUNG_ZEITLIMIT_MS, fetchFn = fetch }: { zeitlimitMs?: number; fetchFn?: typeof fetch } = {},
+): Promise<number[] | null> {
+  if (!cfg?.jwt || !cfg?.apiUrl || !prompt.trim()) return null;
+  try {
+    const res = await fetchFn(`${cfg.apiUrl}/api/v1/embed`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.jwt}`,
+        // Suchen vor Schreibenden (api/internal/handler/embed_schlange.go).
+        'X-Cachly-Embed-Zweck': 'suche',
+      },
+      body: JSON.stringify({ text: prompt.slice(0, 2000) }),
+      signal: AbortSignal.timeout(zeitlimitMs),
+    });
+    if (!res.ok) return null;
+    const j = await res.json() as { embedding?: unknown };
+    return Array.isArray(j?.embedding) && j.embedding.every((x) => typeof x === 'number')
+      ? j.embedding as number[]
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Je Zweck eine Sperre: der Start-Import haelt das Auffrischen nicht auf. */
 function sperrPfad(instanceId: string, zweck = 'ambient-auffrischen'): string {
   return join(tmpdir(), `cachly-${zweck}-${kurzHash(instanceId)}.lock`);
@@ -240,14 +310,21 @@ async function holeVomServer(
   { fetchFn = fetch, zeitlimitMs = ABRUF_TIMEOUT_MS }: { fetchFn?: typeof fetch; zeitlimitMs?: number } = {},
 ): Promise<EinblendLektion[] | null> {
   try {
+    // X-Cachly-Vektoren (seit 01.12.2026): dazu die Bedeutungsvektoren je
+    // Lektion fuer den Bedeutungsweg (einblendung-sinn.ts). Eine Kopfzeile,
+    // kein Adresszusatz: Die Adresse bleibt dieselbe, und ein Server ohne den
+    // Schalter liefert die Vektoren einfach nicht; dann bleibt es beim Wortweg.
     const res = await fetchFn(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/export`, {
-      headers: { Authorization: `Bearer ${cfg.jwt}` },
+      headers: { Authorization: `Bearer ${cfg.jwt}`, 'X-Cachly-Vektoren': '1' },
       signal: AbortSignal.timeout(zeitlimitMs),
     });
     if (!res.ok) return null;
-    const j = await res.json() as { lessons?: unknown; note?: unknown };
+    const j = await res.json() as { lessons?: unknown; note?: unknown; vectors?: unknown };
     if (!Array.isArray(j?.lessons)) return null;
     if (j.lessons.length === 0 && typeof j.note === 'string' && j.note) return null;
+    if (j.vectors && typeof j.vectors === 'object' && !Array.isArray(j.vectors)) {
+      schreibeVektoren(cfg.instanceId, j.vectors as Record<string, ExportVektor>);
+    }
     // Der Export reicht die gespeicherten Werte roh durch: als Objekt ODER als
     // JSON-Zeichenkette. Beides annehmen.
     return (j.lessons as unknown[])
@@ -498,6 +575,8 @@ interface Geordnet {
   punkte: number;
   belege: number;
   leser?: number;
+  /** Naehe aus dem Bedeutungsweg (einblendung-sinn.ts), wenn die Lektion von dort kam. */
+  sinn?: number;
 }
 
 function waehleAus(sortiert: Geordnet[], topK: number, tokenBudget: number): Auswahl {
@@ -806,20 +885,49 @@ export async function promptEinblendung(
     : OHNE_LERNEN;
   const arm = ARME[entscheidung.arm] ?? ARME[0];
 
-  const o = await ordneMitLeser(prompt, lessons, cfg, {
-    minBelege: BASIS_MIN_BELEGE,
-    tiefe: leser ? LESER_TIEFE : 0,
-    zeitlimitMs: LESER_HOOK_ZEITLIMIT_MS,
-    fetchFn,
-  });
+  // Wortweg (mit Leser) und Fragevektor laufen GLEICHZEITIG: der
+  // Bedeutungsweg kostet so keine zusaetzliche Wartezeit, solange der
+  // Fragevektor nicht laenger braucht als der Leser. Vor einem Edit
+  // (leser = false) zaehlt jede Sekunde: dann auch kein Bedeutungsweg.
+  const mitSinn = leser && !sinnwegAus() && lessons.length > 0;
+  const sinnStart = Date.now();
+  const [o, frageVektor] = await Promise.all([
+    ordneMitLeser(prompt, lessons, cfg, {
+      minBelege: BASIS_MIN_BELEGE,
+      tiefe: leser ? LESER_TIEFE : 0,
+      zeitlimitMs: LESER_HOOK_ZEITLIMIT_MS,
+      fetchFn,
+    }),
+    mitSinn ? frageVektorApi(cfg, prompt, { fetchFn }) : Promise.resolve(null),
+  ]);
+  const sinnMs = mitSinn ? Date.now() - sinnStart : 0;
+
+  // Bedeutungsweg zuerst, hoechstens SINN_EINBLENDUNG_PLAETZE Plaetze, danach
+  // die Wortliste ohne Doppel. Messung und Begruendung:
+  // rangfolge-stellschrauben.ts (SINN_EINBLENDUNG_*).
+  const vektoren = frageVektor ? leseVektoren(cfg.instanceId) : null;
+  const sinn: Geordnet[] = frageVektor && vektoren
+    ? sinnTreffer(frageVektor, lessons, vektoren, { plaetze: Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK) })
+      .map((t) => ({ lektion: t.lektion, punkte: t.naehe, belege: 0, sinn: t.naehe }))
+    : [];
+  const sinnThemen = new Set(sinn.map((x) => x.lektion.topic));
+  const liste: Geordnet[] = [
+    ...sinn,
+    ...o.sortiert.filter((x) => x.belege >= arm.minBelege && !sinnThemen.has(x.lektion.topic)),
+  ];
   const auswahl: AuswahlMitLeser = {
-    ...waehleAus(o.sortiert.filter((x) => x.belege >= arm.minBelege), arm.topK, 600),
+    ...waehleAus(liste, arm.topK, 600),
     leser: o.leser,
     leserMs: o.leserMs,
   };
   const kontext = entscheidung.kontrolle ? '' : promptKontext(auswahl);
+  // Gemerkt wird, was zur Wahl stand: Bedeutungsweg und Wortweg (Basistor).
+  const kandidatenListe: Geordnet[] = [
+    ...sinn,
+    ...o.sortiert.filter((x) => !sinnThemen.has(x.lektion.topic)),
+  ];
 
-  if (lernt && o.sortiert.length > 0) {
+  if (lernt && kandidatenListe.length > 0) {
     merkeEntscheidung(cfg.instanceId, session, neuerSatz({
       sitzung: sitzungsKennung(session),
       zug: zugKennung(prompt),
@@ -829,14 +937,14 @@ export async function promptEinblendung(
       kontrolle: entscheidung.kontrolle,
       erkundet: entscheidung.erkundet,
       ausgewaehlt: auswahl.lessons.length,
-      kandidatenZahl: o.sortiert.length,
+      kandidatenZahl: kandidatenListe.length,
       belege: auswahl.belege,
       topScore: auswahl.topScore,
       leser: auswahl.leser,
       leserMs: auswahl.leserMs,
       quelle,
       bestand: lessons.length,
-      kandidaten: kandidatenFuer(o.sortiert, auswahl.lessons),
+      kandidaten: kandidatenFuer(kandidatenListe, auswahl.lessons),
     }));
   }
 
@@ -857,6 +965,12 @@ export async function promptEinblendung(
         belege: auswahl.belege,
         leser: auswahl.leser,
         leser_ms: auswahl.leserMs,
+        // Bedeutungsweg: wie viele Plaetze er belegt hat, ob ein Fragevektor
+        // kam und wie lange das dauerte. "sinn_vektor: false" bei langem
+        // sinn_ms heisst: Zeitlimit oder Server ohne Antwort.
+        sinn: sinn.length,
+        sinn_vektor: !!frageVektor,
+        sinn_ms: sinnMs,
         // WOHER der Bestand kam und WIE GROSS er war — sonst sieht "matches: 0"
         // gleich aus, egal ob der Prompt belanglos war oder der Server schwieg.
         quelle,

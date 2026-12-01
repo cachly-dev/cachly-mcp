@@ -41,6 +41,14 @@ describe('normalisiereZeit — die eindeutigen Angaben', () => {
     expect(normalisiereZeit('3 months ago', JETZT)).toBe('3 months ago (2026-05)');
   });
 
+  it('Besitzform bleibt stehen: "yesterday\'s date" ist der Vortag, kein Datum (01.12.2026)', () => {
+    expect(normalisiereZeit("the PDF showed yesterday's date", JETZT)).toBe("the PDF showed yesterday's date");
+    expect(normalisiereZeit("today’s build and tomorrow's run", JETZT)).toBe("today’s build and tomorrow's run");
+    // GEGENPROBE: ohne Besitzform wird weiter ergaenzt.
+    expect(normalisiereZeit('the PDF showed the date of yesterday', JETZT))
+      .toBe('the PDF showed the date of yesterday (2026-08-26)');
+  });
+
   it('die LoCoMo-Faelle: "last week" in der Sitzung vom 9. Juni 2023', () => {
     // Musterantwort in LoCoMo: "The week before 9 June 2023". Bis 29.10.2026
     // stand hier "(2023-06-02)", die Antwort nannte den 2. Juni als Tag.

@@ -132,9 +132,13 @@ const MUSTER: { re: RegExp; angabe: (jetzt: Date, m: RegExpMatchArray) => string
   },
   // Englisch
   { re: /\bthe\s+day\s+before\s+yesterday\b/gi, angabe: (j) => tag(tageVor(j, 2)) },
-  { re: /\byesterday\b/gi, angabe: (j) => tag(tageVor(j, 1)) },
-  { re: /\btomorrow\b/gi, angabe: (j) => tag(tageVor(j, -1)) },
-  { re: /\btoday\b/gi, angabe: (j) => tag(j) },
+  // Besitzform bleibt stehen (01.12.2026): "the PDF showed yesterday's date"
+  // meint "den Vortag", nicht den Tag vor dem Schreiben. Daraus wurde
+  // "yesterday (2026-11-30)'s date" — falsch und unlesbar. Mehrdeutig, also
+  // Regel 2: lieber unaufgeloest.
+  { re: /\byesterday\b(?!['’]s\b)/gi, angabe: (j) => tag(tageVor(j, 1)) },
+  { re: /\btomorrow\b(?!['’]s\b)/gi, angabe: (j) => tag(tageVor(j, -1)) },
+  { re: /\btoday\b(?!['’]s\b)/gi, angabe: (j) => tag(j) },
   { re: /\b(\d{1,3})\s+days?\s+ago\b/gi, angabe: (j, m) => tag(tageVor(j, Number(m[1]))) },
   { re: /\b(\d{1,3})\s+weeks?\s+ago\b/gi, angabe: (j, m) => wochenVorEn(j, Number(m[1])) },
   { re: /\b(\d{1,3})\s+months?\s+ago\b/gi, angabe: (j, m) => alsIsoMonat(monateVor(j, Number(m[1]))) },
