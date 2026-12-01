@@ -14,6 +14,7 @@ import { buildFirstContactReport, suggestRecallQueries, type FirstContactProof }
 import { commitAlsLektion, gitLogArgumente, leseCommits } from '../git-lektionen.js';
 import { alterStartpunktSchluessel, startpunktSchluessel } from '../git-startpunkt.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
+import { teamEinladungFuerRepo } from '../team-einladung.js';
 import { kontoSchluessel } from '../konto-bereich.js';
 import { VERDACHT_TAG, fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 
@@ -1251,7 +1252,9 @@ export async function handleFedbrainTool(
         suggestedQueries: suggestRecallQueries(seededTopics, instance_id),
       });
       const torZeilen = zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${commits.length} commits`);
-      return torZeilen.length ? [bericht, '', ...torZeilen].join('\n') : bericht;
+      const einladung = teamEinladungFuerRepo(repoDir, revRange, maxCommits);
+      const nachspann = [...torZeilen, ...(einladung ? [einladung] : [])];
+      return nachspann.length ? [bericht, '', ...nachspann].join('\n') : bericht;
       } finally {
         _gitSemRelease();
       }

@@ -7,6 +7,10 @@
 
 ---
 
+## [0.11.12] – 2026-12-01 — *"Your teammates are one link away."*
+
+- **`brain_from_git` points to teammates.** When the imported repo has other commit authors in the last 90 days (bots and you excluded), the answer ends with one line: how many, plus a link to invite them to the team. Only the count is shown, never names or e-mail addresses. Tool schema and description are unchanged.
+
 ## [0.11.11] – 2026-12-01 — *"A source you can open."*
 
 - **Company knowledge names its source with a link.** Injected company knowledge and `smart_recall` used to show a Confluence section as "(source: 1245185 > Every refund needs a credit note)": the page number, no link. Now a bare number is left out and the link is always added: "(source: Every refund needs a credit note · https://…/pages/1245185)". File sources keep their path ("docs/deploy.md > Rollback").

@@ -58,7 +58,9 @@ export type UrlQuelle =
   /** The `brain_discover` tool — browse public Brains. */
   | 'brain-discover'
   /** The footer link in a generated README / editor-instructions file. */
-  | 'team-readme';
+  | 'team-readme'
+  /** The invite-your-team line at the end of a `brain_from_git` answer. */
+  | 'brain_from_git';
 
 /**
  * Builds a cachly.dev URL that carries a `utm_source` tag naming the place
