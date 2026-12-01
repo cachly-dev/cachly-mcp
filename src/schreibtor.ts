@@ -28,6 +28,7 @@
  */
 
 import { GESCHWAERZT, schwaerze } from './geheimnis-filter.js';
+import { schwaerzePersonendaten, type PersonendatenArt } from './personendaten-filter.js';
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, pruefeVerdacht, verdachtsWarnung } from './tuersteher.js';
 import { istMarkiert } from './verdacht-marke.js';
 
@@ -100,6 +101,32 @@ export function verdachtTief(wert: Wert, ausser: ReadonlySet<string> = KEIN_TEXT
   return [...funde];
 }
 
+/**
+ * Schwaerzt Personendaten (IBAN, Karte, Steuer-ID, bei "streng" E-Mail) in jedem Text
+ * verschachtelter Felder. Kennungen, Etiketten und Verfasser bleiben unberuehrt (wie auf der
+ * Go-Seite). Ohne Arten (Stufe "aus") kommt der Wert unveraendert zurueck.
+ */
+export function schwaerzePersonendatenTief<T>(wert: T, arten: readonly PersonendatenArt[]): { wert: T; arten: PersonendatenArt[] } {
+  if (arten.length === 0) return { wert, arten: [] };
+  const gefunden = new Set<PersonendatenArt>();
+  const geh = (w: Wert, tiefe: number): Wert => {
+    if (typeof w === 'string') {
+      const r = schwaerzePersonendaten(w, arten);
+      r.arten.forEach((a) => gefunden.add(a));
+      return r.text;
+    }
+    if (tiefe >= MAX_TIEFE) return w;
+    if (Array.isArray(w)) return w.map((x) => geh(x, tiefe + 1));
+    if (istObjekt(w)) {
+      const raus: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(w)) raus[k] = KEIN_TEXT.has(k) || NUR_EIGEN_KEIN_TEXT.has(k) ? v : geh(v, tiefe + 1);
+      return raus;
+    }
+    return w;
+  };
+  return { wert: geh(wert, 0) as T, arten: [...gefunden].sort() };
+}
+
 export interface EigenerWeg<T> {
   /** Die Felder mit geschwaerzten Geheimnissen. */
   felder: T;
@@ -107,15 +134,19 @@ export interface EigenerWeg<T> {
   geschwaerzt: string[];
   /** Verdacht auf Anweisung oder Befehl: "feld: art/regel" — nie der Text. */
   verdacht: string[];
+  /** Welche Arten Personendaten geschwaerzt wurden (nur mit Arten aus personendaten-stufe.ts). */
+  personendaten?: PersonendatenArt[];
 }
 
 /** Fuer Wege, die in den eigenen Speicher schreiben: schwaerzen und pruefen, nichts verwerfen. */
-export function fuerEigenenSpeicher<T>(felder: T): EigenerWeg<T> {
+export function fuerEigenenSpeicher<T>(felder: T, personenArten: readonly PersonendatenArt[] = []): EigenerWeg<T> {
   const s = schwaerzeTief(felder);
+  const p = schwaerzePersonendatenTief(s.wert, personenArten);
   return {
-    felder: s.wert,
+    felder: p.wert,
     geschwaerzt: s.funde,
-    verdacht: verdachtTief(s.wert, new Set([...KEIN_TEXT, ...NUR_EIGEN_KEIN_TEXT])),
+    verdacht: verdachtTief(p.wert, new Set([...KEIN_TEXT, ...NUR_EIGEN_KEIN_TEXT])),
+    personendaten: p.arten,
   };
 }
 
@@ -131,10 +162,13 @@ export function markiert(tags: unknown, verdacht: readonly string[]): string[] {
  * oder gar nicht (Einstellung).
  */
 export function hinweise(
-  r: Pick<EigenerWeg<unknown>, 'geschwaerzt' | 'verdacht'>,
+  r: Pick<EigenerWeg<unknown>, 'geschwaerzt' | 'verdacht' | 'personendaten'>,
   als: 'lektion' | 'notiz' | 'wert' = 'lektion',
 ): string[] {
   const z: string[] = [];
+  if (r.personendaten?.length) {
+    z.push(`🔒 **Personal data redacted** before saving (${r.personendaten.join(', ')}). The values are not in the Brain.`);
+  }
   if (r.geschwaerzt.length) {
     z.push(
       `🔒 **${r.geschwaerzt.length} secret(s) redacted** before saving (${[...new Set(r.geschwaerzt)].join('; ')}). ` +
@@ -162,8 +196,11 @@ export function hinweise(
  * Zwei Zeilen fuer Wege, die viele Eintraege auf einmal schreiben (Import, Git-Verlauf, CI).
  * `einheit` ist der Plural, z. B. "Commits". Nichts zu melden = leere Liste.
  */
-export function zaehlHinweise(anzahlGeschwaerzt: number, anzahlMarkiert: number, einheit: string): string[] {
+export function zaehlHinweise(anzahlGeschwaerzt: number, anzahlMarkiert: number, einheit: string, anzahlPersonen = 0): string[] {
   const z: string[] = [];
+  if (anzahlPersonen > 0) {
+    z.push(`🔒 ${anzahlPersonen} of ${einheit} contained personal data — redacted before saving. The values are not in the Brain.`);
+  }
   if (anzahlGeschwaerzt > 0) {
     z.push(`🔒 ${anzahlGeschwaerzt} of ${einheit} contained secrets — redacted before saving. The value is not in the Brain.`);
   }

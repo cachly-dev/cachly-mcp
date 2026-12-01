@@ -289,7 +289,8 @@ describe('brain_import', () => {
 
   it('extracts share ID from full URL', async () => {
     let capturedPath = '';
-    const apiFetch = async <T>(path: string) => { capturedPath = path; return sharePayload as T; };
+    // Die Abfrage der Personendaten-Stufe ist kein Share-Abruf.
+    const apiFetch = async <T>(path: string) => { if (!path.endsWith('/personendaten-schutz')) capturedPath = path; return sharePayload as T; };
     await handleShareTool('brain_import', {
       instance_id: 'inst-1',
       share_id: 'https://cachly.dev/brain/share/abc123',

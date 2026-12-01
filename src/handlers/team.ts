@@ -16,6 +16,7 @@ import {
 } from '../projektdateien.js';
 import { aussetzerEinzelheit, aussetzerErklaerung, leseVermerke } from '../aussetzer.js';
 import { schwaerzeFelder } from '../geheimnis-filter.js';
+import { holePersonendatenArten, personendatenHinweis, schwaerzePersonendatenLektion } from '../personendaten-stufe.js';
 import { VERDACHT_TAG, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, istMarkiert, markiert, weitergabeHinweis, zurueckgehaltenZeile } from '../schreibtor.js';
 // Stufe 2 (PR 2): Rolle aus der API statt aus dem Hash; Mitglieder schreiben ueber die API.
@@ -469,7 +470,14 @@ export async function handleTeamTool(
 
     // ── team_learn ────────────────────────────────────────────────────────────
     case 'team_learn': {
-      const teamFelder = schwaerzeFelder(args as Record<string, unknown>).felder;
+      const teamGeheimnis = schwaerzeFelder(args as Record<string, unknown>).felder;
+      // Personendaten-Filter je Organisation (personendaten-stufe.ts).
+      const teamPersonen = await schwaerzePersonendatenLektion(
+        teamGeheimnis as Record<string, unknown>,
+        String((args as { instance_id?: unknown }).instance_id ?? ''),
+        apiFetch,
+      );
+      const teamFelder = teamPersonen.felder;
       // Tuersteher: markieren, nicht verwerfen (tuersteher.ts).
       const verdacht = pruefeFelder(teamFelder);
       const { instance_id, author, topic, outcome, what_worked, what_failed, severity, file_paths, commands, tags } = teamFelder as {
@@ -546,7 +554,7 @@ export async function handleTeamTool(
         await redisTL.set(`cachly:lesson:best:${topic}`, JSON.stringify(lesson));
       }
 
-      return `✅ Team lesson stored by **${author}**: \`${topic}\` (${outcome})\n💡 ${what_worked.slice(0, 120)}${verdacht.length ? `\n${verdachtsWarnung(verdacht)}` : ''}`;
+      return `✅ Team lesson stored by **${author}**: \`${topic}\` (${outcome})\n💡 ${what_worked.slice(0, 120)}${teamPersonen.arten.length ? `\n${personendatenHinweis(teamPersonen.arten)}` : ''}${verdacht.length ? `\n${verdachtsWarnung(verdacht)}` : ''}`;
     }
 
     // ── team_confirm — knowledge governance (Phase 3) ─────────────────────────
@@ -1864,7 +1872,7 @@ export async function handleTeamTool(
       };
       // Die globale Lektion gilt in jedem Projekt: Geheimnisse schwaerzen, Verdacht markieren
       // (schreibtor.ts).
-      const tor = fuerEigenenSpeicher({ topic: rohTopic, lesson: rohLektion, tags: rohTags });
+      const tor = fuerEigenenSpeicher({ topic: rohTopic, lesson: rohLektion, tags: rohTags }, await holePersonendatenArten(instance_id, apiFetch));
       const { topic, lesson } = tor.felder;
       const redis = await getConnection(instance_id);
       const key = `cachly:global:lesson:${topic}`;

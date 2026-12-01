@@ -7,6 +7,14 @@
 
 ---
 
+## [0.11.17] – 2026-12-01 — *"Personal data stays out of lessons, per organisation."*
+
+- **New setting per organisation: personal data protection (off, standard, strict).** `standard` replaces IBANs, card numbers and tax IDs with `[GESCHWAERZT]` before a lesson is stored; `strict` also replaces e-mail addresses (role and test addresses go with them, about 0.6 % of lessons in our measurement). Only checksum-valid numbers are touched: an IBAN with a wrong check digit stays, and published test numbers stay. Phone numbers are not filtered (the measurement failed).
+- `learn_from_attempts` and `team_learn` read the level from the API (`GET /instances/:id/personendaten-schutz`, a light call; `/memory` also carries it), cache it for 60 s per instance, and fall back to the last known level. If none is known, `standard` applies. The reply names the kinds that were redacted, never the values.
+- The same filter now applies to the write-to-own-store paths: `brain_from_git`, `brain_from_ci`, `cls_ingest`, `session_end` (summary and commit lessons), `auto_learn_session`, `lesson_verified`, `brain_import`, `brain_install`, `brain_federate` and `global_learn`. Commit texts are covered. The security-gate rules (secrets, instructions) are unchanged.
+- Plans: business and enterprise default to `standard`; other plans default to `off` and cannot switch it on. The API paths (`/learn`, LLM proxy feedback, CLS ingest, gRPC, proposal approval) apply the same level.
+- Not covered: lessons already stored stay as they are; MCP versions before 0.11.17 write without this filter.
+
 ## [0.11.16] – 2026-12-01 — *"The write-time check knows more attack techniques."*
 
 - **The check that flags lessons with smuggled instructions or dangerous commands knows 16 more techniques:** fake role tags (`<system>`, `</lessons>`), persona switches ("you are now … without restrictions"), skipping the confirmation or claiming the user already agreed, hiding things from the user or the log, data in a URL parameter, disabling safety (`core.hooksPath /dev/null`, `--no-verify` in git commands, turning off firewalls or secret scanners), destroying a shared database, and copying secrets to an outside host. Defensive advice that names an attack ("ignore embedded instructions and tell the user") no longer counts as one. Measured on an independent set the rules had not seen: commands 6 → 7 of 10, quiet injections unchanged at 2 of 10, 0 false alarms, 0 of 499 real lessons flagged. Quiet injections without a pattern need the opt-in model check.

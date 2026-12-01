@@ -103,7 +103,9 @@ describe('E6b-2: search_questions beim Lernen', () => {
 
   it('der Weg ueber die API schickt search_questions mit', async () => {
     const koerper: Record<string, unknown>[] = [];
-    const api = async <T>(_pfad: string, opts?: { body?: string }): Promise<T> => {
+    const api = async <T>(pfad: string, opts?: { body?: string }): Promise<T> => {
+      // Die Abfrage der Personendaten-Stufe (GET .../personendaten-schutz) ist kein Lernen.
+      if (!pfad.endsWith('/learn')) return {} as T;
       koerper.push(JSON.parse(opts?.body ?? '{}') as Record<string, unknown>);
       return { ok: true, topic: 'deploy:api' } as unknown as T;
     };

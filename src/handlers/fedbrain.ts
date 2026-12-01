@@ -11,6 +11,7 @@ import { alsShellWort, beginntMitBindestrich, gitLesen, instanzIdFuerSkript, ist
 import { installBrainWatchHook } from '../brain-watch-hook.js';
 import { keywordSearch, wortindexEntwerten } from '../search.js';
 import { buildFirstContactReport, suggestRecallQueries, type FirstContactProof } from '../first-contact.js';
+import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { commitAlsLektion, gitLogArgumente, leseCommits } from '../git-lektionen.js';
 import { alterStartpunktSchluessel, startpunktSchluessel } from '../git-startpunkt.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
@@ -226,7 +227,7 @@ export async function handleFedbrainTool(
       };
       // Commit-Texte, CI-Kontext und Compiler-Meldungen kommen von Dritten: Geheimnisse
       // schwaerzen, Verdacht markieren (schreibtor.ts).
-      const tor = fuerEigenenSpeicher(rohPayload);
+      const tor = fuerEigenenSpeicher(rohPayload, await holePersonendatenArten(instance_id, apiFetch));
       const payload = tor.felder;
       const redis = await getConnection(instance_id);
       const ts = new Date().toISOString();
@@ -744,6 +745,8 @@ export async function handleFedbrainTool(
       let skippedLowConf = 0;
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
+      let personenAnzahl = 0;
+      const personenArten = await holePersonendatenArten(instance_id, apiFetch);
       const transferLog: string[] = [];
 
       // Nur Teamweites wandert in ein anderes Brain (12.11.2026). Bis 0.10.248
@@ -799,8 +802,9 @@ export async function handleFedbrainTool(
           // beim Kopieren Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
           const quelle = safeJsonParse<(Record<string, unknown> & { topic: string; outcome: string; what_worked?: string }) | null>(lessonRaw, null);
           if (!quelle || typeof quelle !== 'object') continue;
-          const tor = fuerEigenenSpeicher(quelle);
+          const tor = fuerEigenenSpeicher(quelle, personenArten);
           if (tor.geschwaerzt.length) geschwaerztAnzahl++;
+          if (tor.personendaten?.length) personenAnzahl++;
           if (tor.verdacht.length) markiertAnzahl++;
           const l = tor.verdacht.length ? { ...tor.felder, tags: markiert(tor.felder.tags, tor.verdacht) } : tor.felder;
           if (!dry_run) await destRedis.set(lessonKey, JSON.stringify(l));
@@ -836,7 +840,7 @@ export async function handleFedbrainTool(
         ...(nichtTeamweit > 0
           ? [`  🔒 ${nichtTeamweit} not team-wide (private, group-only or unreadable) stayed in the source brain: lesson, node and every edge naming it.`]
           : []),
-        ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${lessonsTransferred} copied lessons`),
+        ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${lessonsTransferred} copied lessons`, personenAnzahl),
         '',
       ];
       if (transferLog.length > 0) {
@@ -1127,10 +1131,13 @@ export async function handleFedbrainTool(
       // enthaelt: Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
+      let personenAnzahl = 0;
+      const personenArten = await holePersonendatenArten(instance_id, apiFetch);
 
       for (let i = 0; i < commits.length; i++) {
-        const { commit, geschwaerzt, verdacht, lektion } = commitAlsLektion(commits[i]!);
+        const { commit, geschwaerzt, verdacht, personendaten, lektion } = commitAlsLektion(commits[i]!, personenArten);
         if (geschwaerzt) geschwaerztAnzahl++;
+        if (personendaten) personenAnzahl++;
         if (verdacht) markiertAnzahl++;
 
         // Emit progress to stderr so editors can display it in MCP logs
@@ -1251,7 +1258,7 @@ export async function handleFedbrainTool(
         proof,
         suggestedQueries: suggestRecallQueries(seededTopics, instance_id),
       });
-      const torZeilen = zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${commits.length} commits`);
+      const torZeilen = zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${commits.length} commits`, personenAnzahl);
       const einladung = teamEinladungFuerRepo(repoDir, revRange, maxCommits);
       const nachspann = [...torZeilen, ...(einladung ? [einladung] : [])];
       return nachspann.length ? [bericht, '', ...nachspann].join('\n') : bericht;
@@ -1274,13 +1281,16 @@ export async function handleFedbrainTool(
       let stable = 0;
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
+      let personenAnzahl = 0;
+      const personenArten = await holePersonendatenArten(instance_id, apiFetch);
       const total = outcomes.length;
 
       for (const entry of outcomes) {
         // Jobname und Kontext stammen aus der CI und damit auch aus fremden Pull-Requests:
         // Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
-        const tor = fuerEigenenSpeicher({ job: String(entry.job ?? 'unknown'), context: String(entry.context ?? '') });
+        const tor = fuerEigenenSpeicher({ job: String(entry.job ?? 'unknown'), context: String(entry.context ?? '') }, personenArten);
         if (tor.geschwaerzt.length) geschwaerztAnzahl++;
+        if (tor.personendaten?.length) personenAnzahl++;
         const status = String(entry.status ?? '');
         const prev_status = String(entry.prev_status ?? '');
         const job = tor.felder.job;
@@ -1333,7 +1343,7 @@ export async function handleFedbrainTool(
         stable > 0 ? `📊 ${stable} stable outcome${stable !== 1 ? 's' : ''} recorded` : '',
         '',
         `💡 Explore: \`brain_search(query="ci")\`  |  \`brain_predict(context="<job-name>")\``,
-        ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${total} CI results`),
+        ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${total} CI results`, personenAnzahl),
       ].filter(Boolean).join('\n');
     }
 

@@ -328,8 +328,10 @@ import { cachlyUrl } from '../cachly-url.js';
 import { belegFuer } from '../schreibbeleg.js';
 import { rueckfallHinweis, dazuHinweis } from '../rueckfall.js';
 import { schwaerzeFelder } from '../geheimnis-filter.js';
+import type { PersonendatenArt } from '../personendaten-filter.js';
+import { holePersonendatenArten, merkePersonendatenStufe, personendatenHinweis, schwaerzePersonendatenLektion } from '../personendaten-stufe.js';
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
-import { fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
+import { schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
 import { kuerzeAnWortgrenze } from '../kuerzen.js';
@@ -1031,9 +1033,11 @@ async function frageRecallGate(instanceId: string, apiFetch: ApiFetch): Promise<
       recall_limit?: number;
       goodwill_message?: string;
       notice?: string;
+      personendaten_schutz?: string;
     }>(`/api/v1/instances/${instanceId}/memory`);
     const limit = mem?.recall_limit ?? -1;
     const used = mem?.total_recall_count ?? 0;
+    merkePersonendatenStufe(instanceId, mem?.personendaten_schutz);
     const gate: RecallGate = {
       reached: limit > 0 && used >= limit,
       limit,
@@ -1137,12 +1141,19 @@ async function handleBrainToolInner(
       // Geheimnis-Filter VOR allem anderen: kein Schluessel erreicht Bestand,
       // Kausalgraph, Team-Kopie oder Antworttext (geheimnis-filter.ts).
       const geschwaerzt = schwaerzeFelder(args as Record<string, unknown>);
+      // Personendaten-Filter je Organisation (personendaten-stufe.ts): IBAN, Karte,
+      // Steuer-ID, bei "streng" auch E-Mail. Die Stufe kommt von der API.
+      const personen = await schwaerzePersonendatenLektion(
+        geschwaerzt.felder as Record<string, unknown>,
+        String((args as { instance_id?: unknown }).instance_id ?? ''),
+        apiFetch,
+      );
       // Tuersteher: Anweisungen und gefaehrliche Befehle im Text werden MARKIERT (Tag +
       // Warnung), nicht verworfen — ein Muster irrt, Verwerfen loescht still (tuersteher.ts).
-      const verdacht = pruefeFelder(geschwaerzt.felder as Record<string, unknown>);
+      const verdacht = pruefeFelder(personen.felder);
       const geprueft = verdacht.length
-        ? { ...geschwaerzt.felder, tags: mitVerdachtTag((geschwaerzt.felder as Record<string, unknown>).tags) }
-        : geschwaerzt.felder;
+        ? { ...personen.felder, tags: mitVerdachtTag(personen.felder.tags) }
+        : personen.felder;
       const {
         instance_id,
         topic,
@@ -2099,6 +2110,7 @@ async function handleBrainToolInner(
         geschwaerzt.funde.length
           ? `🔒 **${geschwaerzt.funde.length} secret(s) redacted** before saving (${geschwaerzt.funde.join('; ')}). The value is not in the Brain — refer to where it lives instead (e.g. an Infisical path or a variable name).`
           : '',
+        personendatenHinweis(personen.arten),
         verdachtsWarnung(verdacht),
         beliefConflict ?? '',
         lernZurueck ? ruecknahmeWarnung(lernZurueck) : '',
@@ -2200,7 +2212,7 @@ async function handleBrainToolInner(
       // Befehl und Befund landen als Text in der Lektion: Geheimnisse schwaerzen, Verdacht markieren
       // (schreibtor.ts).
       const meldung = args as Pruefmeldung;
-      const tor = fuerEigenenSpeicher({ geprueft_mit: meldung.geprueft_mit, befund: meldung.befund });
+      const tor = fuerEigenenSpeicher({ geprueft_mit: meldung.geprueft_mit, befund: meldung.befund }, await holePersonendatenArten(instance_id, apiFetch));
       const geprueft = pruefeMeldung({ ...meldung, ...tor.felder }, jetzt);
       if (!geprueft.ok) {
         return [
@@ -5144,6 +5156,11 @@ async function handleBrainToolInner(
 
       // Die Zusammenfassung wird dauerhaft abgelegt, beim naechsten session_start dem Modell gezeigt
       // und unten in Lektionen zerlegt: Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
+      // Die Stufe des Personendaten-Schutzes wird erst abgerufen, wenn aus der Sitzung wirklich
+      // eine Lektion entsteht (Saetze der Zusammenfassung, Commits) — ein session_end ohne
+      // Lektion fragt die API nicht (personendaten-stufe.ts, Merker 60 s).
+      let sessionArtenVersprechen: Promise<readonly PersonendatenArt[]> | null = null;
+      const sessionArten = () => (sessionArtenVersprechen ??= holePersonendatenArten(instance_id, apiFetch));
       const tor = fuerEigenenSpeicher({ summary: rohSummary, files_changed: rohDateien });
       const summary = tor.felder.summary;
       const files_changed = tor.felder.files_changed;
@@ -5216,10 +5233,13 @@ async function handleBrainToolInner(
       try {
         // Extract key sentences from the summary that contain action verbs
         const actionVerbs = /\b(fixed|deployed|added|removed|refactored|migrated|updated|resolved|implemented|improved|optimized|configured|created|deleted|disabled|enabled|discovered|found|learned|debugged|patched|upgraded|installed|tested|built|rewrote|moved|renamed|split|merged|extracted)\b/i;
-        const sentences = summary
+        let sentences = summary
           .split(/[.!\n]+/)
           .map(s => s.trim())
           .filter(s => s.length > 20 && actionVerbs.test(s));
+        // Nur wenn Lektionen entstehen: Personendaten in ihnen schwaerzen (Stufe der Org).
+        const lektionsArten = sentences.length > 0 ? await sessionArten() : [];
+        sentences = sentences.map((s) => schwaerzePersonendatenTief(s, lektionsArten).wert);
 
         for (const sentence of sentences.slice(0, 6)) {
           // Build a topic slug from the first meaningful words
@@ -5245,7 +5265,7 @@ async function handleBrainToolInner(
             topic,
             outcome: 'success',
             what_worked: sentence,
-            context: `Auto-learned from session summary. Full summary: ${summary.slice(0, 300)}`,
+            context: `Auto-learned from session summary. Full summary: ${schwaerzePersonendatenTief(summary.slice(0, 300), lektionsArten).wert}`,
             severity: 'minor',
             ts: now.toISOString(),
             recall_count: 0,
@@ -5270,6 +5290,7 @@ async function handleBrainToolInner(
       const endeOrdner = pruefeOrdner(workspace_path);
       let ambientGeschwaerzt = 0;
       let ambientMarkiert = 0;
+      let ambientPersonen = 0;
       if (endeOrdner) {
         try {
           // Get the session start time (stored by session_start, this session only)
@@ -5290,7 +5311,7 @@ async function handleBrainToolInner(
               const [hash, rohMsg, rohBody, dateStr] = block.split('|||');
               // Commit-Betreff und -Text koennen von Dritten stammen (Pull-Requests, Rebase):
               // Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
-              const commitTor = fuerEigenenSpeicher({ msg: rohMsg ?? '', body: rohBody ?? '' });
+              const commitTor = fuerEigenenSpeicher({ msg: rohMsg ?? '', body: rohBody ?? '' }, await sessionArten());
               const msg = commitTor.felder.msg;
               const rawBody = commitTor.felder.body;
 
@@ -5362,6 +5383,7 @@ async function handleBrainToolInner(
               ambientLearned.push(topic);
               if (commitTor.geschwaerzt.length) ambientGeschwaerzt++;
               if (commitTor.verdacht.length) ambientMarkiert++;
+              if (commitTor.personendaten?.length) ambientPersonen++;
             }
           }
         } catch { /* git not available or not a repo — silent skip */ }
@@ -5389,7 +5411,7 @@ async function handleBrainToolInner(
         autoLearned.length > 0 ? `🤖 **Auto-learned:** ${autoLearned.length} lessons extracted from summary (${autoLearned.slice(0, 3).map(t => `\`${t}\``).join(', ')}${autoLearned.length > 3 ? '…' : ''})` : '',
         ambientLearned.length > 0 ? `🌿 **Ambient git learning:** ${ambientLearned.length} commit${ambientLearned.length > 1 ? 's' : ''} auto-learned (${ambientLearned.slice(0, 3).map(t => `\`${t}\``).join(', ')}${ambientLearned.length > 3 ? '…' : ''})` : '',
         ...hinweise(tor, 'notiz'),
-        ...zaehlHinweise(ambientGeschwaerzt, ambientMarkiert, `${ambientLearned.length} git lessons`),
+        ...zaehlHinweise(ambientGeschwaerzt, ambientMarkiert, `${ambientLearned.length} git lessons`, ambientPersonen),
         totalAutoLearned > 0 ? `📚 **Learned this session:** ${totalAutoLearned} lesson${totalAutoLearned > 1 ? 's' : ''}` : '',
         ``,
         `💡 Next session: \`session_start(focus="...")\` to see this summary.`,
@@ -5527,10 +5549,12 @@ async function handleBrainToolInner(
       const skipped: string[] = [];
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
+      let personenAnzahl = 0;
 
       for (const rohObs of observations) {
         // Beobachtungen werden zu Lektionen: Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
-        const tor = fuerEigenenSpeicher(rohObs);
+        const tor = fuerEigenenSpeicher(rohObs, await holePersonendatenArten(instance_id, apiFetch));
+        if (tor.personendaten?.length) personenAnzahl++;
         const obs = tor.felder;
         // Auto-generate topic from action if not provided
         const rawTopic = obs.topic ?? obs.action
@@ -5607,7 +5631,7 @@ async function handleBrainToolInner(
       ];
       if (stored.length > 0) lines.push('**Stored:**', ...stored.map(s => '  ' + s), '');
       if (skipped.length > 0) lines.push(`**Skipped** (better lesson already exists): ${skipped.map(t => `\`${t}\``).join(', ')}`);
-      lines.push(...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${stored.length} observations`));
+      lines.push(...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${stored.length} observations`, personenAnzahl));
       return lines.join('\n');
     }
 

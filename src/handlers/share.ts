@@ -5,6 +5,7 @@ import { STARTER_CORPUS, STARTER_CORPUS_SIZE } from '../starter-corpus.js';
 import { cachlyUrl } from '../cachly-url.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { schwaerze } from '../geheimnis-filter.js';
+import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 import { teamweitLesbar } from './team.js';
 import { istMitglied } from '../rolle.js';
@@ -299,14 +300,17 @@ export async function handleShareTool(
       const importLog: string[] = [];
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
+      let personenAnzahl = 0;
+      const personenArten = await holePersonendatenArten(instance_id, apiFetch);
       // Die Share stammt von Fremden: Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
-      const titelTor = fuerEigenenSpeicher({ title: payload.title ?? '' });
+      const titelTor = fuerEigenenSpeicher({ title: payload.title ?? '' }, personenArten);
       const shareTitel = titelTor.felder.title || cleanShareId;
 
       for (const rohLesson of lessons) {
         if ((rohLesson.confidence ?? 1.0) < (min_confidence as number)) { skipped++; continue; }
-        const tor = fuerEigenenSpeicher(rohLesson);
+        const tor = fuerEigenenSpeicher(rohLesson, personenArten);
         if (tor.geschwaerzt.length) geschwaerztAnzahl++;
+        if (tor.personendaten?.length) personenAnzahl++;
         if (tor.verdacht.length) markiertAnzahl++;
         const lesson: StoredLesson = tor.verdacht.length
           ? { ...tor.felder, tags: markiert(tor.felder.tags, tor.verdacht) }
@@ -362,7 +366,7 @@ export async function handleShareTool(
         `**Lessons imported:** ${imported}`,
         ...(skipped > 0 ? [`**Skipped (low confidence):** ${skipped}`] : []),
         ...(conflicts > 0 ? [`**Skipped (already exist):** ${conflicts}  _(pass \`overwrite=true\` to replace)_`] : []),
-        ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${lessons.length} entries`),
+        ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${lessons.length} entries`, personenAnzahl),
         ...hinweise(titelTor, 'notiz'),
         ``,
       ];

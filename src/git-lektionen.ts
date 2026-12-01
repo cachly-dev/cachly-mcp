@@ -11,6 +11,7 @@
 import { normalizeGitPath } from './utils.js';
 import { classifyCommit, extractDomain, type CommitArt, type CommitSchwere } from './commit-art.js';
 import { fuerEigenenSpeicher, markiert } from './schreibtor.js';
+import type { PersonendatenArt } from './personendaten-filter.js';
 
 /** Hoechstens so viele Dateien je Commit landen in der Lektion. */
 export const DATEIEN_JE_COMMIT = 12;
@@ -72,6 +73,8 @@ export interface GitCommitGeprueft {
   commit: GitCommit;
   geschwaerzt: boolean;
   verdacht: boolean;
+  /** Wurden Personendaten (IBAN, Karte, Steuer-ID, E-Mail je Stufe) geschwaerzt? */
+  personendaten: boolean;
   /** null = leerer Betreff, keine Lektion. */
   lektion: GitLektion | null;
 }
@@ -81,10 +84,13 @@ export interface GitCommitGeprueft {
  * auch fremde Pull-Requests enthaelt: Geheimnisse schwaerzen, Verdacht
  * markieren (schreibtor.ts).
  */
-export function commitAlsLektion(roh: GitCommit): GitCommitGeprueft {
-  const tor = fuerEigenenSpeicher({ subject: roh.subject, author: roh.author, files: roh.files.slice(0, DATEIEN_JE_COMMIT) });
+export function commitAlsLektion(roh: GitCommit, personenArten: readonly PersonendatenArt[] = []): GitCommitGeprueft {
+  const tor = fuerEigenenSpeicher({ subject: roh.subject, author: roh.author, files: roh.files.slice(0, DATEIEN_JE_COMMIT) }, personenArten);
   const commit: GitCommit = { ...roh, ...tor.felder };
-  const geprueft = { commit, geschwaerzt: tor.geschwaerzt.length > 0, verdacht: tor.verdacht.length > 0 };
+  const geprueft = {
+    commit, geschwaerzt: tor.geschwaerzt.length > 0, verdacht: tor.verdacht.length > 0,
+    personendaten: (tor.personendaten?.length ?? 0) > 0,
+  };
   if (!commit.subject) return { ...geprueft, lektion: null };
 
   const { category, outcome, severity } = classifyCommit(commit.subject);

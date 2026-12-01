@@ -9,6 +9,7 @@ import { istTeamweit, safeJsonParse, teamweitLesbar } from '../utils.js';
 import { namensPruefer } from './team.js';
 import type { Instance } from './brain.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
+import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
 
@@ -847,6 +848,8 @@ export async function handleSyndicateTool(
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
 
+      let personenAnzahl = 0;
+      const personenArten = await holePersonendatenArten(instance_id, apiFetch);
       for (const rohL of pack.lessons) {
         if (!rohL.topic || !rohL.what_worked) { skipped++; continue; }
         // Tags arrive as a JSON string from the commons; normalise to an array.
@@ -856,8 +859,9 @@ export async function handleSyndicateTool(
         })();
         // Das Paket kommt aus den Commons, also von Fremden: Geheimnisse schwaerzen, Verdacht
         // markieren (schreibtor.ts).
-        const tor = fuerEigenenSpeicher({ topic: rohL.topic, what_worked: rohL.what_worked, what_failed: rohL.what_failed ?? '', tags: rohTags });
+        const tor = fuerEigenenSpeicher({ topic: rohL.topic, what_worked: rohL.what_worked, what_failed: rohL.what_failed ?? '', tags: rohTags }, personenArten);
         if (tor.geschwaerzt.length) geschwaerztAnzahl++;
+        if (tor.personendaten?.length) personenAnzahl++;
         if (tor.verdacht.length) markiertAnzahl++;
         const l = { ...rohL, ...tor.felder };
         const bestKey = `cachly:lesson:best:${l.topic}`;
@@ -902,7 +906,7 @@ export async function handleSyndicateTool(
         `  • \`smart_recall(query="${pack.lessons[0]?.topic.split(':').pop() ?? 'your problem'}")\``,
         ``,
         `_Installed lessons are tagged \`source: "${source}"\` and never override your own. Re-run anytime to pull updates._`,
-        ...(geschwaerztAnzahl + markiertAnzahl > 0 ? [``, ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${pack.lessons.length} lessons`)] : []),
+        ...(geschwaerztAnzahl + markiertAnzahl + personenAnzahl > 0 ? [``, ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${pack.lessons.length} lessons`, personenAnzahl)] : []),
       ].join('\n');
     }
 
