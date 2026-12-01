@@ -60,7 +60,7 @@ import {
   SINN_EINBLENDUNG_ZEITLIMIT_MS,
 } from './rangfolge-stellschrauben.js';
 import { sinnTreffer, lektionsNaehe, type ExportVektor } from './einblendung-sinn.js';
-import { ohnePfade, pfadeAusFrage, pfadTreffer } from './einblendung-pfad.js';
+import { pfadeAusFrage, pfadTreffer } from './einblendung-pfad.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
 import { stufeEinblendungNachVersion } from './gueltigkeit-version.js';
 import {
@@ -892,10 +892,10 @@ export async function promptEinblendung(
   // (leser = false) zaehlt jede Sekunde: dann auch kein Bedeutungsweg.
   const mitSinn = leser && !sinnwegAus() && lessons.length > 0;
   const sinnStart = Date.now();
-  // Dateipfade (E2): Wortweg und Fragevektor sehen die Frage ohne Pfade; die
-  // Pfade selbst nominieren ueber `file_paths` der Lektionen (pfadTreffer).
+  // Dateipfade (E2c): Wortweg und Fragevektor sehen die Frage unveraendert (mit Pfad).
+  // Die Pfade nominieren zusaetzlich ueber `file_paths` der Lektionen (pfadTreffer).
   const fragePfade = pfadeAusFrage(prompt);
-  const frage = ohnePfade(prompt).trim() ? ohnePfade(prompt) : prompt;
+  const frage = prompt;
   const [o, frageVektor] = await Promise.all([
     ordneMitLeser(frage, lessons, cfg, {
       minBelege: BASIS_MIN_BELEGE,

@@ -74,10 +74,11 @@ const ABLENKER: EinblendLektion[] = [
   { topic: 'deploy:caddy-reload', what_worked: 'Reload Caddy after changing the Caddyfile, do not restart the container.' },
   { topic: 'db:index-auf-trip-id', what_worked: 'Ein Index auf trip_id behebt den 500er beim Anlegen.' },
 ];
-const FRAGE = 'Ich baue das Rechnungsdatum in die Bestellbestaetigung ein';
+const FRAGE = 'Ich baue das invoice Datum in die Bestellbestaetigung ein';
 
-/** Der Fragevektor: ohne Pfad im Text 0,57 zur Lektion (ueber der Schwelle 0,55), mit Pfad 0,40. */
-function netz(naeheOhnePfad: number, naeheMitPfad: number): typeof fetch {
+/** Der Fragevektor: ohne Pfad im Text 0,57 zur Lektion (ueber der Schwelle 0,55), mit Pfad 0,40.
+ *  `gesehen` sammelt die Texte, die an den Fragevektor gehen (E2c: unveraendert, mit Pfad). */
+function netz(naeheOhnePfad: number, naeheMitPfad: number, gesehen: string[] = []): typeof fetch {
   return (async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
     if (u.endsWith('/export')) {
@@ -92,6 +93,7 @@ function netz(naeheOhnePfad: number, naeheMitPfad: number): typeof fetch {
     }
     if (u.endsWith('/api/v1/embed')) {
       const text = String((JSON.parse(String(init?.body)) as { text: string }).text);
+      gesehen.push(text);
       const hatPfad = /\.ts|\//.test(text);
       return new Response(JSON.stringify({ embedding: mitNaehe(hatPfad ? naeheMitPfad : naeheOhnePfad) }), { status: 200 });
     }
@@ -113,13 +115,25 @@ describe('promptEinblendung mit Dateipfad im Prompt', () => {
     `${FRAGE} (src/mail/confirmation.ts). Worauf muss ich achten?`,
     `In src/mail/confirmation.ts: ${FRAGE}. Worauf muss ich achten?`,
     `${FRAGE} in \`confirmation.ts\`. Worauf muss ich achten?`,
-    `${FRAGE} (siehe https://example.org/repo/src/mail/confirmation.ts). Worauf muss ich achten?`,
+    // Link-Fall bewusst nicht mehr dabei: Links werden seit E2c nicht mehr aus dem Text entfernt.
   ];
   for (const prompt of FELDTEST) {
     it(`Feldtest ${FELDTEST.indexOf(prompt) + 1}: blendet die Lektion ein`, async () => {
       expect(await frage(prompt, netz(0.57, 0.40))).toContain(ZIEL.topic);
     });
   }
+
+  it('E2c: der Fragevektor bekommt den unveraenderten Prompt MIT Pfad (keine Bereinigung)', async () => {
+    const gesehen: string[] = [];
+    const prompt = `${FRAGE} (src/mail/confirmation.ts). Worauf muss ich achten?`;
+    await frage(prompt, netz(0.57, 0.40, gesehen));
+    expect(gesehen).toContain(prompt);
+    expect(gesehen.some((t) => t.includes('src/mail/confirmation.ts'))).toBe(true);
+  });
+
+  it('E2c: ohne Pfad und ohne Feld bleibt der Vektorweg wie roh (Nahe 0,57 trifft)', async () => {
+    expect(await frage(`${FRAGE}. Worauf muss ich achten?`, netz(0.57, 0.40))).toContain(ZIEL.topic);
+  });
 
   it('eine unpassende Frage zur selben Datei bleibt draussen', async () => {
     expect(await frage('Wie wird das Wetter morgen? (lib/mail/confirmation.ts)', netz(0.2, 0.2))).not.toContain(ZIEL.topic);
@@ -129,5 +143,18 @@ describe('promptEinblendung mit Dateipfad im Prompt', () => {
     const n = netz(0.2, 0.2);
     expect(await frage('Invoice? (src/mail/confirmation.ts)', n)).toContain(ZIEL.topic);
     expect(await frage('Invoice? (src/other/thing.ts)', n)).not.toContain(ZIEL.topic);
+  });
+
+  it('E2c Live-Frage: der Wortweg sieht die Woerter invoice/pdf aus dem Pfad', async () => {
+    const lektion: EinblendLektion = {
+      topic: 'invoice:pdf-date-timezone-berlin',
+      what_worked: 'Der invoice pdf Renderer zeigt abends das falsche Datum: Zeitzone Europe/Berlin statt UTC setzen.',
+    };
+    const netzOhneVektor = (async (url: string | URL) => {
+      if (String(url).endsWith('/export')) return new Response(JSON.stringify({ lessons: [JSON.stringify(lektion)] }), { status: 200 });
+      return new Response('{}', { status: 503 });
+    }) as typeof fetch;
+    const live = 'in C:/work/n8n/src/invoice/pdf-render.ts:142 steht abends das falsche datum auf der rechnung, einen tag zu frueh';
+    expect(await frage(live, netzOhneVektor)).toContain(lektion.topic);
   });
 });

@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.15] – 2026-12-01 — *"A file path in the prompt no longer costs hits."*
+
+- **Einblendung mit Dateipfad im Prompt trifft wieder: die Pfad-Bereinigung aus 0.11.13 wird zurueckgenommen; der Abgleich mit den Dateien der Lektion bleibt.** Question vector and word search see the prompt unchanged again (build form ii of the pre-registration). The `file_paths` match stays.
+- Why: in the everyday case (lesson without matching `file_paths`) the 0.11.13 cleaning cost hits: 63.7 % against 74.0 % unchanged (half A, 204 path prompts). The loss came from the word search, which lost the path words. With a matching `file_paths` field, form (ii) alone met all four E2 goals on half B (path 99.0 %, +25.0; unchanged test set 57.1 %; largest language-group loss 0; foreign false injections 92.0 %, unchanged). This is a fallback to a form already measured there, not a new choice on half B (`bench/VORREGISTRIERUNG-einblendung-pfad.md`, addendum E2c).
+- Limits: the control with a foreign lesson of the same file name falls by 8.3 points; only 16 lessons with a path were measured.
+- No change to tool names, input schemas or tool descriptions.
+
 ## [0.11.14] – 2026-12-01 — *"A flagged lesson never reaches an AI."*
 
 - **Lessons flagged at write time as a possible instruction are withheld on every read path.** Until now `recall_best_solution` and `smart_recall` still returned a flagged lesson's text when asked for it directly, with a warning in front. Now every tool that returns lesson text to a model (recall, team recall, brain search, plan, predict, causal trace, file sync, the API `/recall` used by the editor extensions, the export command and the Obsidian sync) shows one line instead: `1 lesson withheld: flagged at write time as a possible instruction (rule: …). The owner can review it in the dashboard.` Nothing is deleted: the dashboard still shows the lesson, and the backup export stays complete.
