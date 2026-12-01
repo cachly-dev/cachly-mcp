@@ -148,11 +148,12 @@ Each page names its source and date for every statement about another product.
 
 ## Pricing
 
-- Free: 25 MB, 1 instance, €0/month
-- Solo: 200 MB, one person, €9.90/month
-- Team: 900 MB, up to 5 people, everything included, €49/month
-- Business: 7 GB, up to 20 people, SSO included, €199/month
-- Enterprise: on request, more than 20 people: https://cachly.dev/enterprise
+- Free: 1 Brain instance, one person, 500 recalls a month
+- Solo (€9.90/mo): one person
+- Team (€9/mo) per seat, from 3 seats
+- Business (€19/mo) per seat, from 10 seats: SSO, audit log, Confluence and Jira connection, redaction of IBANs, card numbers and tax IDs before a lesson is stored (email addresses optional)
+- Enterprise: on request, https://cachly.dev/enterprise
+All prices include 19 % VAT.
 
 All plans: German servers, GDPR-compliant.
 

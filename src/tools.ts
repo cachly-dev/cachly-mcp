@@ -20,9 +20,9 @@ const TOOLS = [
     description:
       'Create a new managed Valkey/Redis cache instance on cachly.dev. ' +
       'Free tier provisions in ~30 seconds. Paid tiers return a Stripe checkout URL. ' +
-      'Available tiers (id = name): free = Free (25 MB), dev = Solo (200 MB, €9.90/mo, 1 person), ' +
-      'pro = Team (900 MB, €49/mo, up to 5 people, everything included), ' +
-      'business = Business (7 GB, €199/mo, up to 20 people, SSO included).',
+      'Available tiers (id = name): free = Free (1 person), dev = Solo (€9.90/mo, 1 person), ' +
+      'pro = Team (€9 per seat a month, from 3 seats), ' +
+      'business = Business (€19 per seat a month, from 10 seats, SSO included).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1659,8 +1659,8 @@ const TOOLS = [
     description:
       'List your Cachly organizations. ' +
       'Returns each org with plan, seat count, and member info. ' +
-      'Organizations are free. Teams pick a Brain tier: Team €49/mo for up to 5 people, ' +
-      'Business €199/mo for up to 20 people with SSO. Enterprise on request.',
+      'Organizations are free. Teams pick a Brain tier: Team €9 per seat a month (from 3 seats), ' +
+      'Business €19 per seat a month (from 10 seats, with SSO). Enterprise on request.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -1671,8 +1671,8 @@ const TOOLS = [
     name: 'create_org',
     description:
       'Create a new Cachly organization for team collaboration; organizations are free. ' +
-      'After creation, invite team members with invite_member. ' +
-      'Up to 5 people share the Brain tier Team (€49/mo); up to 20 people with SSO use Business (€199/mo). ' +
+      'After creation, invite team members with invite_member. Each member needs a seat: ' +
+      'Team €9 per seat a month (from 3 seats), Business €19 per seat a month (from 10 seats, with SSO). ' +
       'Enterprise on request.',
     inputSchema: {
       type: 'object',
@@ -2197,7 +2197,7 @@ const TOOLS = [
       'to run matches any known failure pattern — and surfaces warnings BEFORE something breaks. ' +
       'Call this on file_open (with the file path as context), pr_open (with the PR title/body), ' +
       'or deploy (with a short description of what is being deployed). ' +
-      'Returns a risk_level (low/medium/high) plus up to 5 ranked warnings with confidence and a known fix.',
+      'Returns a risk_level (low/medium/high) plus at most five ranked warnings with confidence and a known fix.',
     inputSchema: {
       type: 'object',
       properties: {
