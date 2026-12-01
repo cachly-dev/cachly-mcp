@@ -69,11 +69,21 @@ function mitLimit<T>(p: Promise<T>, ms: number): Promise<T> {
 
 const EBENE_NAME = { firma: 'Company', brain: 'Brain' } as const;
 
-function quellenZeile(t: WissensTreffer): string {
+/**
+ * Die Quelle eines Wissenseintrags, so dass Mensch und KI sie wiederfinden.
+ *
+ * Bis 01.12.2026 stand hier "Pfad > Ueberschrift", und der Link fiel weg, sobald
+ * es einen Pfad gab. Bei Confluence ist der Pfad die Seitennummer: die
+ * Einblendung zeigte "(source: 1245185 > Every refund needs a credit note)" —
+ * ohne Link, mit einer Zahl, die niemandem etwas sagt (Befund cachly-9e, Film C1).
+ * Jetzt: eine reine Nummer faellt weg, der Link steht immer dabei.
+ */
+export function quellenZeile(t: WissensTreffer): string {
   const q = t.quelle;
   if (!q) return '';
-  const teil = [q.pfad, q.ueberschrift].filter(Boolean).join(' > ');
-  const ziel = teil || q.link;
+  const pfad = /^\d+$/.test(q.pfad.trim()) ? '' : q.pfad;
+  const teil = [pfad, q.ueberschrift].filter(Boolean).join(' > ');
+  const ziel = [teil, q.link].filter(Boolean).join(' · ');
   return ziel ? `source: ${ziel}` : '';
 }
 

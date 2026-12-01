@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  WISSEN_PLATZ_MAX, WISSEN_PLATZ_TOKEN, WISSEN_RUHE_MS, setzeWissenZustandZurueck, wissensAbschnitt, wissensPlatz,
+  WISSEN_PLATZ_MAX, WISSEN_PLATZ_TOKEN, WISSEN_RUHE_MS, quellenZeile, setzeWissenZustandZurueck, wissensAbschnitt, wissensPlatz,
   wissensSucheMitApi, type WissensTreffer,
 } from '../wissenssuche.js';
 import { markiereVertraut } from '../firmenregeln.js';
@@ -272,5 +272,27 @@ describe('session_start und smart_recall', () => {
     const rufe: Array<Record<string, unknown>> = [];
     await ruf('list_remembered', { query: 'wie komme ich an die staging datenbank' }, rufe).catch(() => '');
     expect(rufe).toHaveLength(0);
+  });
+});
+
+describe('Die Quelle eines Eintrags (01.12.2026, Befund Film C1)', () => {
+  const basis: WissensTreffer = { id: 'c', ebene: 'firma', titel: 'Payments: refund rules', text: 'x', naehe: 0.7, fits: true };
+  const link = 'https://cachly-test.atlassian.net/wiki/spaces/PROBE/pages/1245185';
+
+  it('Confluence: statt der Seitennummer stehen Ueberschrift und Link', () => {
+    const z = quellenZeile({ ...basis, quelle: { pfad: '1245185', ueberschrift: 'Every refund needs a credit note', link } });
+    expect(z).toBe(`source: Every refund needs a credit note · ${link}`);
+    expect(z).not.toContain('1245185 >');
+  });
+
+  it('Datei-Quelle: der Pfad bleibt, der Link kommt dazu, wenn es einen gibt', () => {
+    expect(quellenZeile({ ...basis, quelle: { pfad: 'docs/a1.md', ueberschrift: 'Abschnitt', link: '' } }))
+      .toBe('source: docs/a1.md > Abschnitt');
+    expect(quellenZeile({ ...basis, quelle: { pfad: 'docs/a1.md', ueberschrift: '', link: 'https://git.example/a1' } }))
+      .toBe('source: docs/a1.md · https://git.example/a1');
+  });
+
+  it('GEGENPROBE: ohne Quelle keine Quellenangabe', () => {
+    expect(quellenZeile(basis)).toBe('');
   });
 });

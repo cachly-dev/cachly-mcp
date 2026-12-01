@@ -7,6 +7,11 @@
 
 ---
 
+## [0.11.11] – 2026-12-01 — *"A source you can open."*
+
+- **Company knowledge names its source with a link.** Injected company knowledge and `smart_recall` used to show a Confluence section as "(source: 1245185 > Every refund needs a credit note)": the page number, no link. Now a bare number is left out and the link is always added: "(source: Every refund needs a credit note · https://…/pages/1245185)". File sources keep their path ("docs/deploy.md > Rollback").
+- No change to tool names, input schemas or tool descriptions.
+
 ## [0.11.10] – 2026-12-01 — *"Automatic injection understands meaning, not only words."*
 
 - **The prompt hook now finds lessons by meaning, across languages.** Before, the hook that injects lessons into each prompt chose candidates only by shared words. A German question did not find the matching English lesson, even though `smart_recall` did. Now up to 2 of the 3 injected lessons can come from a comparison by meaning (bge-m3 vectors, the same as `smart_recall`). A lesson qualifies at a similarity of at least 0.55 and at least 0.03 above the 10th-best lesson for that prompt.
