@@ -118,6 +118,8 @@ The skills contain no code and make no network calls of their own. They only tel
 claude mcp add --transport http cachly https://mcp.cachly.dev/mcp --header "Authorization: Bearer <key>"
 ```
 
+This adds the tools only. For lessons before each prompt in Claude Code, use the plugin: it adds the hooks.
+
 **Cursor** (`~/.cursor/mcp.json`)
 
 ```json
@@ -525,7 +527,9 @@ Manual snippets are in [Manual Setup](#manual-setup).
 
 For all your projects at once, use the plugin above, or
 `claude mcp add -s user cachly -- npx -y @cachly-dev/mcp-server@latest`
-(Claude Code stores that in `~/.claude.json`).
+(Claude Code stores that in `~/.claude.json`). That line adds the tools only, not the hooks.
+Without hooks, lessons reach Claude only when it calls `smart_recall` by itself.
+The plugin and `autopilot` add the hooks that bring lessons before each prompt.
 
 Without a key, the first tool call opens your browser once to sign in (GitHub, Google or
 e-mail). Or run `npx @cachly-dev/mcp-server@latest autopilot` first: it signs you in and
