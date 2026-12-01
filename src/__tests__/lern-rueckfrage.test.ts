@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,6 +26,14 @@ const tu = (name: string, input: Record<string, unknown> = {}) =>
   JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t_${Math.random()}`, name, input }] } });
 const mensch = (t: string) => JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: t }] } });
 const bearbeiten = (n: number) => Array.from({ length: n }, () => tu('Edit', { file_path: 'a.ts' }));
+
+/** Ein Heim, in dem fuer INSTANZ schon einmal gefragt wurde: dann gilt die Schwelle 3. */
+function heimNichtErstes(): string {
+  const heim = mkdtempSync(join(tmpdir(), 'cachly-lern-heim-'));
+  mkdirSync(join(heim, '.cachly', 'auto-lernen'), { recursive: true });
+  writeFileSync(join(heim, '.cachly', 'auto-lernen', `erste-frage-${INSTANZ}.json`), '{"ts":1}');
+  return heim;
+}
 
 function protokoll(zeilen: string[]): string {
   const pfad = join(mkdtempSync(join(tmpdir(), 'cachly-lern-proto-')), 'p.jsonl');
@@ -89,7 +97,29 @@ describe('Lern-Rueckfrage am Zugende', () => {
   });
 
   it('zu wenig Arbeit (2 Aenderungen, nur lesen): keine Frage', async () => {
-    expect((await stop({ zeilen: [mensch('x'), ...bearbeiten(2), tu('Read'), tu('Bash', { command: 'ls' })] })).antwort).toBe('');
+    expect((await stop({ zeilen: [mensch('x'), ...bearbeiten(2), tu('Read'), tu('Bash', { command: 'ls' })], heim: heimNichtErstes() })).antwort).toBe('');
+  });
+
+  it('erste Frage je Brain: eine Aenderung reicht einmal, danach wieder Schwelle 3', async () => {
+    const heim = mkdtempSync(join(tmpdir(), 'cachly-lern-heim-'));
+    const r = await stop({ zeilen: [mensch('x'), ...bearbeiten(1)], heim });
+    expect(JSON.parse(r.antwort).decision).toBe('block');
+    expect(r.events).toEqual(['auto_learn_asked']);
+    expect(existsSync(join(heim, '.cachly', 'auto-lernen', `erste-frage-${INSTANZ}.json`))).toBe(true);
+    // Neue Sitzung, gleiches Brain, gleicher Rechner: zwei Aenderungen reichen nicht mehr.
+    expect((await stop({ zeilen: [mensch('x'), ...bearbeiten(2)], heim, sitzung: 'zweite' })).antwort).toBe('');
+  });
+
+  it('wer schon gelernt hat, ist nicht beim ersten Mal: Schwelle 3 bleibt', async () => {
+    const heim = mkdtempSync(join(tmpdir(), 'cachly-lern-heim-'));
+    const z = [mensch('x'), tu('mcp__cachly__learn_from_attempts'), ...bearbeiten(2)];
+    expect((await stop({ zeilen: z, heim })).antwort).toBe('');
+    expect(existsSync(join(heim, '.cachly', 'auto-lernen', `erste-frage-${INSTANZ}.json`))).toBe(true);
+  });
+
+  it('ohne Brain-Angabe gilt immer die Schwelle 3', () => {
+    const heim = mkdtempSync(join(tmpdir(), 'cachly-lern-heim-'));
+    expect(lernRueckfrage({ zeilen: [mensch('x'), ...bearbeiten(2)], sessionId: 's', stopHookAktiv: false, heim, env: {} })).toBeNull();
   });
 
   it('Lernaufruf lief (beliebiges MCP-Praefix): keine Frage', async () => {
@@ -146,6 +176,7 @@ describe('Lern-Rueckfrage am Zugende', () => {
   it('Rueckfall: ohne Rueckfrage speichert die Wortsuche und meldet auto_learn_saved', async () => {
     const r = await stop({
       zeilen: [mensch('x'), ...bearbeiten(1)],
+      heim: heimNichtErstes(),
       letzteAntwort: 'Der Fehler war ein falscher Port in der Konfiguration; ich habe ihn behoben und der Test ist jetzt gruen, weil die Variable gesetzt wurde.',
     });
     expect(r.antwort).toBe('');

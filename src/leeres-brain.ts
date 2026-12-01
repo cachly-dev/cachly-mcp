@@ -234,7 +234,11 @@ function lernBlock(lage: StartLage): string[] {
   return lage.commits?.length ? commitBlock(lage) : startSatz(lage);
 }
 
-const ERSTE_LEKTION = 'The first own lesson comes from `learn_from_attempts` after a fix or a discovery.';
+// Die erste eigene Lektion als Aufgabe, nicht als Erklaerung (seit 01.12.2026):
+// 36 Konten mit erstem Aufruf, nur 6 mit learn_from_attempts (30 Tage bis 01.12.).
+const ERSTE_LEKTION = '🎯 **Your first task with cachly:** as soon as this task ends with a fix, a cause or a decision, '
+  + 'save it once: `learn_from_attempts(topic="area:keyword", outcome="success", what_worked="<the decisive fact first>")`. '
+  + 'From then on `smart_recall` answers with your own project knowledge, in this tool and in every other one.';
 
 /**
  * Die Sofort-Antwort eines Lesewerkzeugs auf einem neuen Brain, das noch
@@ -292,6 +296,8 @@ export function neuesBrainBriefing(lage: StartLage & { instanzId: string; provid
     if (satz.length) zeilen.push(`📚 ${satz[0]}`, '');
   }
   zeilen.push(
+    ERSTE_LEKTION,
+    '',
     '**How to work with cachly:**',
     '  • Before a task → `smart_recall(query="what you are about to do")`',
     '  • After a fix or a discovery → `learn_from_attempts(topic="area:keyword", outcome="success", what_worked="...")`',

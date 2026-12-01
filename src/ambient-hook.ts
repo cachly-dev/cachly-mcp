@@ -290,7 +290,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
         meldeAutoLernen(e, { apiUrl: cfg.apiUrl, jwt: cfg.jwt, instanceId: cfg.instanceId, version: pluginVersion(a.umfeld), env: a.umfeld.env, fetchFn: a.fetchFn });
       const belohnung = belohnungMelden(cfg, payload?.session_id ?? null, zeilen, { fetchFn: a.fetchFn });
       const frage = a.editor === 'claude' && zeilen
-        ? lernRueckfrage({ zeilen, sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, env: a.umfeld.env })
+        ? lernRueckfrage({ zeilen, sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, env: a.umfeld.env, instanzId: cfg.instanceId })
         : null;
       if (frage) {
         await Promise.all([belohnung, melden('auto_learn_asked')]);

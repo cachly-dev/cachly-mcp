@@ -190,6 +190,19 @@ describe('leeresBrainAntwort', () => {
   ])('enthaelt "no lessons" (%o)', (lage) => {
     expect(leeresBrainAntwort(FRAGE, lage)).toContain('no lessons');
   });
+
+  // 01.12.2026: 36 Konten mit erstem Aufruf, nur 6 mit learn_from_attempts. Die
+  // erste Lektion steht seither als Aufgabe da, mit fertigem Aufruf.
+  it('nennt die erste Lektion als Aufgabe, im leeren Recall und im Briefing', () => {
+    const recall = leeresBrainAntwort(FRAGE, { startet: false, lerntAusGit: false });
+    const briefing = neuesBrainBriefing({ instanzId: 'i-1', lerntAusGit: false });
+    for (const text of [recall, briefing]) {
+      expect(text).toContain('Your first task with cachly');
+      expect(text).toContain('learn_from_attempts(topic="area:keyword"');
+    }
+    // Im Briefing steht die Aufgabe VOR der allgemeinen Anleitung.
+    expect(briefing.indexOf('Your first task')).toBeLessThan(briefing.indexOf('How to work with cachly'));
+  });
 });
 
 // 03.11.2026: Seit MCP 0.10.222 ruft die KI smart_recall als ersten Schritt. Auf

@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.8] – 2026-12-01 — *"The first lesson is a task, not a footnote."*
+
+- **A new Brain names the first lesson as a task.** The briefing of a new Brain and the answer of `smart_recall` on an empty Brain now start with "Your first task with cachly" and a ready `learn_from_attempts(...)` call. Before, the hint was one sentence at the end. Reason: in the 30 days up to 1 December, 36 accounts made a first successful tool call, but only 6 ever saved a lesson.
+- **Claude Code plugin: the first question comes after one change.** The Stop hook asked for a lesson only after 3 file changes, a commit or a test run. The first session with a new Brain is often short, so it stayed silent. Now, as long as nobody on this computer was asked or saved a lesson for this Brain, one change is enough, once. After that the threshold is 3 again (marker `~/.cachly/auto-lernen/erste-frage-<instance>.json`).
+- No change to tool names, input schemas or tool descriptions.
+
 ## [0.11.6] – 2026-11-30 — *"The remote server describes its tools instead of giving orders."*
 
 - **Remote tool descriptions say what a tool does and when it fits, with no commands.** The Claude connector directory rejects descriptions that tell Claude how to behave. On `mcp.cachly.dev`, 9 of 23 listed tools now have a descriptive text (`smart_recall`, `recall_best_solution`, `recall_context`, `learn_from_attempts`, `session_end`, `session_handoff`, `roadmap_add`, `roadmap_next`, `brain_predict`). Example: "Call it FIRST at the start of every coding task" became "Useful at the start of a coding task". The server `instructions` on the remote server now explain what cachly is and which tool answers which need, without "REQUIRED FIRST STEP". The local server keeps its texts byte for byte.

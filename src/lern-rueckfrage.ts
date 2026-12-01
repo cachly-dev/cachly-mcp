@@ -15,13 +15,21 @@
 //   e) CACHLY_AUTO_LERNEN ist nicht "aus"
 //   f) je Sitzung hoechstens alle 20 Minuten, und nur wenn seit der letzten Frage
 //      wieder Arbeit dazukam (Marke unter ~/.cachly/auto-lernen/<session_id>.json)
+//
+// Erste Frage je Brain (seit 01.12.2026): Solange auf diesem Rechner fuer dieses
+// Brain weder gefragt noch gelernt wurde, reicht schon EIN Schreibaufruf. Beleg:
+// 36 Konten mit erstem Aufruf, nur 6 mit learn_from_attempts (30 Tage bis 01.12.).
+// Die erste Sitzung ist oft kurz (eine kleine Aenderung) und blieb unter der
+// Schwelle 3 still. Danach gilt wieder die Schwelle 3 (Marke erste-<instanz>.json).
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { meldeKopf, meldeRumpf } from './melde-weg.js';
 
 export const FRAGE_ABSTAND_MS = 20 * 60 * 1000;
 export const ARBEIT_MINDESTENS = 3;
+/** Schwelle fuer die allererste Frage je Brain auf diesem Rechner. */
+export const ERSTE_FRAGE_MINDESTENS = 1;
 
 const LERNWERKZEUG = /(?:^|__)(learn_from_attempts|team_learn|auto_learn_session)$/;
 const SCHREIBER = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -102,6 +110,19 @@ function markenPfad(heim: string, sessionId: string): string {
   return join(heim, '.cachly', 'auto-lernen', `${sicher}.json`);
 }
 
+/** Marke "fuer dieses Brain wurde auf diesem Rechner schon gefragt oder gelernt". */
+function erstePfad(heim: string, instanzId: string): string {
+  const sicher = instanzId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+  return join(heim, '.cachly', 'auto-lernen', `erste-frage-${sicher}.json`);
+}
+
+function merkeErste(heim: string, instanzId: string, jetzt: number): void {
+  const pfad = erstePfad(heim, instanzId);
+  if (existsSync(pfad)) return;
+  mkdirSync(join(heim, '.cachly', 'auto-lernen'), { recursive: true });
+  writeFileSync(pfad, JSON.stringify({ ts: jetzt }));
+}
+
 interface Marke { ts: number; arbeit: number }
 
 function leseMarke(heim: string, sessionId: string): Marke | null {
@@ -133,6 +154,8 @@ export interface FrageEingabe {
   heim: string;
   env: Record<string, string | undefined>;
   jetzt?: number;
+  /** Das Brain; ohne Angabe gilt immer die Schwelle ARBEIT_MINDESTENS. */
+  instanzId?: string;
 }
 
 /**
@@ -145,7 +168,12 @@ export function lernRueckfrage(e: FrageEingabe): string | null {
     const jetzt = e.jetzt ?? Date.now();
     const sid = e.sessionId ?? '';
     const b = werteProtokollAus(e.zeilen);
-    if (!(b.schreibaufrufe >= ARBEIT_MINDESTENS || b.abschluss)) return null;
+    const instanz = e.instanzId?.trim() ?? '';
+    // Wer schon gelernt hat, ist nicht mehr beim ersten Mal.
+    if (instanz && b.lernaufrufe > 0) merkeErste(e.heim, instanz, jetzt);
+    const erste = !!instanz && b.lernaufrufe === 0 && !existsSync(erstePfad(e.heim, instanz));
+    const mindestens = erste ? ERSTE_FRAGE_MINDESTENS : ARBEIT_MINDESTENS;
+    if (!(b.schreibaufrufe >= mindestens || b.abschluss)) return null;
     const marke = leseMarke(e.heim, sid);
     if (marke) {
       if (jetzt - marke.ts < FRAGE_ABSTAND_MS) return null;
@@ -156,6 +184,7 @@ export function lernRueckfrage(e: FrageEingabe): string | null {
     const pfad = markenPfad(e.heim, sid);
     mkdirSync(join(e.heim, '.cachly', 'auto-lernen'), { recursive: true });
     writeFileSync(pfad, JSON.stringify({ ts: jetzt, arbeit: b.schreibaufrufe }));
+    if (instanz) merkeErste(e.heim, instanz, jetzt);
     return JSON.stringify({ decision: 'block', reason: LERN_FRAGE_TEXT });
   } catch {
     return null;
