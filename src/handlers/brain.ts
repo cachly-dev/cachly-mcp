@@ -329,7 +329,7 @@ import { belegFuer } from '../schreibbeleg.js';
 import { rueckfallHinweis, dazuHinweis } from '../rueckfall.js';
 import { schwaerzeFelder } from '../geheimnis-filter.js';
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
-import { fuerEigenenSpeicher, hinweise, istMarkiert, markiert, markierungsWarnung, markierungsWarnungAusRohwert, zaehlHinweise } from '../schreibtor.js';
+import { fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
 import { kuerzeAnWortgrenze } from '../kuerzen.js';
@@ -831,11 +831,15 @@ async function raumLektionen(redis: Redis): Promise<RaumLektion[]> {
 }
 
 async function raumTrefferZeilen(redis: Redis, frage: string): Promise<string[]> {
-  const treffer = raumTreffer(await raumLektionen(redis), frage, 3);
-  if (treffer.length === 0) return [];
+  const alle = raumTreffer(await raumLektionen(redis), frage, 3);
+  // Markierte Lektionen (tuersteher:verdacht) erreichen kein Modell (Beschluss 01.12.2026).
+  const treffer = alle.filter((t) => !istMarkiert(t.lektion as { tags?: unknown }));
+  const zurueck = zurueckgehaltenZeile(alle.filter((t) => istMarkiert(t.lektion as { tags?: unknown })).map((t) => t.lektion as Record<string, unknown>));
+  if (treffer.length === 0) return zurueck ? ['', `> ⚠ ${zurueck}`] : [];
   return [
     '',
     '🔐 **From your rooms** (private and group lessons):',
+    ...(zurueck ? [`> ⚠ ${zurueck}`] : []),
     ...treffer.map((t) => {
       const text = String(t.lektion.what_worked ?? t.lektion.what_failed ?? '');
       const wo = t.art === 'p' ? 'private' : 'group' + (t.gruppe ? ' ' + t.gruppe : '');
@@ -1611,6 +1615,8 @@ async function handleBrainToolInner(
           const naheTreffer = [...nachWort, ...nachPfad]
             .filter((h) => h.key.startsWith('cachly:lesson:best:'))
             .filter((h) => !gesehen.has(h.key) && gesehen.add(h.key))
+            // Markierte Lektionen (tuersteher:verdacht) werden keinem Modell genannt (Beschluss 01.12.2026).
+            .filter((h) => !istMarkiert(safeJsonParse<{ tags?: unknown }>(h.content, {})))
             .map(zuKandidat);
           ersetzungsVorschlag = schlageErsetzungVor(topic, what_worked, naheTreffer) ?? '';
         } catch { /* ein Vorschlag darf das Schreiben nie stoeren */ }
@@ -2413,6 +2419,10 @@ async function handleBrainToolInner(
           }
         }
 
+        // Beim Speichern als verdaechtig markiert (tuersteher:verdacht): erreicht NIE ein Modell,
+        // auch nicht auf ausdruecklichen Abruf (Beschluss 01.12.2026). Eine Zeile statt des Textes.
+        if (istMarkiert(lesson)) return zurueckgehaltenZeile([lesson as Record<string, unknown>]);
+
         // ── Confidence decay check ───────────────────────────────────────────
         const confidence = calculateConfidence(lesson);
         const ref = lesson.verified_at ?? lesson.ts;
@@ -2579,9 +2589,6 @@ async function handleBrainToolInner(
         const aenderung = await aenderungsHinweis(lesson);
 
         return [
-          // Beim Speichern als verdaechtig markiert (tuersteher:verdacht): ausdruecklich abgerufen
-          // wird sie gezeigt, aber mit Warnung VOR dem Inhalt (schreibtor.ts: markierungsWarnung).
-          markierungsWarnung(lesson),
           ersetztBanner,
           abgelaufen,
           // Abhakliste 4.5: gilt die Lektion fuer die Versionen DIESES Projekts?
@@ -2638,10 +2645,13 @@ async function handleBrainToolInner(
         const histKey = `cachly:lessons:${topic}`;
         const all = await redis.lrange(histKey, -3, -1);
         if (all.length > 0) {
-          const parsed = all
-            .map(e => safeJsonParse(e, null as null | { outcome: string; what_worked: string; ts: string; group?: string }))
-            .filter((p): p is { outcome: string; what_worked: string; ts: string; group?: string } =>
+          const parsedAlle = all
+            .map(e => safeJsonParse(e, null as null | { outcome: string; what_worked: string; ts: string; group?: string; tags?: unknown }))
+            .filter((p): p is { outcome: string; what_worked: string; ts: string; group?: string; tags?: unknown } =>
               !!p && lessonVisibleToScope(p.group, rbsFragender.scopes, rbsFragender.isAdmin));
+          // Auch eine markierte Vorfassung (tuersteher:verdacht) erreicht kein Modell (Beschluss 01.12.2026).
+          const parsed = parsedAlle.filter((p) => !istMarkiert(p));
+          if (parsed.length === 0 && parsedAlle.length > 0) return zurueckgehaltenZeile(parsedAlle as unknown as Array<Record<string, unknown>>);
           if (parsed.length === 0) return `📭 No lessons found for \`${topic}\`. Use \`learn_from_attempts\` after solving it.`;
           const lines = parsed.map(p => `- ${p.outcome === 'success' ? '✅' : '❌'} ${p.what_worked.slice(0, 120)} (${new Date(p.ts).toLocaleDateString('de-DE')})`);
           return `⚠️ No successful solution for \`${topic}\` yet. Last attempts:\n\n${lines.join('\n')}`;
@@ -2654,17 +2664,19 @@ async function handleBrainToolInner(
       // im Satz, das Modell verwarf den halben Hinweis. Dieselbe Klasse wie
       // die 220-Kappung im Kompakt-Modus (0.10.157).
       const results: string[] = [];
+      const zurueckgehalten: Array<Record<string, unknown>> = [];
       for (const k of matching.slice(0, 50)) {
         if (results.length >= 5) break;
         const raw = await redis.get(k);
         if (!raw) continue;
         const lesson = safeJsonParse(raw, null as null | { topic: string; what_worked: string; context?: string; ts: string; tags?: string[]; visibility?: string; group?: unknown });
-        if (!sichtbarFuer(lesson, rbsFragender)) continue;
-        const markierung = markierungsWarnung(lesson);
-        results.push(`${markierung ? `${markierung}\n` : ''}**\`${lesson.topic}\`** — ${lesson.what_worked.slice(0, 400)}${lesson.what_worked.length > 400 ? ' …' : ''}`);
+        if (!sichtbarFuer(lesson, rbsFragender, true)) continue;
+        if (istMarkiert(lesson)) { zurueckgehalten.push(lesson as Record<string, unknown>); continue; }
+        results.push(`**\`${lesson.topic}\`** — ${lesson.what_worked.slice(0, 400)}${lesson.what_worked.length > 400 ? ' …' : ''}`);
       }
-      if (results.length === 0) return `📭 No lessons found for \`${topic}\`. Use \`learn_from_attempts\` after solving it.`;
-      return `🔍 **Partial matches for \`${topic}\`:**\n\n${results.join('\n\n')}`;
+      const zurueckZeile = zurueckgehaltenZeile(zurueckgehalten);
+      if (results.length === 0) return zurueckZeile || `📭 No lessons found for \`${topic}\`. Use \`learn_from_attempts\` after solving it.`;
+      return `🔍 **Partial matches for \`${topic}\`:**\n\n${results.join('\n\n')}${zurueckZeile ? `\n\n${zurueckZeile}` : ''}`;
     }
 
     case 'smart_recall': {
@@ -3488,6 +3500,7 @@ async function handleBrainToolInner(
 
       // Filter private lessons (recall_best_solution only) + enforce team scopes:
       // group-scoped lessons surface only for members of that group (admins see all).
+      const markierteTreffer: string[] = [];
       const sichtbareTreffer = [...hybridMap.values()]
         .filter(r => {
           if (!r.key.startsWith('cachly:lesson:best:')) return true;
@@ -3496,9 +3509,12 @@ async function handleBrainToolInner(
           // waere eine private Lektion mit beschaedigtem Datensatz HERAUS
           // gegangen. Fuer diese Klasse gibt es keinen Known-Bad-Eingang:
           // "kein Feld" und "nicht lesbar" sehen von innen gleich aus.
-          const ld = leseOderNull<{ visibility?: string; group?: string }>(r.content);
+          const ld = leseOderNull<{ visibility?: string; group?: string; tags?: unknown }>(r.content);
           if (!darfHeraus(ld)) return false;
           if (!lessonVisibleToScope(ld?.group, requesterScopes, requesterIsAdmin)) return false;
+          // Beim Speichern als verdaechtig markiert (tuersteher:verdacht): kein Wort davon geht weiter
+          // (Beschluss 01.12.2026). Gezaehlt, am Ende steht EINE Zeile.
+          if (istMarkiert(ld)) { markierteTreffer.push(r.content); return false; }
           return true;
         });
       // Im Sinnpfad entscheidet die Hausordnung (siehe "Die Hausordnung kommt
@@ -3769,6 +3785,10 @@ async function handleBrainToolInner(
 
       // ── Build output ──────────────────────────────────────────────────────────
       const lines: string[] = [`🧠 **Smart Recall** for: _"${query}"_\n`];
+      {
+        const zurueckZeile = zurueckgehaltenZeileAusRohwerten(markierteTreffer);
+        if (zurueckZeile) lines.push(`> ⚠ ${zurueckZeile}\n`);
+      }
 
       // Warm goodwill note — shown the month a free user is gifted +250 recalls.
       if (recallGate.goodwillMessage) {
@@ -3955,8 +3975,6 @@ async function handleBrainToolInner(
                 if (h.title) lines.push(`  📖 **${h.title}** — ${h.summary ?? ''}`);
               }
               {
-                const markierung = r.key.startsWith('cachly:lesson:best:') ? markierungsWarnungAusRohwert(r.content) : '';
-                if (markierung) lines.push(`  ${markierung}`);
                 const geaendert = geaenderteDateien.get(r.key);
                 if (geaendert) lines.push(`  ${geaendert}`);
               }
@@ -4015,9 +4033,6 @@ async function handleBrainToolInner(
               if (h.title) lines.push(`📖 **${h.title}** — ${h.summary ?? ''}`);
             }
             {
-              // Markierte Lektion (tuersteher:verdacht): ausdruecklicher Abruf zeigt sie, mit Warnung vor dem Auszug.
-              const markierung = r.key.startsWith('cachly:lesson:best:') ? markierungsWarnungAusRohwert(r.content) : '';
-              if (markierung) lines.push(markierung);
               // Golem 28.11.2026: Dateien der Lektion seit dem Schreiben geaendert?
               // Nur Anzeige, die Rangfolge sieht es nie (datei-geaendert.ts).
               const geaendert = geaenderteDateien.get(r.key);
@@ -4241,7 +4256,7 @@ async function handleBrainToolInner(
         for (const raw of raws) {
           const l = safeJsonParse<Lesson & { visibility?: string; group?: unknown; ersetzt_durch?: string } | null>(raw ?? null, null);
           if (!l) continue;
-          if (!sichtbarFuer(l, briefingFragender)) continue;
+          if (!sichtbarFuer(l, briefingFragender, true)) continue;
           briefingSichtbar.add(l.topic);
           if (istMarkiert(l)) { markierteAusgelassen++; continue; }
           // Blosse Kategorie-Themen ("code:", "deploy:") sind ueberschriebene Reste, kein
@@ -5012,7 +5027,7 @@ async function handleBrainToolInner(
         const raws = await redis.mget(...lessonKeys);
         for (const raw of raws) {
           const l = safeJsonParse<SummaryLesson & { visibility?: string; group?: unknown } | null>(raw ?? null, null);
-          if (!sichtbarFuer(l, zusammenfassungFragender)) continue;
+          if (!sichtbarFuer(l, zusammenfassungFragender, true)) continue;
           // Markierte Lektionen (tuersteher:verdacht) und blosse Kategorie-Themen kommen nicht
           // von selbst in den Kontext.
           if (!istMarkiert(l) && !istBlossesThema(l.topic)) lessons.push(l);

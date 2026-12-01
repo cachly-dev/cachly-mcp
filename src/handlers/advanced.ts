@@ -9,7 +9,7 @@ import { Vektorbestand } from '../bedeutung.js';
 import { doppelPaare } from '../doppel-kandidat.js';
 import { DOPPEL_SCHWELLE } from '../rangfolge-stellschrauben.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
-import { fuerWeitergabe } from '../schreibtor.js';
+import { fuerWeitergabe, istMarkiert } from '../schreibtor.js';
 import { kappeAnfrage, trefferIstStark } from '../pflichtfelder.js';
 import { namensPruefer } from './team.js';
 
@@ -22,8 +22,9 @@ import { namensPruefer } from './team.js';
  * (Karte pguy341m6u7s) — hier ohne Autor, also strenger. `darfHeraus(null)` ist
  * schon NEIN, ein beschaedigter Datensatz faellt damit ebenfalls heraus.
  */
-function offenInSpur(l: { visibility?: string; group?: string } | null): boolean {
-  return darfHeraus(l) && !l.group;
+function offenInSpur(l: { visibility?: string; group?: string; tags?: unknown } | null): boolean {
+  // Beim Speichern markiert (tuersteher:verdacht): erreicht NIE ein Modell (Beschluss 01.12.2026).
+  return darfHeraus(l) && !l.group && !istMarkiert(l);
 }
 
 type GetConnection = (instanceId: string) => Promise<Redis>;

@@ -1171,7 +1171,7 @@ import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
-import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, type ExportLesson } from './brain-export.js';
+import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
 import { meldeKopf, meldeRumpf } from './melde-weg.js';
@@ -3049,6 +3049,11 @@ if (process.argv[2] === 'export') {
 
     await mkdir(outDir, { recursive: true });
     const written: string[] = [];
+    // Markierte Lektionen (tuersteher:verdacht) stehen nicht im Klartext in den Dateien (Beschluss 01.12.2026).
+    const zurueckN = ohneMarkierte(lessons).zurueckgehalten.length;
+    if (zurueckN > 0) {
+      console.log(`   ${zurueckN} lesson${zurueckN === 1 ? '' : 's'} withheld from the files: flagged at write time as a possible instruction. They stay in your Brain; review them in the dashboard.`);
+    }
     if (format === 'md' || format === 'both') {
       const mdPath = resolve(outDir, 'lessons.md');
       await writeFile(mdPath, buildLessonsMarkdown(lessons), 'utf-8');

@@ -62,7 +62,7 @@ async function scanAllLessons(redis: Redis, topicFilter?: string[]): Promise<Sto
     // Team-Werkzeuge (teamweitLesbar, #1011): nicht privat, keine Gruppe,
     // unlesbar bleibt drin. Gefunden bei der Inventur aller Lesepfade
     // (Karte pguy341m6u7s).
-    const lesson = teamweitLesbar<StoredLesson>(raw);
+    const lesson = teamweitLesbar<StoredLesson>(raw, true);
     if (!lesson || !lesson.topic) continue;
     if (topicFilter && topicFilter.length > 0) {
       const matches = topicFilter.some(f => lesson.topic.includes(f));

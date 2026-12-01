@@ -17,12 +17,12 @@
     "url": "https://github.com/cachly-dev/cachly-mcp",
     "source": "github"
   },
-  "version": "0.11.13",
+  "version": "0.11.14",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@cachly-dev/mcp-server",
-      "version": "0.11.13",
+      "version": "0.11.14",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

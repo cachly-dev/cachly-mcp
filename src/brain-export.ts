@@ -73,6 +73,28 @@ export function vonRohLektion(roh: unknown): ExportLesson | null {
 
 const UNGROUPED_HEADING = 'Ungrouped';
 
+const VERDACHT_MARKE = 'tuersteher:verdacht';
+
+/**
+ * Trennt beim Speichern markierte Lektionen (Tag `tuersteher:verdacht`) ab. Die exportierten Dateien
+ * liegen im Arbeitsordner, wo KI-Werkzeuge sie lesen; eine markierte Lektion darf dort nicht als
+ * Klartext stehen (Beschluss 01.12.2026). Sie wird nicht geloescht: das Brain behaelt sie, das
+ * Dashboard zeigt sie markiert.
+ */
+export function ohneMarkierte(lessons: ExportLesson[]): { frei: ExportLesson[]; zurueckgehalten: ExportLesson[] } {
+  const frei: ExportLesson[] = [];
+  const zurueckgehalten: ExportLesson[] = [];
+  for (const l of lessons) {
+    const tags = Array.isArray(l.raw?.tags) ? (l.raw!.tags as unknown[]) : (l.tags ?? []);
+    (tags.includes(VERDACHT_MARKE) ? zurueckgehalten : frei).push(l);
+  }
+  return { frei, zurueckgehalten };
+}
+
+function zurueckZeile(n: number): string {
+  return `${n} lesson${n === 1 ? '' : 's'} withheld from this export: flagged at write time as a possible instruction. The owner can review ${n === 1 ? 'it' : 'them'} in the dashboard.`;
+}
+
 function groupByCategory(lessons: ExportLesson[]): Map<string, ExportLesson[]> {
   const groups = new Map<string, ExportLesson[]>();
   for (const lesson of lessons) {
@@ -112,9 +134,11 @@ function renderLesson(lesson: ExportLesson): string {
  * yet" line instead of an empty document, and any text in a lesson (however
  * unusual) is written as-is without breaking the surrounding structure.
  */
-export function buildLessonsMarkdown(lessons: ExportLesson[]): string {
+export function buildLessonsMarkdown(alle: ExportLesson[]): string {
+  const { frei: lessons, zurueckgehalten } = ohneMarkierte(alle);
+  const fuss = zurueckgehalten.length > 0 ? `\n${zurueckZeile(zurueckgehalten.length)}\n` : '';
   if (lessons.length === 0) {
-    return '# Your Cachly Brain\n\nNo lessons yet — nothing to export.\n';
+    return '# Your Cachly Brain\n\nNo lessons yet — nothing to export.\n' + fuss;
   }
 
   const groups = groupByCategory(lessons);
@@ -126,7 +150,7 @@ export function buildLessonsMarkdown(lessons: ExportLesson[]): string {
 
   const count = lessons.length;
   const heading = `# Your Cachly Brain\n\n${count} lesson${count === 1 ? '' : 's'}, grouped by topic.`;
-  return [heading, ...sections].join('\n\n') + '\n';
+  return [heading, ...sections].join('\n\n') + '\n' + fuss;
 }
 
 /**
@@ -136,7 +160,8 @@ export function buildLessonsMarkdown(lessons: ExportLesson[]): string {
  * that are absent on a lesson are simply omitted from its line. An empty
  * list returns an empty string (a zero-line file), never throws.
  */
-export function buildLessonsJsonl(lessons: ExportLesson[]): string {
+export function buildLessonsJsonl(alle: ExportLesson[]): string {
+  const lessons = ohneMarkierte(alle).frei;
   if (lessons.length === 0) return '';
   return lessons.map((lesson) => JSON.stringify(lesson.raw ?? {
     topic: lesson.topic,

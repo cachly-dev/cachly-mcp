@@ -7,6 +7,11 @@
 
 ---
 
+## [0.11.14] – 2026-12-01 — *"A flagged lesson never reaches an AI."*
+
+- **Lessons flagged at write time as a possible instruction are withheld on every read path.** Until now `recall_best_solution` and `smart_recall` still returned a flagged lesson's text when asked for it directly, with a warning in front. Now every tool that returns lesson text to a model (recall, team recall, brain search, plan, predict, causal trace, file sync, the API `/recall` used by the editor extensions, the export command and the Obsidian sync) shows one line instead: `1 lesson withheld: flagged at write time as a possible instruction (rule: …). The owner can review it in the dashboard.` Nothing is deleted: the dashboard still shows the lesson, and the backup export stays complete.
+- Note: this covers lessons the write-time check recognises. Every injected lesson is still framed as data, not instructions.
+
 ## [0.11.13] – 2026-12-01 — *"A file path no longer hides the lesson."*
 
 - **Automatic injection finds lessons when the prompt contains a file path.** The same question matched a lesson without a path (similarity 0.57) and missed it with one (below the 0.55 threshold). Now paths, code spans and links are removed before the question vector and the word search. A lesson whose `file_paths` end in the same file (file name or folder/file) is also offered, but only if the question shares at least one content word with it: a path alone injects nothing.

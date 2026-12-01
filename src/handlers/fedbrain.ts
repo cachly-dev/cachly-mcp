@@ -443,7 +443,7 @@ export async function handleFedbrainTool(
 
       const gespeichert = safeJsonParse(raw, null as null | { topic: string; outcome: string; what_worked: string; what_failed?: string; tags?: string[]; commands?: string[]; severity?: string; ts?: string; visibility?: string; group?: unknown });
       if (!gespeichert) return `❌ Lesson \`${lesson_key}\` data is corrupted. Re-store with \`learn_from_attempts\`.`;
-      if (!istTeamweit(gespeichert)) return nichtGefunden;
+      if (!istTeamweit(gespeichert, true)) return nichtGefunden;
 
       // Tor zu den Fremden (schreibtor.ts): alles, was in die Commons geht, laeuft vorher durch den
       // Geheimnis-Filter und den Tuersteher. Aeltere Lektionen sind nie gefiltert worden; eine beim

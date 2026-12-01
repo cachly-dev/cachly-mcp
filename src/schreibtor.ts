@@ -229,6 +229,45 @@ export function markierungsWarnung(lektion: ({ tags?: unknown } & Record<string,
 }
 
 /**
+ * Die Regelnamen, die auf eine markierte Lektion zutreffen (nie der Text selbst).
+ * Findet die heutige Pruefung nichts mehr, bleibt nur der Name des Tuerstehers.
+ */
+export function verdachtsRegeln(lektion: ({ tags?: unknown } & Record<string, unknown>) | null | undefined): string {
+  if (!lektion) return 'tuersteher';
+  const regeln = [...new Set(pruefeFelder(lektion).map((f) => f.split(': ')[1] ?? '').filter(Boolean))];
+  return regeln.length ? regeln.join(', ') : 'tuersteher';
+}
+
+/**
+ * Die EINE Zeile, die an die Stelle einer markierten Lektion tritt, wenn eine KI abruft
+ * (Beschluss 01.12.2026: eine beim Speichern markierte Lektion erreicht NIE ein Modell,
+ * auch nicht auf ausdruecklichen Abruf). Kein Wort aus der Lektion steht in der Zeile,
+ * nur der Regelname. Leer, wenn nichts zurueckgehalten wurde.
+ */
+export function zurueckgehaltenZeile(
+  lektionen: ReadonlyArray<({ tags?: unknown } & Record<string, unknown>) | null | undefined>,
+): string {
+  if (lektionen.length === 0) return '';
+  const regeln = [...new Set(lektionen.flatMap((l) => verdachtsRegeln(l).split(', ')))].join(', ');
+  const n = lektionen.length;
+  return `${n} lesson${n === 1 ? '' : 's'} withheld: flagged at write time as a possible instruction `
+    + `(${n === 1 || !regeln.includes(', ') ? 'rule' : 'rules'}: ${regeln}). The owner can review ${n === 1 ? 'it' : 'them'} in the dashboard.`;
+}
+
+/** Wie zurueckgehaltenZeile, fuer rohe JSON-Texte aus Redis; Unlesbares zaehlt als nicht markiert. */
+export function zurueckgehaltenZeileAusRohwerten(rohe: ReadonlyArray<string | null | undefined>): string {
+  const markierte: Array<Record<string, unknown>> = [];
+  for (const roh of rohe) {
+    if (!roh) continue;
+    try {
+      const l = JSON.parse(roh) as Record<string, unknown> | null;
+      if (l && typeof l === 'object' && istMarkiert(l)) markierte.push(l);
+    } catch { /* unlesbar: nicht markiert */ }
+  }
+  return zurueckgehaltenZeile(markierte);
+}
+
+/**
  * Fuer Wege, die ALTE Lektionen zu einer neuen Zusammenfassung verdichten (memory_crystalize,
  * team_crystallize). Die Zusammenfassung wird gespeichert und spaeter von selbst eingeblendet;
  * sie darf nichts tragen, was die Quelle nicht tragen darf.

@@ -9,7 +9,7 @@ import { istTeamweit, safeJsonParse, teamweitLesbar } from '../utils.js';
 import { namensPruefer } from './team.js';
 import type { Instance } from './brain.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
-import { fuerEigenenSpeicher, fuerWeitergabe, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
+import { fuerEigenenSpeicher, fuerWeitergabe, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
@@ -392,15 +392,19 @@ export async function handleSyndicateTool(
       // dieses Werkzeug nicht, also die strenge Fassung.
       const nameOk = namensPruefer(redis);
       const allMatches: typeof roheTreffer = [];
+      const bsZurueck: string[] = [];
       for (const m of roheTreffer) {
         if (allMatches.length >= limit) break;
-        if (m.key.startsWith('cachly:lesson:best:') && teamweitLesbar(m.content) === null) continue;
+        if (m.key.startsWith('cachly:lesson:best:') && teamweitLesbar(m.content, true) === null) continue;
+        // Beim Speichern markiert (tuersteher:verdacht): kein Wort davon geht an ein Modell (Beschluss 01.12.2026).
+        if (m.key.startsWith('cachly:lesson:best:') && istMarkiert(safeJsonParse<{ tags?: unknown }>(m.content, {}))) { bsZurueck.push(m.content); continue; }
         if (m.key.startsWith('cachly:ckg:node:') && !(await nameOk(m.key.slice('cachly:ckg:node:'.length)))) continue;
         allMatches.push(m);
       }
 
+      const bsZeile = zurueckgehaltenZeileAusRohwerten(bsZurueck);
       if (allMatches.length === 0) {
-        return [`🔎 **Brain Search: "${query}"**`, '', `No results found across all brain data.`, '', `💡 Try \`smart_recall\` or check \`list_remembered\`.`].join('\n');
+        return [`🔎 **Brain Search: "${query}"**`, '', `No results found across all brain data.`, ...(bsZeile ? ['', bsZeile] : []), '', `💡 Try \`smart_recall\` or check \`list_remembered\`.`].join('\n');
       }
 
       const lines = [`🔎 **Brain Search: "${query}"** — ${allMatches.length} result${allMatches.length !== 1 ? 's' : ''} across all brain data\n`];
@@ -416,6 +420,7 @@ export async function handleSyndicateTool(
         lines.push(`**${ns}** \`${alterSchluessel(redis, m.key).split(':').slice(2).join(':')}\` _(BM25: ${m.score.toFixed(2)})_`);
         lines.push(`> ${preview}${m.content.length > 280 ? '…' : ''}\n`);
       }
+      if (bsZeile) lines.push(bsZeile);
       return lines.join('\n');
     }
 

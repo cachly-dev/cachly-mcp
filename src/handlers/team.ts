@@ -17,7 +17,7 @@ import {
 import { aussetzerEinzelheit, aussetzerErklaerung, leseVermerke } from '../aussetzer.js';
 import { schwaerzeFelder } from '../geheimnis-filter.js';
 import { VERDACHT_TAG, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
-import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, markiert, markierungsWarnung, weitergabeHinweis } from '../schreibtor.js';
+import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, istMarkiert, markiert, weitergabeHinweis, zurueckgehaltenZeile } from '../schreibtor.js';
 // Stufe 2 (PR 2): Rolle aus der API statt aus dem Hash; Mitglieder schreiben ueber die API.
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, bestaetigeUeberApi, ROLLEN_SEITE, type RollenAuskunft } from '../rolle.js';
 import { kontoSchluessel } from '../konto-bereich.js';
@@ -296,11 +296,15 @@ export async function fragenderAusweis(
  *   - Gruppe: nur fuer Mitglieder und Admins.
  * Fuer NIEMAND ist das genau istTeamweit (utils.ts).
  */
-export function sichtbarFuer<T extends { visibility?: string; group?: unknown }>(
+export function sichtbarFuer<T extends { visibility?: string; group?: unknown; tags?: unknown }>(
   lektion: T | null,
   fragender: Fragender,
+  mitMarkierten = false,
 ): lektion is T {
   if (!darfHeraus(lektion)) return false;
+  // Beschluss 01.12.2026: eine beim Speichern markierte Lektion (tuersteher:verdacht) erreicht NIE ein
+  // Modell. Wer sie selbst zaehlen und durch eine Zeile ersetzen will, setzt `mitMarkierten`.
+  if (!mitMarkierten && istMarkiert(lektion)) return false;
   const gruppe = typeof lektion.group === 'string' ? lektion.group.trim() : lektion.group ? String(lektion.group) : '';
   return lessonVisibleToScope(gruppe || null, fragender.scopes, fragender.isAdmin);
 }
@@ -425,11 +429,14 @@ export async function handleTeamTool(
 
       type Lesson = { topic: string; what_worked: string; outcome: string; file_paths?: string[] };
       const relevant: string[] = [];
+      const sfZurueck: Array<Record<string, unknown>> = [];
       const sfRaws = lessonKeys.length > 0 ? await redis.mget(...lessonKeys) : [];
       for (const raw of sfRaws) {
         // Privat, gruppen-beschraenkt oder unlesbar bleibt draussen (teamweitLesbar).
-        const lesson = teamweitLesbar<Lesson>(raw);
+        const lesson = teamweitLesbar<Lesson>(raw, true);
         if (!lesson) continue;
+        // Beim Speichern markiert (tuersteher:verdacht): kein Wort davon geht an ein Modell (Beschluss 01.12.2026).
+        if (istMarkiert(lesson as { tags?: unknown })) { sfZurueck.push(lesson as unknown as Record<string, unknown>); continue; }
         // Match by file_paths stored in lesson OR by topic keywords matching file name
         const topicWords = lesson.topic.toLowerCase().split(/[:\-_]/);
         const fileMatches = changed_files.some(f => {
@@ -456,6 +463,7 @@ export async function handleTeamTool(
       } else {
         lines.push(`💡 No existing lessons match these files yet. Add them with \`learn_from_attempts\`.`);
       }
+      if (sfZurueck.length > 0) lines.push(zurueckgehaltenZeile(sfZurueck));
       return lines.filter(Boolean).join('\n');
     }
 
@@ -668,7 +676,7 @@ export async function handleTeamTool(
         for (const raw of raws) {
           // Bis 09.11.2026 kam hier JEDE Lektion heraus, private und
           // gruppen-beschraenkte eingeschlossen (teamweitLesbar erklaert, warum).
-          const l = teamweitLesbar<TeamLesson>(raw);
+          const l = teamweitLesbar<TeamLesson>(raw, true);
           if (l) lessons.push(l);
         }
       }
@@ -686,12 +694,19 @@ export async function handleTeamTool(
         lessons = lessons.filter(l => l.author?.toLowerCase().includes(a));
       }
 
+      // Beim Speichern als verdaechtig markiert (tuersteher:verdacht): erreicht kein Modell, auch nicht
+      // auf ausdruecklichen Abruf (Beschluss 01.12.2026). Eine Zeile statt Thema und Text.
+      const zurueckgehalten = lessons.filter((l) => istMarkiert(l));
+      lessons = lessons.filter((l) => !istMarkiert(l));
+      const zurueckZeile = zurueckgehaltenZeile(zurueckgehalten as unknown as Array<Record<string, unknown>>);
+
       // Sort: reviewed lessons first (senior > peer), then by recall_count desc.
       const reviewRank = (l: TeamLesson) => l.reviewed_by ? (l.review_level === 'senior' ? 2 : 1) : 0;
       lessons.sort((a, b) =>
         (reviewRank(b) - reviewRank(a)) || ((b.recall_count ?? 0) - (a.recall_count ?? 0)));
       lessons = lessons.slice(0, limit);
 
+      if (lessons.length === 0 && zurueckZeile) return zurueckZeile;
       if (lessons.length === 0) {
         // 04.11.2026: Filter nach Autor allein meldete "No lessons in this brain yet" — falsch, das Brain hat Lektionen.
         return topic || author
@@ -717,12 +732,10 @@ export async function handleTeamTool(
         const ago = Math.max(0, Math.round((Date.now() - zeitMs) / 86400000));
         const agoStr = Number.isNaN(zeitMs) ? '' : ago === 0 ? ' · today' : ago === 1 ? ' · yesterday' : ` · ${ago}d ago`;
         lines.push(`${emoji} ${sev}**\`${l.topic}\`**${reviewBadge}${authorStr}${reviewStr}${recallStr}${agoStr}`);
-        // Beim Speichern als verdaechtig markiert (tuersteher:verdacht): gezeigt, aber mit Warnung vor dem Auszug.
-        const markierung = markierungsWarnung(l);
-        if (markierung) lines.push(`   ${markierung}`);
         lines.push(`   ${l.what_worked.slice(0, 120)}`);
         lines.push('');
       }
+      if (zurueckZeile) lines.push(zurueckZeile);
       return lines.join('\n');
     }
 
@@ -827,7 +840,7 @@ export async function handleTeamTool(
         for (const raw of raws) {
           // Der Kristall steht in jedem kuenftigen Briefing: privat, gruppen-beschraenkt
           // oder unlesbar darf nicht hinein (teamweitLesbar).
-          const roh = teamweitLesbar<RawLesson>(raw);
+          const roh = teamweitLesbar<RawLesson>(raw, true);
           if (!roh) continue;
           const tor = fuerZusammenfassung(roh);
           if (!tor) { ausgelassen++; continue; }
@@ -931,7 +944,7 @@ export async function handleTeamTool(
         const raws = await redis.mget(...keys);
         for (const raw of raws) {
           // Wie memory_crystalize: nur, was das ganze Team sehen darf (teamweitLesbar).
-          const roh = teamweitLesbar<TCLesson>(raw);
+          const roh = teamweitLesbar<TCLesson>(raw, true);
           if (!roh || roh.outcome !== 'success' || !roh.author) continue;
           const tor = fuerZusammenfassung(roh);
           if (!tor) { ausgelassen++; continue; }
@@ -1760,8 +1773,9 @@ export async function handleTeamTool(
       // stehen, die Gruppen-Grenze gilt (12.11.2026). Ohne Ausweis: keine Gruppe.
       const listKey = `cachly:lessons:${topic}`;
       const all = (await redis.lrange(listKey, 0, -1)).filter((r) => {
-        const e = leseOderNull<{ group?: string }>(r);
-        return e !== null && lessonVisibleToScope(e.group, NIEMAND.scopes, NIEMAND.isAdmin);
+        const e = leseOderNull<{ group?: string; tags?: unknown }>(r);
+        // Markierte Vorfassungen (tuersteher:verdacht) erreichen kein Modell (Beschluss 01.12.2026).
+        return e !== null && !istMarkiert(e) && lessonVisibleToScope(e.group, NIEMAND.scopes, NIEMAND.isAdmin);
       });
       if (all.length === 0) return `📭 No history found for \`${topic}\`. Lessons are stored via \`learn_from_attempts\`.`;
 

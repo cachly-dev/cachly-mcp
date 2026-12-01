@@ -1,3 +1,4 @@
+import { istMarkiert } from './verdacht-marke.js';
 // Safely parses a JSON string. Returns `fallback` on null, empty, or malformed
 // input instead of throwing a SyntaxError that would fail the entire tool call.
 export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -163,14 +164,18 @@ export function darfHeraus<T extends { visibility?: string }>(
  * Hinweise beim Schreiben (doppel-kandidat.ts) nennen nur, was diese Regel
  * durchlaesst. Eine Regel, eine Stelle.
  */
-export function istTeamweit<T extends { visibility?: string; group?: unknown }>(
+export function istTeamweit<T extends { visibility?: string; group?: unknown; tags?: unknown }>(
   lektion: T | null,
+  mitMarkierten = false,
 ): lektion is T {
-  return darfHeraus(lektion) && !lektion.group;
+  // Beschluss 01.12.2026: eine beim Speichern markierte Lektion (tuersteher:verdacht) erreicht NIE ein
+  // Modell. Alle Wege, die diese Pruefung nutzen, sind Ausgaben an eine KI; wer die markierten selbst
+  // zaehlen will (team_recall, brain_search), setzt `mitMarkierten` und schliesst sie dann selbst aus.
+  return darfHeraus(lektion) && !lektion.group && (mitMarkierten || !istMarkiert(lektion));
 }
 
 /** Wie istTeamweit, aber fuer den gespeicherten Text. Gibt die Lektion zurueck oder null. */
-export function teamweitLesbar<T>(raw: string | null | undefined): T | null {
-  const lektion = leseOderNull<T & { visibility?: string; group?: string | null }>(raw);
-  return istTeamweit(lektion) ? lektion : null;
+export function teamweitLesbar<T>(raw: string | null | undefined, mitMarkierten = false): T | null {
+  const lektion = leseOderNull<T & { visibility?: string; group?: string | null; tags?: unknown }>(raw);
+  return istTeamweit(lektion, mitMarkierten) ? lektion : null;
 }

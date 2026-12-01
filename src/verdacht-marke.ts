@@ -14,9 +14,10 @@ export const VERDACHT_TAG = 'tuersteher:verdacht';
 /**
  * Traegt die Lektion die Marke aus einem frueheren Speichern?
  *
- * Eine markierte Lektion wird nicht von selbst eingeblendet (Hook, Briefing) und
- * nicht an andere weitergegeben. Ausdruecklich abrufen laesst sie sich weiter,
- * mit Warnzeile (schreibtor.ts: markierungsWarnung).
+ * Eine markierte Lektion erreicht NIE ein Modell (Beschluss 01.12.2026): nicht von selbst
+ * eingeblendet (Hook, Briefing), nicht weitergegeben und auch nicht auf ausdruecklichen Abruf.
+ * Dort steht an ihrer Stelle eine Zeile (schreibtor.ts: zurueckgehaltenZeile). Geloescht wird
+ * sie nicht; das Dashboard zeigt sie weiter.
  */
 export function istMarkiert(lektion: { tags?: unknown } | null | undefined): boolean {
   return Array.isArray(lektion?.tags) && (lektion.tags as unknown[]).includes(VERDACHT_TAG);
