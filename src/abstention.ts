@@ -75,6 +75,7 @@
 import {
   CKG_BELEG_SCHWELLE,
   SINN_BELEG_SCHWELLE,
+  SINN_LOKAL_BELEG_SCHWELLE,
   WORT_BELEG_SCHWELLE,
 } from './rangfolge-stellschrauben.js';
 
@@ -84,6 +85,12 @@ export type TrefferBeleg = {
   wortBelege?: number;
   /** Bedeutungsnaehe als Kosinus (0..1), falls der Abgleich gelaufen ist. */
   semScore?: number;
+  /**
+   * Lokale Bedeutungsnaehe (Kosinus Frage gegen besten Eingang der Lektion
+   * aus dem Vektorbestand). Eigene Groesse, eigene Schwelle: sie gilt auch
+   * im Tarif Free, wo die Server-Suche (semScore) nicht laeuft.
+   */
+  lokalNaehe?: number;
   /**
    * Zuversicht der Ursache-Wirkung-Kante (0..1), falls der Treffer ueber den
    * Wissensgraphen kam. Auch das ist ein Beleg: der Durchlauf startet nur an
@@ -99,6 +106,8 @@ export type AbstentionUrteil = {
   besteWortBelege: number;
   /** Die beste erreichte Bedeutungsnaehe — ebenfalls immer. */
   besteNaehe: number;
+  /** Die beste lokale Naehe (Vektorbestand) — eigene Schwelle, eigene Zahl. */
+  besteLokaleNaehe: number;
   /** Wie viele Treffer es ueberhaupt gab, bevor entschieden wurde. */
   geprueft: number;
   /**
@@ -112,6 +121,7 @@ export type AbstentionUrteil = {
 export type AbstentionSchwellen = {
   woerter?: number;
   naehe?: number;
+  lokal?: number;
   kante?: number;
 };
 
@@ -138,6 +148,7 @@ export function istBelegt(t: TrefferBeleg, schwellen: AbstentionSchwellen = {}):
   return (
     zahl(t.wortBelege) >= (schwellen.woerter ?? WORT_BELEG_SCHWELLE) ||
     zahl(t.semScore) >= (schwellen.naehe ?? SINN_BELEG_SCHWELLE) ||
+    zahl(t.lokalNaehe) >= (schwellen.lokal ?? SINN_LOKAL_BELEG_SCHWELLE) ||
     zahl(t.ckgScore) >= (schwellen.kante ?? CKG_BELEG_SCHWELLE)
   );
 }
@@ -148,14 +159,17 @@ export function beurteileTreffer(
 ): AbstentionUrteil {
   let besteWortBelege = 0;
   let besteNaehe = 0;
+  let besteLokaleNaehe = 0;
   let belegt = false;
   let belegte = 0;
 
   for (const t of treffer) {
     const w = zahl(t.wortBelege);
     const s = zahl(t.semScore);
+    const l = zahl(t.lokalNaehe);
     if (w > besteWortBelege) besteWortBelege = w;
     if (s > besteNaehe) besteNaehe = s;
+    if (l > besteLokaleNaehe) besteLokaleNaehe = l;
     // EIN Beleg genuegt — und er genuegt fuer die GANZE Liste.
     if (istBelegt(t, schwellen)) {
       belegt = true;
@@ -169,6 +183,7 @@ export function beurteileTreffer(
     schweigen: treffer.length === 0 || !belegt,
     besteWortBelege,
     besteNaehe,
+    besteLokaleNaehe,
     geprueft: treffer.length,
     belegte,
   };
@@ -202,6 +217,7 @@ export function abstentionSatz(
   }
   const woerterSchwelle = schwellen.woerter ?? WORT_BELEG_SCHWELLE;
   const naeheSchwelle = schwellen.naehe ?? SINN_BELEG_SCHWELLE;
+  const lokalSchwelle = schwellen.lokal ?? SINN_LOKAL_BELEG_SCHWELLE;
 
   return [
     `🔍 **${SCHWEIGEN_MARKE}.**`,
@@ -210,7 +226,8 @@ export function abstentionSatz(
     // keiner belegt" ist ein strukturiertes Signal, kein weiches Nein. Danach
     // die gelesenen Werte, damit das Urteil nachpruefbar bleibt.
     `${urteil.geprueft} candidates checked, none confirmed — the best contained ${urteil.besteWortBelege} of the searched words (needed: ${woerterSchwelle}), ` +
-      `highest semantic similarity ${urteil.besteNaehe.toFixed(2)} (needed: ${naeheSchwelle.toFixed(2)}).`,
+      `highest semantic similarity ${urteil.besteNaehe.toFixed(2)} (needed: ${naeheSchwelle.toFixed(2)}), ` +
+      `highest local vector similarity ${urteil.besteLokaleNaehe.toFixed(2)} (needed: ${lokalSchwelle.toFixed(2)}).`,
     'They are deliberately NOT shown: a weak match looks like a strong one, and the difference matters.',
     '',
     '_If the answer should be in the Brain anyway, ask with other words — or use `recall_best_solution(topic="…")` if you know the topic._',

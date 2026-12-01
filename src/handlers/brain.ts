@@ -141,7 +141,7 @@ import {
   EINGANG_SCHWELLE as STELLSCHRAUBE_EINGANG_SCHWELLE,
   EINGANG_SORTIER_GEWICHT as STELLSCHRAUBE_EINGANG_SORTIER_GEWICHT,
   ZWEIT_MODELL, ZWEIT_GEWICHT, ZWEIT_MINDESTDECKUNG, NAHDUPLIKAT_SCHWELLE,
-  LESER_TIEFE,
+  LESER_TIEFE, SINN_LOKAL_HINWEIS_SCHWELLE, SINN_LOKAL_HINWEIS_ANZAHL,
 } from '../rangfolge-stellschrauben.js';
 import { ermittleQuelle, quelleZeile, type LektionsQuelle } from '../herkunft.js';
 import { doppelHinweis, KEINE_NACHBARN, leseDoppelKandidaten, mitFrist, nahHinweis, pruefeNachbarn, type NachbarErgebnis } from '../doppel-kandidat.js';
@@ -2857,6 +2857,8 @@ async function handleBrainToolInner(
       // Produktion monatelang stumm ausstieg: 0 Vektoren bei 506 Lektionen.
       // Von aussen war das von "alles in Ordnung" nicht zu unterscheiden.
       let sinnAngewandt = false;
+      // Thema -> lokale Naehe (Vektorbestand), nur als BELEG fuer die Zurueckhaltung.
+      const lokaleNaehe = new Map<string, number>();
       // Punktabstand Platz 1 zu 2 aus der Topf-Bewertung — das gemessene
       // Vertrauenssignal fuer den dritten Ausgang (siehe knapperSiegSatz).
       let spitzenAbstand: number | null = null;
@@ -2971,7 +2973,7 @@ async function handleBrainToolInner(
             .map((t) => ({ t, n: naeheBesteTuer(t) }))
             .sort((a, b) => (b.n - a.n) || (a.t < b.t ? -1 : a.t > b.t ? 1 : 0))
             .slice(0, SINN_TOPF)
-            .map((x) => x.t);
+            .map((x) => { lokaleNaehe.set(`cachly:lesson:best:${x.t}`, x.n); return x.t; });
 
           // ── Die Sortierung ───────────────────────────────────────────────
           //
@@ -3114,7 +3116,9 @@ async function handleBrainToolInner(
             const inhalt = nachgeladen.get(key) ?? null;
             if (inhalt) {
               // Nur der Bedeutungsabgleich hat sie gefunden: kein gemeinsames
-            // Wort, also Deckung 0. Der Beleg kommt dann aus `semScore`.
+            // Wort, also Deckung 0. Der Beleg kommt dann aus der lokalen Naehe
+            // (`lokalNaehe`, eigene Schwelle) oder, falls die Server-Suche lief,
+            // aus `semScore`.
             sortiert.push({ key, content: inhalt, score: 0, matchedWords: [], wortBelege: 0, finalScore: 0, qualityBoost: 1 });
             }
           }
@@ -3337,7 +3341,7 @@ async function handleBrainToolInner(
       // BM25 quality scores (already reranked) are re-normalized to [0,1] for merging.
       type HybridResult = {
         key: string; content: string; hybridScore: number;
-        bm25Score?: number; semScore?: number; ckgScore?: number; matchedWords?: string[];
+        bm25Score?: number; semScore?: number; lokalNaehe?: number; ckgScore?: number; matchedWords?: string[];
         /**
          * Der Ausgangswert vor Sinn-Dienst und Kante. Im Sinnpfad der Wert
          * des PLATZES in der Hausordnung (rangWerte), sonst der normierte
@@ -3399,6 +3403,8 @@ async function handleBrainToolInner(
           hybridScore: basis * (semHits.length > 0 ? 0.7 : 1.0),
           matchedWords: m.matchedWords, matchType: 'keyword', subQuery: m.subQuery,
           wortBelege: m.wortBelege,
+          // Nur Beleg: weder hausWert noch hybridScore sehen diese Zahl.
+          lokalNaehe: lokaleNaehe.get(m.key),
         });
       }
       for (const hit of semHits) {
@@ -3807,11 +3813,26 @@ async function handleBrainToolInner(
        * taugt nicht.
        */
       const abstention = beurteileTreffer(
-        hybridResults.map((r) => ({ wortBelege: r.wortBelege, semScore: r.semScore, ckgScore: r.ckgScore })),
+        hybridResults.map((r) => ({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })),
       );
       if (abstention.schweigen) {
         void vermerkeAusgang(redis, instance_id, 'schweigen');
         lines.push(abstentionSatz(abstention));
+        // Zweite Stufe (01.12.2026, SINN_LOKAL_HINWEIS_SCHWELLE): kein Beleg,
+        // aber eine Lektion liegt nach Bedeutung nah. Statt still zu bleiben,
+        // die naechsten als UNBESTAETIGT zeigen. Gilt nur hier, im
+        // ausdruecklichen Abruf, nie in der automatischen Einblendung.
+        const nahNachSinn = hybridResults
+          .filter((r) => r.key.startsWith('cachly:lesson:best:') && (r.lokalNaehe ?? 0) >= SINN_LOKAL_HINWEIS_SCHWELLE)
+          .sort((a, b) => (b.lokalNaehe ?? 0) - (a.lokalNaehe ?? 0))
+          .slice(0, SINN_LOKAL_HINWEIS_ANZAHL);
+        if (nahNachSinn.length > 0) {
+          lines.push('', '🔎 **Closest by meaning — unconfirmed.** No shared words; check that a lesson fits before you rely on it:');
+          for (const r of nahNachSinn) {
+            lines.push(`  **${r.key.slice('cachly:lesson:best:'.length)}** _(meaning similarity ${(r.lokalNaehe ?? 0).toFixed(2)})_`);
+            lines.push(...recallVorschau(r.key, r.content, 300));
+          }
+        }
         lines.push(...await raumTrefferZeilen(redis, query));
         return lines.join('\n');
       }
@@ -3877,7 +3898,7 @@ async function handleBrainToolInner(
           const belegteAlter: number[] = [];
           for (const r of hybridResults) {
             if (!r.key.startsWith('cachly:lesson:best:')) continue;
-            if (!istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, ckgScore: r.ckgScore })) continue;
+            if (!istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })) continue;
             const l = safeJsonParse<{ ts?: string; verified_at?: string }>(r.content, {});
             const stand = Date.parse(l.verified_at ?? l.ts ?? '');
             if (Number.isFinite(stand)) belegteAlter.push(Math.floor((Date.now() - stand) / 86_400_000));
@@ -3972,7 +3993,7 @@ async function handleBrainToolInner(
             // sonst liest die KI nur die ersten Zeilen und haelt Nachbarn fuer Belege.
             // Nur wenn die Liste gemischt ist; bei lauter Belegten waere es Laerm.
             const ohneBelegMarke = abstention.belegte > 0 && abstention.belegte < hybridResults.length
-              && !istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, ckgScore: r.ckgScore })
+              && !istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })
               ? ' · ⚠️ no evidence' : '';
             lines.push(kompakt
               ? `**${label}**${ohneBelegMarke}`

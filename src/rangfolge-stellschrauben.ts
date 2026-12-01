@@ -215,6 +215,52 @@ export const WORT_BELEG_SCHWELLE = 1;
 export const SINN_BELEG_SCHWELLE = 0.35;
 
 /**
+ * Ab welcher LOKALEN Naehe eine Lektion allein als Beleg zaehlt.
+ *
+ * Die lokale Naehe ist der Kosinus zwischen Frage und dem besten Eingang einer
+ * Lektion (Volltext- oder Namensvektor, bge-m3). Sie ist eine andere Groesse
+ * als `semScore` (Server-Suche ueber Notizen) und hat deshalb eine eigene
+ * Schwelle. Im Tarif Free laeuft die Server-Suche gar nicht; ohne diese Zahl
+ * schwieg smart_recall bei Lektionen, die NUR ueber die Bedeutung gefunden
+ * wurden ("highest semantic similarity 0.00").
+ *
+ * GEMESSEN am 01.12.2026 (eingefrorener Satz src/bench/korpus: 499 Lektionen,
+ * 100 Fragen, Vektoren bge-m3, je Frage max aus Volltext- und Namensnaehe):
+ *
+ *                              10 %   25 %   50 %   75 %   90 %
+ *   (a) richtige Lektion      0,444  0,486  0,531  0,561  0,617
+ *   (b) beste FALSCHE je Frage 0,512  0,532  0,555  0,589  0,600
+ *   (b2) alle falschen Paare  0,345  0,377  0,411  0,445  0,476
+ *
+ * Gewaehlt 0,60: hoechstens 10 % der Faelle aus (b) liegen darueber (9 von
+ * 100); von den Faellen aus (a) liegen 12 von 100 darueber. Die Trennung ist
+ * schwach: die beste falsche Lektion liegt fast so hoch wie die richtige. Die
+ * Schwelle verhindert also die Falschbelegung, rettet aber nur die Treffer mit
+ * sehr hoher Naehe. NICHT gemessen: Fragen ohne Antwort im Bestand (c) — dafuer
+ * liegen offline keine Frage-Vektoren vor (die zehn Fremdfragen aus
+ * zurueckhaltung-messen.ts sind nie eingebettet worden).
+ */
+export const SINN_LOKAL_BELEG_SCHWELLE = 0.6;
+
+/**
+ * Zweite Stufe, NUR fuer den ausdruecklichen smart_recall (nie fuer die
+ * automatische Einblendung): Schweigt die Zurueckhaltung, liegt aber eine
+ * Lektion nach Bedeutung bei mindestens 0,50, zeigt die Antwort die naechsten
+ * (hoechstens 3) als "unbestaetigt". Die KI urteilt dann selbst.
+ *
+ * Gemessen 01.12.2026 am echten Fall (Brain n8n-test, 25 Lektionen, bge-m3):
+ * deutsche Frage "Rechnungsdatum in der Bestaetigungs-Mail anzeigen, worauf
+ * muss ich achten" -> richtige englische Lektion invoice:pdf-date-timezone-berlin
+ * 0,572 auf Platz 1, beste falsche 0,548; Umformulierung 0,594 / 0,565;
+ * englische Frage 0,639 / 0,567. Mit 0,60 allein blieb die deutsche Frage
+ * stumm ("No matches found"). Im Bench (499 Lektionen) liegen alle falschen
+ * Paare zu 90 % unter 0,476, die beste falsche je Frage aber meist ueber 0,51:
+ * darum kein Beleg, sondern ein markierter Hinweis.
+ */
+export const SINN_LOKAL_HINWEIS_SCHWELLE = 0.5;
+export const SINN_LOKAL_HINWEIS_ANZAHL = 3;
+
+/**
  * Ab welcher Zuversicht eine Ursache-Wirkung-Kante allein als Beleg zaehlt.
  *
  * 0,35 — und das ist bewusst KEINE neue Zahl, sondern dieselbe, die der

@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.9] – 2026-12-01 — *"A lesson found by meaning is no longer hidden."*
+
+- **Lessons found only by meaning now count as evidence.** `smart_recall` finds lessons by meaning through the local vectors in every plan. A lesson found only that way had no evidence attached, so the answer said "No matches found … highest semantic similarity 0.00", even when the right lesson was in first place. Example from 1 December: a German question about the invoice date in a confirmation mail, and the matching English lesson scored 0.572 but was hidden. Local similarity now counts as evidence from 0.60 up. That threshold was measured on 100 questions over 499 lessons: at most 10 % of the best wrong lessons reach it.
+- **Between 0.50 and 0.60 the answer shows the closest lessons as "unconfirmed".** Without any shared word, up to 3 lessons appear under "Closest by meaning — unconfirmed", with their similarity, so the assistant can judge for itself. This applies only to an explicit `smart_recall`, never to automatic injection.
+- Ranking is unchanged: `bench:gate` gives the same numbers before and after (home P@1 69.2, external P@1 78.6).
+- No change to tool names, input schemas or tool descriptions.
+
 ## [0.11.8] – 2026-12-01 — *"The first lesson is a task, not a footnote."*
 
 - **A new Brain names the first lesson as a task.** The briefing of a new Brain and the answer of `smart_recall` on an empty Brain now start with "Your first task with cachly" and a ready `learn_from_attempts(...)` call. Before, the hint was one sentence at the end. Reason: in the 30 days up to 1 December, 36 accounts made a first successful tool call, but only 6 ever saved a lesson.
