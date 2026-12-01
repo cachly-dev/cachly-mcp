@@ -25,6 +25,8 @@ Codex CLI · Gemini CLI · Google Antigravity · JetBrains IDEs
 
 ## Quick start
 
+**No install:** <https://cachly.dev/roentgen?utm_source=npm&utm_medium=readme&utm_campaign=z1> — paste a public GitHub repo and see which fixes your team made more than once.
+
 **Claude Code** — two lines, and the next session has a Brain (the store of your lessons):
 
 ```
