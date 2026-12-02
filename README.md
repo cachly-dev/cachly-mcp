@@ -209,7 +209,8 @@ same project, 59 % vs 25 % in the largest dataset.
   `cachly_tool`.
 - **Your data stays in the EU and stays yours.** Storage in Germany, embeddings computed
   in the EU, and `export` writes every lesson to Markdown and JSONL whenever you like.
-  By default, no language model reads your lessons. The server is open source under
+  By default, no generative AI model reads or rewrites your lessons. A small ranking
+  model in France only scores them. The server is open source under
   Apache-2.0.
 - **Keys stay out of your lessons.** Before a lesson is stored, tokens, passwords and API
   keys are blacked out. A lesson that looks like a smuggled instruction is flagged and is

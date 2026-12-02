@@ -7,6 +7,11 @@
 
 ---
 
+## [0.11.34] – 2026-12-02 — *"One precise sentence about language models."*
+
+- **README wording only**: the sentence "By default, no language model reads your lessons" is replaced by "By default, no generative AI model reads or rewrites your lessons. A small ranking model in France only scores them." Reason: lesson text does go to a small transformer ranking model (a cross-encoder) on our server in France, which scores query and lesson. It returns numbers, not text. The same wording is now used on the website, in `llms.txt` and in the docs.
+- No change to code, tool names, descriptions or input schemas.
+
 ## [0.11.33] – 2026-12-02 — *"Team lessons become SKILL.md files in your repo."*
 
 - **New command `skills sync`**: writes one `SKILL.md` per topic prefix (`billing:*` becomes `.claude/skills/cachly-billing/SKILL.md`) from proven team lessons. `--target agents` writes to `.agents/skills/` (Antigravity, Codex). `--dry-run` shows the plan, `--check` changes nothing and exits 1 when the files differ from the Brain (for CI).
