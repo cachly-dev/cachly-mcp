@@ -12,6 +12,7 @@
 ([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/results.md#locomo)).
 
 [![npm version](https://img.shields.io/npm/v/@cachly-dev/mcp-server?color=violet&logo=npm)](https://www.npmjs.com/package/@cachly-dev/mcp-server)
+[![npm downloads](https://img.shields.io/npm/dw/@cachly-dev/mcp-server)](https://www.npmjs.com/package/@cachly-dev/mcp-server)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-yellow)](./LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.cachly--dev%2Fmcp--server-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=cachly)
 [![Hosted in the EU](https://img.shields.io/badge/hosted_in-the_EU-003399)](https://cachly.dev/docs/eu-hosted-mcp-memory-server)
@@ -208,7 +209,11 @@ same project, 59 % vs 25 % in the largest dataset.
   `cachly_tool`.
 - **Your data stays in the EU and stays yours.** Storage in Germany, embeddings computed
   in the EU, and `export` writes every lesson to Markdown and JSONL whenever you like.
-  The server is open source under Apache-2.0.
+  By default, no language model reads your lessons. The server is open source under
+  Apache-2.0.
+- **Keys stay out of your lessons.** Before a lesson is stored, tokens, passwords and API
+  keys are blacked out. A lesson that looks like a smuggled instruction is flagged and is
+  not shown to your AI.
 
 ## How it works
 
@@ -238,15 +243,15 @@ decide.
 
 ## Pricing
 
-| Plan | Price | People |
-|------|-------|--------|
-| **Free** | €0 | 1 person, one Brain, 500 recalls a month |
-| **Solo** | €9.90/month | 1 person |
-| **Team** | €15 per seat/month | from 3 seats |
-| **Business** | €29 per seat/month | from 10 seats, with SSO |
+| Plan | Price | People | What you get |
+|------|-------|--------|--------------|
+| **Free** | €0 | 1 person | 1 Brain, 500 recalls a month |
+| **Solo** | €9.90/month | 1 person | Up to 3 Brains |
+| **Team** | €15 per seat/month | from 3 seats | Up to 10 Brains |
+| **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
 
-Start on Free with a sign-in, without a credit card. Organisations are free; you pay per
-Brain plan. The current limits are on
+Start on Free with a sign-in, without a credit card. Organisations are free. Team and
+Business are billed per seat; each Brain has its own plan. The current limits are on
 [cachly.dev/pricing](https://cachly.dev/pricing).
 
 ## Guides
@@ -645,7 +650,6 @@ backend on every editor start.
 | [Cachly Brain for VS Code](https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain) | Status bar, lessons view and ambient learning in the editor |
 | [Cachly Brain for JetBrains](https://plugins.jetbrains.com/plugin/32059-cachly-brain) | The same Brain in IntelliJ IDEA, PyCharm, GoLand, WebStorm and Rider ([source](https://github.com/cachly-dev/cachly-intellij)) |
 | [cachly-dev/cachly-action](https://github.com/cachly-dev/cachly-action) | GitHub Action: setup, PR risk scan, learning from merged PRs, weekly hygiene |
-| [`@cachly-dev/openclaw`](https://www.npmjs.com/package/@cachly-dev/openclaw) | Semantic caching for LLM calls in JS/TS apps |
 
 The VS Code extension shows the same Brain in the editor:
 

@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.25] – 2026-12-02 — *"The npm page says what the plans include."*
+
+- **README (npm page)**: a weekly-downloads badge, a "What you get" column in the pricing table (Brains per plan, SSO), and the sentence that Team and Business are billed per seat, each Brain with its own plan.
+- **README**: "By default, no language model reads your lessons", and one line on what happens before a lesson is stored (secrets are blacked out, suspicious instructions are flagged). The row for `@cachly-dev/openclaw` is gone from the links table: it is a different product.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.24] – 2026-12-02 — *"The Brain warns about wrong titles and coming deadlines."*
 
 - **Title against text**: `learn_from_attempts` (create and update) compares the topic with the first 150 characters of `what_worked`. If the topic carries one side of an opposite pair and the text the other (ungueltig/gueltig, fehlt/eingerichtet, kaputt/geht, abgelaufen/erneuert, aus/an, and English forms), the answer names the pair and suggests a new topic name. The lesson is still saved. Whole words only, no language model. Cause: two lessons were titled "token invalid" and "Search Console missing" long after the text said the opposite.
