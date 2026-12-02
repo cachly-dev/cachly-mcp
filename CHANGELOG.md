@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.29] – 2026-12-02 — *"No install script any more."*
+
+- **No `postinstall` script**: `npm install @cachly-dev/mcp-server` no longer runs any code. The script only printed a hint (`npx @cachly-dev/mcp-server@latest autopilot`); npm 7+ hides that output, and Socket.dev flagged it as "Install scripts". `scripts/postinstall.js` is deleted and no longer in `files`. The hint stays in the README.
+- Not changed: the `redis.eval` call in `src/handlers/cache.ts` is a Redis Lua script call, not JavaScript eval. Runtime dependencies are unchanged.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.27] – 2026-12-02 — *"Private notes stay out of unrelated answers, and team lessons get their meaning vector."*
 
 - **Rooms section only with evidence**: the block "From your rooms" in `smart_recall` now needs the same proof as the main list: at least one real matching word (filler words and their forms such as "seine" no longer count). Without a match nothing is printed, no header either. Cause: three private lessons about receipts and job applications appeared under a question about MCP settings.

@@ -1,6 +1,6 @@
 {
   "name": "@cachly-dev/mcp-server",
-  "version": "0.11.27",
+  "version": "0.11.29",
   "mcpName": "io.github.cachly-dev/mcp-server",
   "description": "Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and fixes for every AI tool, for you, your team and your company.",
   "type": "module",
@@ -8,7 +8,6 @@
     "dist/index.js",
     "dist/src/**/*.js",
     "dist/packages/**/*.js",
-    "scripts/postinstall.js",
     "hooks/cachly-ambient-einblendung.mjs",
     "server.json",
     "glama.json"
@@ -35,7 +34,6 @@
     "verify-tool-counts": "node scripts/verify-tool-counts.mjs",
     "verify-capabilities": "node scripts/verify-capabilities.mjs",
     "build": "tsc && node scripts/paket-schliessen.mjs && node scripts/bauabdruck.mjs",
-    "postinstall": "node scripts/postinstall.js",
     "dev": "tsx src/index.ts",
     "start": "node dist/src/index.js",
     "test": "vitest run",
