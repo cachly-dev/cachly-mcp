@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.36] – 2026-12-02 — *"In the EU, not in France."*
+
+- **Wording only**: in `llms.txt` the sentence "A small ranking model in France only scores them." now says "in the EU". Countries stay in the privacy policy, the DPA and the data-path pages.
+- The same rule applies to the marketing mentions "re-ranked in France" and "server in France" in `llms.txt`, the landing page (DE/EN/FR), the features page and the company-knowledge docs: they now say "in the EU".
+- No change to code, tool names, descriptions or input schemas.
+
 ## [0.11.35] – 2026-12-02 — *"A new Brain that stays empty now says so."*
 
 - **A new Brain that stays empty says why, once**: when the background import from git history ends without lessons (the server started in the home folder, its own package or plugin folder, a folder without git, or reading the history failed), the next answer tells the assistant that the Brain is still empty and to call `brain_from_git` with `repo_path` set to the project root. A successful import keeps its own sentence. Cause: 27 of 34 new Brains in the 30 days to 02.12.2026 started without any lessons, and nobody was told.
