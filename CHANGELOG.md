@@ -7,6 +7,15 @@
 
 ---
 
+## [0.11.21] – 2026-12-02 — *"Every tool says what it does to your data."*
+
+- **All 124 tools now carry MCP tool annotations**: a `title`, `readOnlyHint`, `destructiveHint` (when not read-only), `idempotentHint` (where a repeated call changes nothing more) and `openWorldHint`. Before, only the 27 tools of the default catalog had them; the other 97 had none, so a full catalog (`CACHLY_ALLE_WERKZEUGE=1`) showed them without, which the Anthropic Connectors Directory flags.
+- **Split by what the handler really does:** 65 read-only, 38 additive writes, 21 destructive (delete, overwrite, revoke or an overwrite switch such as `brain_import overwrite=true`, and `cachly_tool` itself, which can reach all of them). 18 reach outside your own brain (public library, shared commons, invitation mail, share link).
+- **`cachly_tool` with `describe:true` now returns the annotations** of the described tool too.
+- **Default catalog:** `idempotentHint` added to seven write tools; the catalog grows by 154 bytes per request, 2,796 in total for all hints (limit in the test raised from 2,700 to 2,900).
+- A test fails if any tool lacks a title or both hints, if a tool described as overwriting or deleting is not marked destructive, or if the list of destructive tools changes without a decision.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.20] – 2026-12-02 — *"Grok Build is a supported editor."*
 
 - **`init --editor grok` writes a working config.** It creates `.grok/config.toml` with `[mcp_servers.cachly]` (`npx -y @cachly-dev/mcp-server@latest`, no API key in the file) and the rule block in `AGENTS.md`. Other servers and settings in the file stay as they are; a second run changes nothing.

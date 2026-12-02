@@ -1168,7 +1168,7 @@ import { eigeneFassung, pruefeNeueFassung, holeNeueFassungHinweis } from './neue
 import { beiStdinEnde } from './stdin-ende.js';
 import { merkeWerkzeugAufruf, starteBrandWachhund } from './brand-wachhund.js';
 import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
-import { mitHinweisen } from './werkzeug-hinweise.js';
+import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
@@ -2408,7 +2408,7 @@ const callToolHandler = async (request: { params: { name: string; arguments?: un
       return {
         content: [{
           type: 'text',
-          text: JSON.stringify({ name: werkzeug.name, description: werkzeug.description, inputSchema: werkzeug.inputSchema }, null, 2),
+          text: JSON.stringify({ name: werkzeug.name, description: werkzeug.description, inputSchema: werkzeug.inputSchema, annotations: HINWEISE[werkzeug.name] }, null, 2),
         }],
       };
     }
