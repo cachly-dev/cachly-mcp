@@ -261,10 +261,36 @@ export async function ladeRaumLektionen(
  * raus, Stammformen), ohne Uebersetzungs-Bruecke. Vorher zaehlten Fuellwoerter
  * wie "seine" oder "liest" als Treffer, und private Lektionen ueber Belege
  * tauchten unter einer Frage zu MCP-Einstellungen auf (Befund 02.12.2026).
+ *
+ * Doppelpunkt, Bindestrich, Unterstrich und Schraegstrich trennen Woerter.
+ * Sonst bleibt ein Thema wie "privat:belegfotos-als-pdf-verkleinern" EIN Wort,
+ * und gerade die genauesten Begriffe einer Lektion zaehlen nie (03.12.2026).
  */
 function woerter(text: string): string[] {
-  return tokenize(text, { crossLingualExpand: false }).filter((w) => w.length >= 3 && !istFuellform(w));
+  return tokenize(text.replace(/[:_/-]/g, ' '), { crossLingualExpand: false }).filter(
+    (w) => w.length >= 3 && !istFuellform(w),
+  );
 }
+
+/**
+ * Mindestanteil der Kernwoerter einer Frage, der in einer Raum-Lektion stehen muss.
+ *
+ * Warum nicht die Wort-Schwelle der Hauptliste allein: Dort reicht ein Wort,
+ * weil danach die Rangfolge unter allen Lektionen entscheidet. Der Abschnitt
+ * "From your rooms" hat keine solche Konkurrenz und zeigte die besten drei der
+ * eigenen Raum-Lektionen, sobald EIN Wort passte. Lange private Lektionen
+ * (Lebenslauf, Belege) enthalten fast immer ein Allerweltswort wie "Fassung",
+ * "cachly" oder "Anbieter".
+ *
+ * Gemessen am 03.12.2026 an den 10 echten Raum-Lektionen eines Brains und 27
+ * Fragen (13 fremde, 14 gezielte, davon 4 lange Saetze):
+ *   1 Wort reicht (bis 0.11.42)   fremde Fragen mit Raum-Treffer 9/13, gesuchte gefunden 14/14
+ *   Abdeckung >= 1/3 (jetzt)      fremde Fragen mit Raum-Treffer 0/13, gesuchte gefunden 14/14
+ *   Abdeckung >= 1/2              fremde Fragen mit Raum-Treffer 0/13, gesuchte gefunden 12/14
+ * Die Haelfte verlor zwei lange, natuerlich gestellte Fragen. Kleiner Satz,
+ * Fragen und Regel von derselben Hand: bei mehr Raum-Lektionen neu messen.
+ */
+export const RAUM_ABDECKUNG = 1 / 3;
 
 /** "seine", "keinen", "meiner": gebeugte Formen eines Stoppworts (sein, kein, mein) zaehlen nicht als Beleg. */
 function istFuellform(w: string): boolean {
@@ -294,8 +320,8 @@ export function raumTreffer(
     const da = new Set(woerter(text));
     let n = 0;
     for (const w of gesucht) if (da.has(w)) n++;
-    // Dieselbe Beleg-Schwelle wie "backed by evidence" in der Hauptliste.
-    if (n >= WORT_BELEG_SCHWELLE) bewertet.push({ l, n });
+    // Die Beleg-Schwelle der Hauptliste UND ein Mindestanteil der Frage (RAUM_ABDECKUNG).
+    if (n >= WORT_BELEG_SCHWELLE && n / gesucht.size >= RAUM_ABDECKUNG) bewertet.push({ l, n });
   }
   bewertet.sort((a, b) => b.n - a.n);
   return bewertet.slice(0, Math.max(0, hoechstens)).map((x) => x.l);

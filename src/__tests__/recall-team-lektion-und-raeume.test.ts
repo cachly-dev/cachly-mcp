@@ -59,6 +59,34 @@ describe('Raum-Treffer bestehen dieselbe Beleg-Schwelle wie die Hauptliste', () 
   });
 });
 
+/*
+ * Befund 03.12.2026, MCP 0.11.42: Unter einer Frage zu npm-Ablaeufen standen drei
+ * Lebenslauf-Lektionen. Gemeinsam war nur ein Allerweltswort ("Fassung"), und
+ * ein Wort reichte. Jetzt muss ein Drittel der Kernwoerter der Frage passen.
+ */
+describe('Raum-Treffer brauchen einen Anteil der Frage, nicht nur ein Wort (RAUM_ABDECKUNG)', () => {
+  const lebenslauf = raumLektion(
+    'bewerbung:cv-zuschnitt-java',
+    'Die gueltige Fassung heisst CV_Java_11_2026.pdf in Downloads, 10 Seiten. Eigene Produkte stehen am Ende.',
+  );
+  const NPM_FRAGE = 'sdk-publish.yml npm sdk eigener Workflow, init und n8n Fassung anheben, Trusted Publisher';
+
+  it('ein gemeinsames Allerweltswort zeigt die private Lektion NICHT', () => {
+    expect(raumTreffer([lebenslauf], NPM_FRAGE, 3)).toEqual([]);
+  });
+
+  it('GEGENPROBE: dieselbe Lektion erscheint, wenn die Frage zu ihr passt', () => {
+    expect(raumTreffer([lebenslauf], 'Welche Fassung meines Java-Lebenslaufs liegt in Downloads?', 3).map((t) => t.thema))
+      .toEqual(['bewerbung:cv-zuschnitt-java']);
+  });
+
+  it('die Woerter des Themas zaehlen, auch wenn sie im Text nicht stehen', () => {
+    const fotos = raumLektion('privat:belegfotos-als-pdf-verkleinern', 'Auf 1754 Pixel lange Seite, JPEG 75: von 335 auf 25 MB.');
+    expect(raumTreffer([fotos, lebenslauf], 'Belegfotos als PDF verkleinern', 3).map((t) => t.thema))
+      .toEqual(['privat:belegfotos-als-pdf-verkleinern']);
+  });
+});
+
 describe('smart_recall: Abschnitt "From your rooms"', () => {
   it('ohne Treffer steht weder Kopfzeile noch Fuelltext da', async () => {
     const redis = new MockRedis();

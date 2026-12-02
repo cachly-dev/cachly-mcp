@@ -7,6 +7,11 @@
 
 ---
 
+## [0.11.43] – 2026-12-03 — *"Your private lessons stay out of unrelated answers."*
+
+- **`smart_recall` shows a private or group lesson under "From your rooms" only when it covers at least a third of the question's key words.** Until now one shared word was enough, so long private lessons (a CV, receipts) showed up under questions about npm workflows or deploys because they contain everyday words like "version" or "provider". Measured on the 10 room lessons of one Brain and 27 questions: unrelated questions with a room hit went from 9 of 13 to 0 of 13; the wanted lesson is still found for 14 of 14 targeted questions.
+- **Topic names count word by word.** `privat:belegfotos-als-pdf-verkleinern` was matched as one single word, so the most precise terms of a lesson never counted. Colon, hyphen, underscore and slash now separate words in room matching.
+
 ## [0.11.42] – 2026-12-02 — *"Joining a team is one command."*
 
 - **`join` writes the Cursor config even when the project has no `.cursor/` folder**, as long as Cursor is installed on the machine (`~/.cursor` exists). Until now a new member had to run `mkdir .cursor` first, or join wrote nothing for Cursor.
