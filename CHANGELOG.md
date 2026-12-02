@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.23] – 2026-12-02 — *"The seat prices match the new price list."*
+
+- **Team is now €15 per seat a month (from 3 seats), Business €29 per seat a month (from 10 seats).** The tool descriptions of `org_create`, `org_list` and the tier choice of `create_instance` now say so; before they said €9 and €19.
+- The pricing table in the README and `llms.txt` carry the same numbers. Solo (€9.90) and Free are unchanged.
+- No change to tool names or input schemas.
+
 ## [0.11.22] – 2026-12-02 — *"Ready for the Claude directory."*
 
 - **Plugin name**: the Claude Code plugin now shows as "cachly" (id `cachly-brain` unchanged, so installs keep working). Description in `plugin.json` and `marketplace.json`: "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted."

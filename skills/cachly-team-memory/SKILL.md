@@ -9,7 +9,7 @@ A team Brain is one Brain that several people use through the same `instance_id`
 
 ## Requirements
 
-- Team Brains need the Team plan (49 EUR per month). The Free plan has one Brain for one person, and the Solo plan (9.90 EUR per month) is for one person. Plans: <https://cachly.dev/pricing?utm_source=claude-skill&utm_medium=plugin&utm_campaign=cachly-team-memory>
+- Team Brains need the Team plan (15 EUR per seat and month, from 3 seats). The Free plan has one Brain for one person, and the Solo plan (9.90 EUR per month) is for one person. Plans: <https://cachly.dev/pricing?utm_source=claude-skill&utm_medium=plugin&utm_campaign=cachly-team-memory>
 - Each teammate installs the cachly plugin and points `instance_id` at the shared Brain (plugin setting "Brain instance ID", or `CACHLY_BRAIN_INSTANCE_ID`).
 - If a call fails because the plan does not include a team Brain, report the error text to the user and keep working with `learn_from_attempts`, which writes to the personal Brain.
 

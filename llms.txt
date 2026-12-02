@@ -150,8 +150,8 @@ Each page names its source and date for every statement about another product.
 
 - Free: 1 Brain instance, one person, 500 recalls a month
 - Solo (€9.90/mo): one person
-- Team (€9/mo) per seat, from 3 seats
-- Business (€19/mo) per seat, from 10 seats: SSO, audit log, Confluence and Jira connection, redaction of IBANs, card numbers and tax IDs before a lesson is stored (email addresses optional)
+- Team (€15/mo) per seat, from 3 seats
+- Business (€29/mo) per seat, from 10 seats: SSO, audit log, Confluence and Jira connection, redaction of IBANs, card numbers and tax IDs before a lesson is stored (email addresses optional)
 - Enterprise: on request, https://cachly.dev/enterprise
 All prices include 19 % VAT.
 
