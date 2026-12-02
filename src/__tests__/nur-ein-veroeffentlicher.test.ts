@@ -55,7 +55,13 @@ const MCP = resolve(__dirname, "..", "..");
 const WURZEL = resolve(MCP, "..", "..");
 
 /**
- * Ruft dieser Ablauf `npm publish` auf?
+ * Ruft dieser Ablauf `npm publish` auf — direkt oder ueber den Baustein
+ * `.github/actions/npm-versand`?
+ *
+ * Seit 02.12.2026 steht `npm publish` nicht mehr im Ablauf selbst, sondern im
+ * Baustein fuer den Versand ohne Schluessel (Trusted Publishing). Wer nur nach
+ * dem Befehl sucht, findet danach NIEMANDEN mehr — die Kontrolle unten schlug
+ * genau so an.
  *
  * Bewusst ohne YAML-Zerleger. `yaml` gehoert nicht zu den Abhaengigkeiten
  * dieses Pakets, und fuer eine Probe eine Abhaengigkeit in ein
@@ -69,7 +75,11 @@ export function veroeffentlicht(inhalt: string): boolean {
   return inhalt
     .split(/\r?\n/)
     .filter((z) => !/^\s*#/.test(z))
-    .some((z) => /\bnpm\s+publish\b/.test(z));
+    .some(
+      (z) =>
+        /\bnpm\s+publish\b/.test(z) ||
+        /uses:\s*\.\/\.github\/actions\/npm-versand\b/.test(z),
+    );
 }
 
 /** Jede Ablaufdatei unterhalb eines Ordners, egal wie tief. */
@@ -142,5 +152,7 @@ describe("Nur ein Ablauf veroeffentlicht das MCP-Paket", () => {
     expect(veroeffentlicht(mit)).toBe(true);
     expect(veroeffentlicht(ohne)).toBe(false);
     expect(veroeffentlicht(nurKommentar)).toBe(false);
+    const ueberBaustein = ["jobs:", "  x:", "    steps:", "      - uses: ./.github/actions/npm-versand"].join("\n");
+    expect(veroeffentlicht(ueberBaustein)).toBe(true);
   });
 });
