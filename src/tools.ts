@@ -1319,10 +1319,8 @@ const TOOLS = [
   {
     name: 'team_recall',
     description:
-      'Recall lessons from a shared team brain, showing who learned what. ' +
-      'Works on any shared instance (all team members using the same instance_id). ' +
-      'Shows author, recency, and severity for each lesson. ' +
-      'Use this to onboard new team members or find who knows about a topic.',
+      'Recall lessons from a shared team brain, showing who learned what: author, recency and severity per lesson. ' +
+      'Use this to onboard new team members or find who knows about a topic; sort="recent" for daily handoffs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1330,6 +1328,7 @@ const TOOLS = [
         topic:       { type: 'string', description: 'Topic or keyword to filter lessons (optional)' },
         author:      { type: 'string', description: 'Filter by author name (optional)' },
         limit:       { type: 'number', description: 'Max lessons to return (default: 10)' },
+        sort:        { type: 'string', enum: ['popular', 'recent'], description: '"recent": newest first. Default "popular": most-recalled first' },
       },
       required: [],
     },

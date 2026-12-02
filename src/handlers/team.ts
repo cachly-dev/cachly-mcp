@@ -726,10 +726,19 @@ export async function handleTeamTool(
       lessons = lessons.filter((l) => !istMarkiert(l));
       const zurueckZeile = zurueckgehaltenZeile(zurueckgehalten as unknown as Array<Record<string, unknown>>);
 
-      // Sort: reviewed lessons first (senior > peer), then by recall_count desc.
+      // Reihenfolge. "popular" (Standard, wie bisher): gepruefte zuerst (senior > peer), dann nach
+      // recall_count. "recent": neueste zuerst. 02.12.2026 (Antigravity-Befund): bei "popular" stand eine
+      // Lektion mit 111 Abrufen von vor 155 Tagen oben; die Uebergabe von heute (0 Abrufe) kam nie
+      // unter die ersten 5. Unbekannter Wert -> "popular", damit kein Aufruf scheitert.
+      const sortierung = String((args as { sort?: unknown }).sort ?? '').trim().toLowerCase() === 'recent' ? 'recent' : 'popular';
+      const zeitVon = (l: TeamLesson) => {
+        const ms = new Date(l.ts ?? l.timestamp ?? '').getTime();
+        return Number.isNaN(ms) ? -Infinity : ms; // ohne lesbare Zeit ganz nach hinten
+      };
       const reviewRank = (l: TeamLesson) => l.reviewed_by ? (l.review_level === 'senior' ? 2 : 1) : 0;
-      lessons.sort((a, b) =>
-        (reviewRank(b) - reviewRank(a)) || ((b.recall_count ?? 0) - (a.recall_count ?? 0)));
+      lessons.sort(sortierung === 'recent'
+        ? (a, b) => (zeitVon(b) - zeitVon(a)) || ((b.recall_count ?? 0) - (a.recall_count ?? 0))
+        : (a, b) => (reviewRank(b) - reviewRank(a)) || ((b.recall_count ?? 0) - (a.recall_count ?? 0)));
       lessons = lessons.slice(0, limit);
 
       if (lessons.length === 0 && zurueckZeile) return zurueckZeile;
@@ -740,7 +749,7 @@ export async function handleTeamTool(
           : `📭 No lessons in this brain yet.\n\nAll team members sharing this instance will see lessons here.`;
       }
 
-      const lines = [`👥 **Team Brain** — ${lessons.length} lesson${lessons.length > 1 ? 's' : ''}`, ''];
+      const lines = [`👥 **Team Brain** — ${lessons.length} lesson${lessons.length > 1 ? 's' : ''}${sortierung === 'recent' ? ' · newest first' : ''}`, ''];
       for (const l of lessons) {
         const emoji = l.outcome === 'success' ? '✅' : l.outcome === 'partial' ? '⚠️' : '❌';
         const sev = l.severity === 'critical' ? '🔴 ' : l.severity === 'major' ? '🟡 ' : '';

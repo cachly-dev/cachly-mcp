@@ -7,6 +7,12 @@
 
 ---
 
+## [0.11.31] – 2026-12-02 — *"Today's handoff shows up first."*
+
+- **`team_recall` takes `sort`**: `"recent"` lists the newest lessons first, so a lesson stored today shows up even with 0 recalls. `"popular"` (default, unchanged) lists reviewed lessons first, then the most-recalled. An unknown value falls back to `"popular"`. With `"recent"` the heading says "newest first", and lessons without a readable time go last. Cause: on 02.12.2026, `team_recall(topic="mcp")` showed a lesson from 155 days ago with 111 recalls on top, and the handoff written the same day never reached the first five.
+- **Several tool calls at the same moment over stdio**: a report said two parallel `tools/call` (session_start + team_recall) ended in `EOF` on 0.11.19. It could not be reproduced on 0.11.19, 0.11.24 or 0.11.25, with up to four requests in one write, even before the `initialize` answer. A new process test keeps it that way: all answers arrive, one failing call stays an answer, and the server keeps running.
+- The `team_recall` description is shorter (one repeated sentence removed), so the tool catalog stays under its 33,500-byte limit.
+
 ## [0.11.29] – 2026-12-02 — *"No install script any more."*
 
 - **No `postinstall` script**: `npm install @cachly-dev/mcp-server` no longer runs any code. The script only printed a hint (`npx @cachly-dev/mcp-server@latest autopilot`); npm 7+ hides that output, and Socket.dev flagged it as "Install scripts". `scripts/postinstall.js` is deleted and no longer in `files`. The hint stays in the README.

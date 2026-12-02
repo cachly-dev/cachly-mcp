@@ -114,6 +114,49 @@ describe('team_recall', () => {
   });
 });
 
+// 02.12.2026 (Antigravity-Befund): team_recall sortierte nur nach Gesamtabrufen. Eine Lektion mit
+// 111 Abrufen von vor 155 Tagen stand oben, die Uebergabe von heute (0 Abrufe) blieb unsichtbar.
+describe('team_recall sort', () => {
+  const zeilen = (out: string) => out.split('\n').filter((z) => z.includes('**`'));
+  async function altUndNeu() {
+    const vor155 = new Date(Date.now() - 155 * 86400000).toISOString();
+    redis.store.set('cachly:lesson:best:mcp:alt-und-beliebt', JSON.stringify({
+      topic: 'mcp:alt-und-beliebt', outcome: 'success', what_worked: 'alt', ts: vor155, recall_count: 111, author: 'A',
+    }));
+    await team('team_learn', { author: 'Antigravity', topic: 'mcp:uebergabe-heute', outcome: 'success', what_worked: 'neu' });
+  }
+
+  it('sort "recent": eine eben gelernte Lektion mit 0 Abrufen steht auf Platz 1', async () => {
+    await altUndNeu();
+    const out = (await team('team_recall', { topic: 'mcp', sort: 'recent' }))!;
+    expect(zeilen(out)[0]).toContain('mcp:uebergabe-heute');
+    expect(zeilen(out)[1]).toContain('mcp:alt-und-beliebt');
+    expect(out).toContain('newest first');
+  });
+
+  it('ohne sort bleibt die bisherige Reihenfolge (meiste Abrufe zuerst)', async () => {
+    await altUndNeu();
+    for (const args of [{ topic: 'mcp' }, { topic: 'mcp', sort: 'popular' }, { topic: 'mcp', sort: 'quatsch' }]) {
+      const out = (await team('team_recall', args))!;
+      expect(zeilen(out)[0]).toContain('mcp:alt-und-beliebt');
+      expect(out).not.toContain('newest first');
+    }
+  });
+
+  it('sort "recent": Lektionen ohne lesbare Zeit kommen ans Ende, nicht an den Anfang', async () => {
+    redis.store.set('cachly:lesson:best:x:ohne-zeit', JSON.stringify({ topic: 'x:ohne-zeit', outcome: 'success', what_worked: 'w', recall_count: 50 }));
+    await team('team_learn', { author: 'A', topic: 'x:mit-zeit', outcome: 'success', what_worked: 'w' });
+    const out = (await team('team_recall', { sort: 'RECENT' }))!;
+    expect(zeilen(out).map((z) => z.match(/`(x:[^`]+)`/)?.[1])).toEqual(['x:mit-zeit', 'x:ohne-zeit']);
+  });
+
+  it('das Werkzeug-Schema bietet genau "popular" und "recent" an', async () => {
+    const { TOOLS } = await import('../tools.js');
+    const t = TOOLS.find((x: { name: string }) => x.name === 'team_recall') as { inputSchema: { properties: Record<string, { enum?: string[] }> } };
+    expect(t.inputSchema.properties.sort.enum).toEqual(['popular', 'recent']);
+  });
+});
+
 describe('team_learn', () => {
   it('lehnt einen unbekannten outcome und einen leeren Autor ab', async () => {
     const a = (await team('team_learn', { author: 'A', topic: 'a:b', outcome: 'bogus', what_worked: 'w' }))!;
