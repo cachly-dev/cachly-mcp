@@ -1171,6 +1171,7 @@ import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
+import { planeSkills, wendeSkillsAn } from './skills-sync.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
@@ -3088,6 +3089,67 @@ if (process.argv[2] === 'export') {
   process.exit(0);
 }
 
+// ── CLI: cachly-mcp skills sync ───────────────────────────────────────────────────
+// Usage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents] [--out DIR]
+//        [--dry-run] [--check] [--min-lessons N] [--max-lessons N]
+// Schreibt aus bestaetigten Team-Lektionen kleine SKILL.md-Dateien (SK1). --check
+// aendert nichts und endet mit 1, wenn die Dateien nicht mehr zum Brain passen.
+// Kein MCP-Werkzeug: das Werkzeug-Schema bleibt, wie es ist.
+
+if (process.argv[2] === 'skills') {
+  const argv = process.argv.slice(3);
+  const unter = argv[0] && !argv[0].startsWith('-') ? argv[0] : '';
+  const ziel = leseFlag(argv, 'target') ?? 'claude';
+  const pruefen = argv.includes('--check');
+  const trocken = argv.includes('--dry-run');
+  const zahl = (n: string): number | undefined => { const v = leseFlag(argv, n); return v === undefined ? undefined : Number.parseInt(v, 10); };
+  if (unter !== 'sync' || (ziel !== 'claude' && ziel !== 'agents')) {
+    console.log('\nUsage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents] [--out DIR] [--dry-run] [--check]');
+    console.log('       claude -> .claude/skills/cachly-<topic>/SKILL.md   agents -> .agents/skills/cachly-<topic>/SKILL.md');
+    console.log('       --check changes nothing and exits 1 when the files no longer match the Brain.\n');
+    process.exit(1);
+  }
+  const apiKey = JWT || resolveApiKey() || '';
+  const instanceId = cliInstanz();
+  if (!apiKey || !instanceId) {
+    console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).\n');
+    process.exit(1);
+  }
+  try {
+    const { resolve } = await import('node:path');
+    const res = await fetch(`${API_URL}/api/v1/instances/${instanceId}/export`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!res.ok) throw new Error(`export HTTP ${res.status}`);
+    const dump = await res.json() as { lessons?: unknown[]; complete?: boolean; note?: string; lesson_count?: number };
+    const lektionen = (dump.lessons ?? []).map(vonRohLektion).filter((l): l is ExportLesson => l !== null);
+    // Ein halb gelesener Bestand wuerde Skills als "verschwunden" loeschen: dann lieber nichts tun.
+    if (dump.complete === false || (typeof dump.lesson_count === 'number' && lektionen.length < dump.lesson_count)) {
+      throw new Error(dump.note ?? 'the Brain could not be read completely, so no skill was changed');
+    }
+    const plan = planeSkills(lektionen, {
+      heute: new Date().toISOString().split('T')[0],
+      minLektionen: zahl('min-lessons'),
+      maxLektionen: zahl('max-lessons'),
+    });
+    const wurzel = resolve(leseFlag(argv, 'out') ?? '.');
+    const erg = await wendeSkillsAn(wurzel, ziel, plan, !pruefen && !trocken);
+    console.log(`\n🧩 skills sync (${ziel}): ${plan.skills.length} skill${plan.skills.length === 1 ? '' : 's'} planned, ${plan.ausgeschlossen.length} lesson${plan.ausgeschlossen.length === 1 ? '' : 's'} left out`);
+    for (const a of erg.aenderungen) if (a.art !== 'gleich') console.log(`   ${a.art}: ${a.pfad}`);
+    if (plan.zuWenig.length) console.log(`   too few lessons for: ${plan.zuWenig.join(', ')}`);
+    if (pruefen) {
+      console.log(erg.drift ? '\n❌ Skills are out of date. Run: npx @cachly-dev/mcp-server@latest skills sync\n' : '\n✅ Skills are up to date.\n');
+      process.exit(erg.drift ? 1 : 0);
+    }
+    console.log(trocken ? '\n   Dry run: nothing written.\n' : '');
+  } catch (e) {
+    console.log(`\n❌ skills sync failed: ${(e as Error).message}\n`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
 // ── CLI: cachly-mcp import-docs <ordner> --source <id> ─────────────────────────────
 // Usage: npx @cachly-dev/mcp-server@latest import-docs ./docs --source <id> [--dry-run]
 // Liest *.md und *.mdx und schickt neue und geaenderte Dateien als Firmenwissen an
@@ -4022,6 +4084,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('uninstall', 'Take cachly out of this project (--dry-run first)');
   console.log('  \x1b[1mYour data:\x1b[0m');
   zeile('export', 'Write your lessons to disk (md / jsonl)');
+  zeile('skills sync', 'Write team lessons as SKILL.md files (--check for CI)');
   zeile('index [dir]', 'Index a project into the Brain (CI)');
   zeile('learn-git [repo]', 'Learn lessons from recent commits (CI)');
   console.log('  \x1b[1mTeam & sharing:\x1b[0m');

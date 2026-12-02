@@ -7,6 +7,15 @@
 
 ---
 
+## [0.11.33] – 2026-12-02 — *"Team lessons become SKILL.md files in your repo."*
+
+- **New command `skills sync`**: writes one `SKILL.md` per topic prefix (`billing:*` becomes `.claude/skills/cachly-billing/SKILL.md`) from proven team lessons. `--target agents` writes to `.agents/skills/` (Antigravity, Codex). `--dry-run` shows the plan, `--check` changes nothing and exits 1 when the files differ from the Brain (for CI).
+- **Hard filters**: only team-visible lessons with `outcome=success`; never private or group lessons, never lessons replaced (`ersetzt_durch`) or expired (`laeuft_ab`, `gilt_bis`), never lessons flagged by the write-time gate. The whole text goes through secret redaction; hidden HTML comments and invisible characters are removed.
+- **Budget and order**: at most 12 lessons and 150 lines per skill, at least 2 lessons per topic. Sorted by recall count, then date, then topic: the same input gives byte-identical files.
+- **Your files stay yours**: only files with the `generated-by: cachly skills sync` marker are written or removed. Hand-written skills and a foreign `SKILL.md` with the same name are skipped. A partial read of the Brain changes nothing.
+- Not done: Cursor rules (`.mdc`), `--include-personal`, and a check against `@cachly-dev/audit-rules`. There is no field `confirmed` in the Brain; the signal used is "in the approved stock, outcome success, not replaced, not expired".
+- No change to tool names or input schemas.
+
 ## [0.11.31] – 2026-12-02 — *"Today's handoff shows up first."*
 
 - **`team_recall` takes `sort`**: `"recent"` lists the newest lessons first, so a lesson stored today shows up even with 0 recalls. `"popular"` (default, unchanged) lists reviewed lessons first, then the most-recalled. An unknown value falls back to `"popular"`. With `"recent"` the heading says "newest first", and lessons without a readable time go last. Cause: on 02.12.2026, `team_recall(topic="mcp")` showed a lesson from 155 days ago with 111 recalls on top, and the handoff written the same day never reached the first five.

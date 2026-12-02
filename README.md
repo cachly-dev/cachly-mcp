@@ -439,6 +439,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | Your data | |
 |---|---|
 | `export` | Write every lesson to `lessons.md` and `lessons.jsonl` |
+| `skills sync` | Write proven team lessons as `SKILL.md` files into your repo (see below) |
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |
 | `learn-git [repo]` | Learn lessons from recent git commits |
 
@@ -462,6 +463,22 @@ The method behind `bench` is described in [BENCH.md](./BENCH.md).
 > **Tip: learn from every merged PR.** Run `learn-git` in CI with the
 > [cachly-brain-setup GitHub Action](https://github.com/cachly-dev/cachly-action) and
 > `mode: learn`. Each merged PR then teaches your Brain.
+#### Living team skills (`skills sync`)
+
+```bash
+npx @cachly-dev/mcp-server@latest skills sync                    # writes .claude/skills/cachly-<topic>/SKILL.md
+npx @cachly-dev/mcp-server@latest skills sync --target agents    # .agents/skills/ (Antigravity, Codex)
+npx @cachly-dev/mcp-server@latest skills sync --dry-run          # shows what would change, writes nothing
+npx @cachly-dev/mcp-server@latest skills sync --check            # for CI: exit 1 if the files are out of date
+```
+
+One skill per topic prefix (`billing:*` becomes `cachly-billing`), at least 2 lessons (`--min-lessons`),
+at most 12 lessons and 150 lines per skill (`--max-lessons`). Only team-visible lessons with
+`outcome=success` that are not replaced and not expired go in. Private and group lessons, and lessons
+flagged by the write-time gate, never do. The whole text passes secret redaction. The same input
+gives byte-identical files. Only files with the `generated-by: cachly skills sync` marker are ever
+changed or removed; hand-written skills are left alone. Cursor rules and `--include-personal` are not
+part of this command yet.
 </details>
 
 ### CI integration
