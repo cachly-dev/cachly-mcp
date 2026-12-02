@@ -7,6 +7,14 @@
 
 ---
 
+## [0.11.42] – 2026-12-02 — *"Joining a team is one command."*
+
+- **`join` writes the Cursor config even when the project has no `.cursor/` folder**, as long as Cursor is installed on the machine (`~/.cursor` exists). Until now a new member had to run `mkdir .cursor` first, or join wrote nothing for Cursor.
+- **`join` no longer changes a checked-in `.claude/settings.json`.** If the team has committed that file and it has no cachly hooks yet, the hooks go into `.claude/settings.local.json` (Claude Code reads both). Before, every join left a diff in the team's file.
+- **Files written by `join` are kept out of git**: `.mcp.json`, `.cursor/mcp.json`, the hook files and `settings.local.json` are added to `.git/info/exclude` (this machine only; the committed `.gitignore` stays unchanged). Checked-in files are never added.
+- Measured in a fresh clone of a real team repo with a committed `settings.json`: 0.11.41 left 7 entries in `git status` and nothing for Cursor; 0.11.42 leaves 0 and writes `.cursor/mcp.json` and `.cursor/hooks.json`.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.41] – 2026-12-02 — *"A rewritten lesson no longer shows its old summary."*
 
 - **Stale plain-language summary gone**: when a lesson was overwritten (`learn_from_attempts` with the same topic, `team_learn`, API `Learn`), the 📖 summary of the OLD text stayed in `lesson:human:<topic>` and was shown above the new text ("9 / 19 EUR" over "15 / 29 EUR"). Cause: nobody deleted it on overwrite. Now the overwrite deletes it under both key forms (`lesson:human:` and `cachly:lesson:human:`), and the summary carries a hash of the `what_worked` it was written for; on read it is shown (and used for search) only if the hash matches. Summaries from before this change have no hash and stay visible.

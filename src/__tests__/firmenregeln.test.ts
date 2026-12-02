@@ -237,7 +237,9 @@ describe('Verdrahtung', () => {
     expect(q).toMatch(/void holeRegeln\(_defaultInstanceId, regelAbruf\)/);
     expect(q).toMatch(/company rule\$\{regeln\.count === 1 \? '' : 's'\} active/);
     const join = q.slice(q.indexOf("if (process.argv[2] === 'join')"), q.indexOf("if (process.argv[2] === 'upgrade')"));
-    expect(join).toContain('installAmbientHooks(cwd, instance_id)');
+    // Seit 0.11.42 mit Zieldatei: settings.local.json, wenn das Team settings.json eingecheckt hat.
+    expect(join).toContain('installAmbientHooks(cwd, instance_id, undefined, { settingsDatei: hookDatei })');
+    expect(join).toContain('const hookDatei = hookZiel(cwd);');
   });
 
   it('der Hinweis "pin it via learn_from_attempts" und das Lesen von pinned sind weg', () => {

@@ -363,6 +363,13 @@ export interface AmbientInstallOptions {
    * must not embed credentials; the CLI falls back to the env's CACHLY_JWT.
    */
   portable?: boolean;
+  /**
+   * Settings file relative to projectDir (default `.claude/settings.json`).
+   * `join` passes `.claude/settings.local.json` when the team has checked in
+   * settings.json (join-dateien.ts hookZiel): joining must not change the
+   * team's committed file. Claude Code merges hooks from both files.
+   */
+  settingsDatei?: string;
 }
 
 /**
@@ -402,7 +409,7 @@ export async function installAmbientHooks(
   // settings.json first. A file we cannot read as plain JSON stays as it is, and
   // no scripts are written that nothing would call. Until 0.10.204 a parse error
   // made it `{}`: the user's permissions and own hooks were gone, no backup.
-  const settingsPath = resolve(projectDir, CLAUDE_SETTINGS_DATEI);
+  const settingsPath = resolve(projectDir, options.settingsDatei ?? CLAUDE_SETTINGS_DATEI);
   const settingsExisted = existsSync(settingsPath);
   let existingSettings: ClaudeSettings = {};
   if (settingsExisted) {

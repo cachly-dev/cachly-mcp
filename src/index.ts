@@ -1138,6 +1138,7 @@ import {
   GEMINI_SETTINGS_DATEI,
   type EditorInstallResult,
 } from './ambient-hooks.js';
+import { cursorGewuenscht, hookZiel, ausGitHalten, JOIN_DATEIEN } from './join-dateien.js';
 import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from './ambient-hook.js';
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
@@ -3480,9 +3481,13 @@ if (process.argv[2] === 'join') {
   const cwd  = process.cwd();
   const home = homedir();
 
-  const editorFiles: Array<{ label: string; path: string; global?: boolean }> = [
+  // Cursor: bis 0.11.41 nur, wenn das Projekt .cursor/ schon hatte. Die Anleitung
+  // fuer neue Mitglieder brauchte darum `mkdir .cursor` (02.12.2026). Jetzt reicht,
+  // dass Cursor auf dem Rechner installiert ist (~/.cursor).
+  const mitCursor = cursorGewuenscht(cwd, home);
+  const editorFiles: Array<{ label: string; path: string; global?: boolean; anlegen?: boolean }> = [
     { label: '.mcp.json (Claude Code project)',    path: resJ(cwd, '.mcp.json') },
-    { label: '.cursor/mcp.json',                   path: resJ(cwd, '.cursor', 'mcp.json') },
+    { label: '.cursor/mcp.json',                   path: resJ(cwd, '.cursor', 'mcp.json'), anlegen: mitCursor },
     // Windsurf und Cline lesen eine Datei beim Nutzer (projektdateien.ts); sie
     // wird nur geschrieben, wenn das Programm seinen Ordner schon angelegt hat.
     { label: '~/.codeium/windsurf/mcp_config.json (Windsurf)', path: globaleMcpDatei('windsurf', diesesHeim())! },
@@ -3492,10 +3497,10 @@ if (process.argv[2] === 'join') {
   ];
 
   let written = 0;
-  for (const { label: eLabel, path: ePath, global: isGlobal } of editorFiles) {
-    // Only write project configs if the directory exists (or global)
+  for (const { label: eLabel, path: ePath, global: isGlobal, anlegen } of editorFiles) {
+    // Only write project configs if the directory exists (or global, or the editor is installed)
     const dir = dirJ(ePath);
-    if (!isGlobal && !exJ(dir) && !exJ(ePath)) continue;
+    if (!isGlobal && !anlegen && !exJ(dir) && !exJ(ePath)) continue;
     try {
       await mkJ(dir, { recursive: true });
       let cfg: Record<string, unknown> = {};
@@ -3535,16 +3540,24 @@ if (process.argv[2] === 'join') {
   // Bis dahin schrieb `join` nur die MCP-Eintraege. Ohne Hook kam das Briefing nie am
   // ersten Tag an, und die Firmenregeln nur ueber die erste Werkzeugantwort. Dieselben
   // Funktionen wie in `setup`: installAmbientHooks (Claude Code) und installEditorHooks.
+  // Eingecheckte .claude/settings.json gehoert dem Team: dann settings.local.json,
+  // sonst war jeder Beitritt ein Diff (Anleitung 02.12.2026: "git checkout -- …").
+  const hookDatei = hookZiel(cwd);
   try {
-    const a = await installAmbientHooks(cwd, instance_id);
+    const a = await installAmbientHooks(cwd, instance_id, undefined, { settingsDatei: hookDatei });
     if (a.settings === 'skipped') {
-      console.log(`⚠️  .claude/settings.json ${a.grund ?? 'is not valid JSON'} — left untouched, Ambient Recall hooks not wired`);
+      console.log(`⚠️  ${hookDatei} ${a.grund ?? 'is not valid JSON'} — left untouched, Ambient Recall hooks not wired`);
     } else {
-      console.log(`  ✅ .claude/settings.json (Ambient Recall hooks wired${a.settings === 'unchanged' ? ' already' : ''})`);
+      console.log(`  ✅ ${hookDatei} (Ambient Recall hooks wired${a.settings === 'unchanged' ? ' already' : ''})`);
     }
   } catch { /* Hooks sind ein Zusatz: scheitern sie, bleibt join gueltig */ }
   if (exJ(resJ(cwd, '.cursor'))) await installEditorHooks('cursor', cwd, instance_id, ' ');
   if (exJ(resJ(cwd, '.vscode'))) await installEditorHooks('copilot', cwd, instance_id, ' ');
+
+  // Was join geschrieben hat, bleibt lokal: .git/info/exclude (nur dieser Rechner),
+  // die eingecheckte .gitignore bleibt unberuehrt.
+  const ausGit = await ausGitHalten(cwd, [...JOIN_DATEIEN]).catch(() => [] as string[]);
+  if (ausGit.length > 0) console.log(`  ✅ Kept out of git (.git/info/exclude): ${ausGit.length} entr${ausGit.length === 1 ? 'y' : 'ies'} — nothing to commit`);
 
   // ── Firmenregeln: einmal holen und die Zahl zeigen ───────────────────────────
   // Das Mitglied sieht schon im Terminal, dass etwas ankommt.
