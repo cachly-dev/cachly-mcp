@@ -8,8 +8,12 @@
 > It works for one person, for a team and for a whole company. Claude and ChatGPT remember
 > your preferences. cachly keeps what your project has learned.
 
-**#1 on LoCoMo in the OmniMemEval comparison, 90.71 points**
+**#1 on LoCoMo in the OmniMemEval comparison, 90.71 points**: first of 18 reproduced entries, as of 2026-11-17
 ([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/results.md#locomo)).
+On LongMemEval it ranks second of 16, 89.6 points
+([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)).
+The benchmark uses its own answer model and judge model, the same for every entry. By default, no generative AI model reads or rewrites your lessons.
+A small ranking model in the EU only scores them.
 
 [![npm version](https://img.shields.io/npm/v/@cachly-dev/mcp-server?color=violet&logo=npm)](https://www.npmjs.com/package/@cachly-dev/mcp-server)
 [![npm downloads](https://img.shields.io/npm/dw/@cachly-dev/mcp-server)](https://www.npmjs.com/package/@cachly-dev/mcp-server)
@@ -19,7 +23,7 @@
 [![mcptry](https://mcptry.com/badge/io.github.cachly-dev/mcp-server)](https://mcptry.com/servers/io.github.cachly-dev/mcp-server)
 
 **Works with** Claude Code · Cursor · GitHub Copilot · Windsurf · Cline · Continue.dev · Zed ·
-Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs
+Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs · Obsidian
 
 [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) ·
 [Pricing](#pricing) · [FAQ](#faq) · [Reference](#reference) · [cachly.dev](https://cachly.dev)
@@ -155,7 +159,7 @@ This adds the tools only. For lessons before each prompt in Claude Code, use the
   `X-Cachly-Instance: <instance id>` (see https://cachly.dev/instances).
 - The server never decides who may see a Brain: the cachly API checks your key on every new
   connection (at least every 10 minutes). A revoked key stops working within 10 minutes.
-- Only the core tools run remotely. `index_project`, `brain_from_git` and `autopilot` read files on
+- Only the core tools run remotely: the remote address lists 23 entries, not the 27 of the local package. `index_project`, `brain_from_git` and `autopilot` read files on
   your machine and run only in the local package (`npx @cachly-dev/mcp-server@latest autopilot`).
 - Without the header the server lists the tools (for directory checks) and answers tool calls with
   these steps.
@@ -207,10 +211,10 @@ same project, 59 % vs 25 % in the largest dataset.
 - **A light footprint in the context window.** Your editor lists 27 tool entries, about
   8,000 tokens per request. All 124 MCP tools stay one call away through
   `cachly_tool`.
-- **Your data stays in the EU and stays yours.** Storage in Germany, embeddings computed
+- **Your data stays in the EU and stays yours.** Storage and embeddings stay
   in the EU, and `export` writes every lesson to Markdown and JSONL whenever you like.
   By default, no generative AI model reads or rewrites your lessons. A small ranking
-  model in France only scores them. The server is open source under
+  model in the EU only scores them. The server is open source under
   Apache-2.0.
 - **Keys stay out of your lessons.** Before a lesson is stored, tokens, passwords and API
   keys are blacked out. A lesson that looks like a smuggled instruction is flagged and is
@@ -251,7 +255,7 @@ decide.
 | **Team** | €15 per seat/month | from 3 seats | Up to 10 Brains |
 | **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
 
-Start on Free with a sign-in, without a credit card. Organisations are free. Team and
+Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo, Team and Business start with a 7-day trial. Organisations are free. Team and
 Business are billed per seat; each Brain has its own plan. The current limits are on
 [cachly.dev/pricing](https://cachly.dev/pricing).
 
@@ -263,7 +267,7 @@ Business are billed per seat; each Brain has its own plan. The current limits ar
 | [A UserPromptSubmit hook for Claude Code](https://cachly.dev/docs/claude-code-hooks/userpromptsubmit) | The stdin JSON, `additionalContext`, a working Node script and five traps to avoid. |
 | The same hooks in [VS Code and Copilot CLI](https://cachly.dev/docs/claude-code-hooks#vscode), [Codex CLI](https://cachly.dev/docs/claude-code-hooks#codex) and [Gemini CLI](https://cachly.dev/docs/claude-code-hooks#gemini) | Which event takes context in each editor, and the exact file `setup` writes there. |
 | Comparisons: [Supermemory](https://cachly.dev/docs/cachly-vs-supermemory), [Zep](https://cachly.dev/docs/cachly-vs-zep), [claude-mem](https://cachly.dev/docs/cachly-vs-claude-mem), [Basic Memory](https://cachly.dev/docs/cachly-vs-basic-memory), [mem0](https://cachly.dev/docs/cachly-vs-mem0), [Letta](https://cachly.dev/docs/cachly-vs-letta) | Side by side, each row with its source and a visible date, including when the other product fits better. |
-| [EU-hosted MCP server: what leaves your machine](https://cachly.dev/docs/eu-hosted-mcp-memory-server) | Where data lands: storage in Germany, embeddings in the EU, the network edge, and a checklist. |
+| [EU-hosted MCP server: what leaves your machine](https://cachly.dev/docs/eu-hosted-mcp-memory-server) | Where data lands: storage and embeddings in the EU, the network edge, and a checklist. |
 | [Lessons learned for coding agents](https://cachly.dev/docs/coding-agent-lessons-learned) | How to write a lesson your agent finds again: symptom, decisive fact first, what failed, files, a check. With examples and a `LESSONS.md`. |
 | [JetBrains plugin guide](https://cachly.dev/docs/jetbrains) | What the plugin does, and how Claude Code, Junie and JetBrains AI Assistant use the Brain. |
 | [Repo X-ray](https://cachly.dev/roentgen) | Enter a public GitHub repo. In a few seconds you see how many problems its team has solved, and which ones more than once. |
@@ -292,7 +296,7 @@ its password and billing stay with the owner.
 Only if you call `index_project` yourself. It stores a short excerpt (up to
 `summary_chars`, 1200 characters by default) per indexed file, on your own EU instance.
 Every other tool stores lesson text, commit messages, session summaries and key-value
-context, but no source code. Storage is in Germany and embeddings are computed in the EU.
+context, but no source code. Storage and embeddings are in the EU.
 API traffic passes through Cloudflare, a US company. The
 [EU guide](https://cachly.dev/docs/eu-hosted-mcp-memory-server) lists every data flow.
 

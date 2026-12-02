@@ -7,6 +7,11 @@
 
 ---
 
+## [0.11.38] – 2026-12-02 — *"Listings say what cachly does today."*
+
+- **Listing texts only**: the npm README now names LongMemEval (#2, 89.6 points, same table as the LoCoMo result) and Obsidian next to the editors, says "EU" instead of naming countries, and states VAT and the 7-day trial next to the prices.
+- `smithery.yaml` and `.claude-plugin/plugin.json` no longer say "14 days of the Solo plan": a new account starts on the Free plan. `smithery.yaml` and `llms.txt` list Google Antigravity, Grok Build, JetBrains IDEs and Obsidian.
+
 ## [0.11.36] – 2026-12-02 — *"In the EU, not in France."*
 
 - **Wording only**: in `llms.txt` the sentence "A small ranking model in France only scores them." now says "in the EU". Countries stay in the privacy policy, the DPA and the data-path pages.

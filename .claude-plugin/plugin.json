@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "cachly-brain",
   "displayName": "cachly",
-  "version": "0.11.36",
+  "version": "0.11.38",
   "description": "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted.",
   "author": {
     "name": "cachly",
@@ -23,7 +23,7 @@
     "instance_id": {
       "type": "string",
       "title": "Brain instance ID",
-      "description": "Optional. Leave it empty and cachly sets itself up on first use: it opens the browser once to sign in (GitHub, Google or e-mail), and a new account gets 14 days of the Solo plan. Set this only to point at an existing brain — the UUID is in your dashboard at https://cachly.dev.",
+      "description": "Optional. Leave it empty and cachly sets itself up on first use: it opens the browser once to sign in (GitHub, Google or e-mail), and a new account starts on the Free plan. Set this only to point at an existing brain — the UUID is in your dashboard at https://cachly.dev.",
       "required": false,
       "sensitive": false
     },
