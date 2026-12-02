@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.39] – 2026-12-02 — *"Codex and Grok wait long enough for the first start."*
+
+- **Codex and Grok Build wait 90 s for the server to start**: the entry that `autopilot` and `setup` write into `.codex/config.toml` and `.grok/config.toml` now carries `startup_timeout_sec = 90`. Without it Codex waits 10 s and Grok Build 30 s; a cold `npx` start (package not cached yet) took about 13 s here. Codex reads the key (`codex mcp get cachly --json` shows `startup_timeout_sec: 90.0`, codex-cli 0.163.0).
+- **Grok Build on Windows starts `npx.cmd`**: with `command = "npx"` and 30 s, `grok mcp doctor` (grok 2.0.7) reported "server timed out" on 02.12.2026; with `npx.cmd` and 90 s the handshake came back with all tools. Linux and macOS keep `npx`. Codex keeps `npx` on every platform (not checked live on Windows).
+- An existing entry without the timeout is updated on the next run; other servers and settings in those files stay as they are.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.38] – 2026-12-02 — *"Listings say what cachly does today."*
 
 - **Listing texts only**: the npm README now names LongMemEval (#2, 89.6 points, same table as the LoCoMo result) and Obsidian next to the editors, says "EU" instead of naming countries, and states VAT and the 7-day trial next to the prices.

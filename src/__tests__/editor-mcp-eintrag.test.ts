@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  codexMcpBlock, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
+  codexMcpBlock, grokMcpBlock, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
 } from '../editor-mcp-eintrag.js';
 import { ANWEISUNGS_DATEIEN, antigravityDa, grokDa, sollSchreiben } from '../projektdateien.js';
 
@@ -21,10 +21,21 @@ afterEach(() => { for (const o of ordner) rmSync(o, { recursive: true, force: tr
 const projekt = () => { const p = mkdtempSync(join(tmpdir(), 'cachly-editor-mcp-')); ordner.push(p); return p; };
 
 describe('Codex: .codex/config.toml', () => {
-  it('der Block: npx, Server-Argumente, env als Inline-Tabelle', () => {
+  it('der Block: npx, Server-Argumente, 90 s Startzeit, env als Inline-Tabelle', () => {
     expect(codexMcpBlock(ENV)).toBe(
-      '[mcp_servers.cachly]\ncommand = "npx"\nargs = ["-y", "@cachly-dev/mcp-server@latest"]\nenv = { CACHLY_BRAIN_INSTANCE_ID = "inst-1" }',
+      '[mcp_servers.cachly]\ncommand = "npx"\nargs = ["-y", "@cachly-dev/mcp-server@latest"]\nstartup_timeout_sec = 90\nenv = { CACHLY_BRAIN_INSTANCE_ID = "inst-1" }',
     );
+  });
+
+  // 02.12.2026: Codex wartet ohne Angabe 10 s; ein kalter npx-Start brauchte ~13 s.
+  // `codex mcp get cachly --json` (codex-cli 0.163.0) zeigt den Wert als startup_timeout_sec: 90.0.
+  it('ein Eintrag ohne Startzeit (aelteres cachly) wird beim naechsten Lauf ergaenzt', () => {
+    const alt = '[mcp_servers.cachly]\ncommand = "npx"\nargs = ["-y", "@cachly-dev/mcp-server@latest"]\nenv = { CACHLY_BRAIN_INSTANCE_ID = "inst-1" }\n';
+    const r = setzeCodexMcpEintrag(alt, ENV);
+    if ('grund' in r) throw new Error(r.grund);
+    expect(r.changed).toBe(true);
+    expect(r.text).toContain('startup_timeout_sec = 90');
+    expect(r.text.split('[mcp_servers.cachly]').length - 1).toBe(1);
   });
 
   it('fremder Inhalt bleibt, der Block kommt ans Ende; zweiter Lauf: unveraendert', () => {
@@ -223,12 +234,27 @@ describe('Antigravity: Regeldatei und Aufraeumen', () => {
 });
 
 describe('Grok Build: .grok/config.toml', () => {
-  it('schreibt denselben Block wie bei Codex in .grok/config.toml; zweiter Lauf: unveraendert', async () => {
+  it('schreibt den Grok-Block in .grok/config.toml; zweiter Lauf: unveraendert', async () => {
     const p = projekt();
     const r = await installGrokMcp(p, ENV);
     expect(r).toEqual({ datei: '.grok/config.toml', status: 'written' });
-    expect(readFileSync(join(p, '.grok', 'config.toml'), 'utf8')).toBe(codexMcpBlock(ENV) + '\n');
+    expect(readFileSync(join(p, '.grok', 'config.toml'), 'utf8')).toBe(grokMcpBlock(ENV) + '\n');
     expect((await installGrokMcp(p, ENV)).status).toBe('unchanged');
+  });
+
+  // 02.12.2026, grok 2.0.7 unter Windows: mit command = "npx" und 30 s meldete
+  // `grok mcp doctor` "server timed out"; mit "npx.cmd" und 90 s kam der Handshake (27 Werkzeuge).
+  it('Windows: npx.cmd und 90 s Startzeit; Linux und macOS: npx', async () => {
+    expect(grokMcpBlock(ENV, 'win32')).toContain('command = "npx.cmd"');
+    expect(grokMcpBlock(ENV, 'win32')).toContain('startup_timeout_sec = 90');
+    for (const plattform of ['linux', 'darwin'] as const) {
+      expect(grokMcpBlock(ENV, plattform)).toBe(codexMcpBlock(ENV));
+    }
+    const p = projekt();
+    await installGrokMcp(p, ENV, 'win32');
+    expect(readFileSync(join(p, '.grok', 'config.toml'), 'utf8')).toContain('command = "npx.cmd"');
+    // Codex bleibt bei npx, auch unter Windows (dort nicht live geprueft).
+    expect(codexMcpBlock(ENV)).toContain('command = "npx"\n');
   });
 
   it('fremde Server und Einstellungen bleiben; ein alter cachly-Eintrag wird ersetzt', async () => {
@@ -236,13 +262,14 @@ describe('Grok Build: .grok/config.toml', () => {
     mkdirSync(join(p, '.grok'));
     const fremd = '[mcp_servers.fremd]\nurl = "https://x.example/mcp"\nheaders = { "Authorization" = "Bearer ${TOKEN}" }\n';
     writeFileSync(join(p, '.grok', 'config.toml'), fremd + '\n[mcp_servers.cachly]\ncommand = "alt"\n');
-    const r = await installGrokMcp(p, ENV);
+    // Plattform fest: unter Windows heisst der Befehl npx.cmd (eigener Test oben).
+    const r = await installGrokMcp(p, ENV, 'linux');
     expect(r.status).toBe('updated');
     const text = readFileSync(join(p, '.grok', 'config.toml'), 'utf8');
     expect(text.startsWith(fremd)).toBe(true);
     expect(text).toContain('command = "npx"');
     expect(text).not.toContain('command = "alt"');
-    expect((await installGrokMcp(p, ENV)).status).toBe('unchanged');
+    expect((await installGrokMcp(p, ENV, 'linux')).status).toBe('unchanged');
   });
 
   it('cachly als Inline-Tabelle: Datei bleibt byte-gleich', async () => {

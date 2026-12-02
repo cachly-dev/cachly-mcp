@@ -63,18 +63,39 @@ const CACHLY_KOPF = /^\s*\[\s*mcp_servers\s*\.\s*(?:cachly|"cachly"|'cachly')\s*
 /** cachly in einer Form, die hier nicht verlustfrei umgeschrieben wird (Inline-Tabelle, gepunkteter Schluessel). */
 const ANDERE_CACHLY_FORM = /^\s*(?:mcp_servers\s*\.\s*)?["']?cachly["']?\s*(?:\.|=)/m;
 
-/** Der Block, den cachly in .codex/config.toml schreibt. */
-export function codexMcpBlock(env: Record<string, string>): string {
+/**
+ * Wie lange Codex und Grok Build auf den Start des Servers warten (Sekunden).
+ *
+ * Warum (02.12.2026): Codex wartet ohne Angabe 10 s, Grok Build 30 s. Ein
+ * kalter `npx`-Start (Paket noch nicht im Cache) dauerte hier rund 13 s; Grok
+ * meldete "server timed out (no response within 30s)" und hatte cachly danach
+ * nicht. Codex liest den Schluessel (`codex mcp get cachly --json` zeigt
+ * `startup_timeout_sec: 90.0`, codex-cli 0.163.0).
+ */
+export const STARTZEIT_SEKUNDEN = 90;
+
+/** Der Block, den cachly in .codex/config.toml schreibt. `befehl` nur fuer Grok unter Windows anders. */
+export function codexMcpBlock(env: Record<string, string>, befehl: string = SERVER_BEFEHL): string {
   const paare = Object.entries(env).map(([k, v]) => {
     if (!TOML_SCHLUESSEL.test(k)) throw new Error(`env name not usable as a TOML key: ${k}`);
     return `${k} = ${tomlText(v)}`;
   });
   return [
     '[mcp_servers.cachly]',
-    `command = ${tomlText(SERVER_BEFEHL)}`,
+    `command = ${tomlText(befehl)}`,
     `args = [${SERVER_ARGS.map(tomlText).join(', ')}]`,
+    `startup_timeout_sec = ${STARTZEIT_SEKUNDEN}`,
     `env = { ${paare.join(', ')} }`,
   ].join('\n');
+}
+
+/**
+ * Der Block fuer .grok/config.toml. Unter Windows `npx.cmd`: Mit `npx` meldete
+ * `grok mcp doctor` am 02.12.2026 "server started", aber keine Antwort; mit
+ * `npx.cmd` kam der Handshake (27 Werkzeuge). Sonst wie bei Codex.
+ */
+export function grokMcpBlock(env: Record<string, string>, plattform: NodeJS.Platform = process.platform): string {
+  return codexMcpBlock(env, plattform === 'win32' ? 'npx.cmd' : SERVER_BEFEHL);
 }
 
 /**
@@ -100,8 +121,8 @@ export function ohneCodexMcpEintrag(text: string): { rest: string; entfernt: boo
 export function setzeCodexMcpEintrag(
   text: string,
   env: Record<string, string>,
+  block: string = codexMcpBlock(env),
 ): { text: string; changed: boolean } | { grund: string } {
-  const block = codexMcpBlock(env);
   const normal = text.replace(/\r\n/g, '\n');
   const { rest } = ohneCodexMcpEintrag(normal);
   if (ANDERE_CACHLY_FORM.test(rest)) {
@@ -112,11 +133,11 @@ export function setzeCodexMcpEintrag(
 }
 
 /** Schreibt die TOML-Datei im Projekt. Wirft nie wegen des Inhalts, nur bei Dateisystemfehlern. */
-async function schreibeTomlMcp(projectDir: string, datei: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
+async function schreibeTomlMcp(projectDir: string, datei: string, env: Record<string, string>, block: string): Promise<McpEintragErgebnis> {
   const pfad = resolve(projectDir, datei);
   const roh = existsSync(pfad) ? await readFile(pfad, 'utf-8') : '';
   const vorher = roh.charCodeAt(0) === 0xfeff ? roh.slice(1) : roh;
-  const r = setzeCodexMcpEintrag(vorher, env);
+  const r = setzeCodexMcpEintrag(vorher, env, block);
   if ('grund' in r) return { datei, status: 'skipped', grund: r.grund };
   if (!r.changed) return { datei, status: 'unchanged' };
   await mkdir(dirname(pfad), { recursive: true });
@@ -126,12 +147,16 @@ async function schreibeTomlMcp(projectDir: string, datei: string, env: Record<st
 
 /** Schreibt .codex/config.toml im Projekt. */
 export async function installCodexMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
-  return schreibeTomlMcp(projectDir, CODEX_CONFIG_DATEI, env);
+  return schreibeTomlMcp(projectDir, CODEX_CONFIG_DATEI, env, codexMcpBlock(env));
 }
 
 /** Schreibt .grok/config.toml im Projekt (Grok Build). */
-export async function installGrokMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
-  return schreibeTomlMcp(projectDir, GROK_CONFIG_DATEI, env);
+export async function installGrokMcp(
+  projectDir: string,
+  env: Record<string, string>,
+  plattform: NodeJS.Platform = process.platform,
+): Promise<McpEintragErgebnis> {
+  return schreibeTomlMcp(projectDir, GROK_CONFIG_DATEI, env, grokMcpBlock(env, plattform));
 }
 
 // ── Gemini CLI: JSON ─────────────────────────────────────────────────────────
