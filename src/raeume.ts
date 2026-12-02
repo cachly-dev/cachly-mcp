@@ -7,6 +7,8 @@
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { zugangVon } from './rolle.js';
+import { tokenize, STOPWORDS } from './search.js';
+import { WORT_BELEG_SCHWELLE } from './rangfolge-stellschrauben.js';
 
 export interface RaumRef {
   name?: string;
@@ -254,11 +256,22 @@ export async function ladeRaumLektionen(
   return aus;
 }
 
+/**
+ * Kernwoerter eines Textes: dieselbe Zerlegung wie die Hauptsuche (Stoppwoerter
+ * raus, Stammformen), ohne Uebersetzungs-Bruecke. Vorher zaehlten Fuellwoerter
+ * wie "seine" oder "liest" als Treffer, und private Lektionen ueber Belege
+ * tauchten unter einer Frage zu MCP-Einstellungen auf (Befund 02.12.2026).
+ */
 function woerter(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length >= 3);
+  return tokenize(text, { crossLingualExpand: false }).filter((w) => w.length >= 3 && !istFuellform(w));
+}
+
+/** "seine", "keinen", "meiner": gebeugte Formen eines Stoppworts (sein, kein, mein) zaehlen nicht als Beleg. */
+function istFuellform(w: string): boolean {
+  if (STOPWORDS.has(w)) return true;
+  for (const endung of ['e', 'en', 'em', 'er', 'es', 'n', 's'])
+    if (w.endsWith(endung) && STOPWORDS.has(w.slice(0, -endung.length))) return true;
+  return false;
 }
 
 /** Die besten Treffer nach Wortvergleich (Frage gegen Thema, Text, Tags); ohne Speicher. Vorgabe 3. */
@@ -281,7 +294,8 @@ export function raumTreffer(
     const da = new Set(woerter(text));
     let n = 0;
     for (const w of gesucht) if (da.has(w)) n++;
-    if (n > 0) bewertet.push({ l, n });
+    // Dieselbe Beleg-Schwelle wie "backed by evidence" in der Hauptliste.
+    if (n >= WORT_BELEG_SCHWELLE) bewertet.push({ l, n });
   }
   bewertet.sort((a, b) => b.n - a.n);
   return bewertet.slice(0, Math.max(0, hoechstens)).map((x) => x.l);

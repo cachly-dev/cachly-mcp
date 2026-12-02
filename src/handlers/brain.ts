@@ -97,7 +97,7 @@ import { getRole, eigeneRolle, ROLE_BADGE, getScopes, lessonVisibleToScope,
 import { leseRaumLektion, ladeRaumLektionen, raumTreffer, raeumeVon, type RaumLektion } from '../raeume.js';
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, meldeAbrufe, darfDirektSchreiben } from '../rolle.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
-import { keywordSearch, treffeUeberDateipfad, wortindexEntwerten, tokenize,
+import { keywordSearch, treffeUeberDateipfad, meldeBestandsAenderung, tokenize,
          splitMultiQuery, levenshtein, indexVocab as _indexVocab, bestandHolen } from '../search.js';
 import { startetNochLeer, leeresBrainAntwort, startLageMitCommits, sofortAntwortNeuesBrain,
          neuesBrainBriefing } from '../leeres-brain.js';
@@ -1731,7 +1731,7 @@ async function handleBrainToolInner(
       // und genau der Fall "gerade gelernt, sofort gesucht" ist der, bei dem
       // ein Gedaechtnis sich beweisen muss. Der Index wird beim naechsten
       // Recall neu gebaut, nicht hier: Lernen soll nicht auf das Bauen warten.
-      if (bestGeschrieben) wortindexEntwerten();
+      if (bestGeschrieben) await meldeBestandsAenderung(redis);
 
       // ── Vektor fuer den Bedeutungsabgleich ─────────────────────────────────
       //
@@ -2259,7 +2259,7 @@ async function handleBrainToolInner(
       const lektion = safeJsonParse<Record<string, unknown>>(roh, {});
       const neu = wendeAn(lektion, eintrag);
       await redis.set(schluessel, JSON.stringify(tor.verdacht.length ? { ...neu, tags: markiert(neu.tags, tor.verdacht) } : neu));
-      wortindexEntwerten();
+      await meldeBestandsAenderung(redis);
 
       if (!eintrag.haelt && eintrag.ursache === 'umgebung') {
         return [

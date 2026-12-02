@@ -72,6 +72,8 @@ export const SCHLUESSEL_KLASSEN: Readonly<Record<string, SchluesselKlasse>> =
     agents: 'K',
 
     // ── B: Betrieb ─────────────────────────────────────────────────────────
+    // Aenderungszaehler des Wortbestands (search.ts): jeder Schreibpfad zaehlt hoch, auch ein Mitglied.
+    qstand: 'B',
     cls: 'B',
     lock: 'B',
     mcp: 'B',

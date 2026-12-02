@@ -4,6 +4,8 @@ import { bauabdruck, formatiereBauabdruck } from '../bauabdruck.js';
 import { beurteileSpeicher, zahlAusInfo } from '../speicherlage.js';
 import { beurteileDeckung } from '../eingaenge.js';
 import { VEKTOR_NACHTRAG, NAME_VEKTOR_NACHTRAG, ZWEIT_VEKTOR_NACHTRAG } from '../bedeutung.js';
+import { hasEmbedProvider, EMBED_PROVIDER } from '../embeddings.js';
+import { meldeBestandsAenderung } from '../search.js';
 import { join } from 'node:path';
 import type { Redis } from 'ioredis';
 import { calculateConfidence, CONFIDENCE_STALE_VALUE, CONFIDENCE_WARN_VALUE,
@@ -552,6 +554,22 @@ export async function handleTeamTool(
       await merkeVorfassung(redisTL, topic, JSON.stringify(lesson));
       if (outcome === 'success') {
         await redisTL.set(`cachly:lesson:best:${topic}`, JSON.stringify(lesson));
+        // Eigener und fremde Prozesse sehen die neue Lektion sofort im Wortbestand (search.ts).
+        await meldeBestandsAenderung(redisTL);
+        // Vermerk fuer die Vektoren (02.12.2026, Befund Antigravity): dieser Weg schrieb
+        // bisher keinen Vektor und keinen Vermerk. Die Lektion blieb fuer immer ohne
+        // Bedeutungsteil und konkurrierte in smart_recall nur ueber Woerter, waehrend
+        // learn_from_attempts-Lektionen beides hatten. Mit dem Vermerk (wie in brain.ts,
+        // learn_from_attempts) holt heileVektorNachtrag die Vektoren beim naechsten smart_recall nach.
+        if (hasEmbedProvider()) {
+          try {
+            await redisTL.sadd(VEKTOR_NACHTRAG, topic);
+            await redisTL.sadd(NAME_VEKTOR_NACHTRAG, topic);
+            if (EMBED_PROVIDER === 'cachly' || EMBED_PROVIDER === 'ollama') {
+              await redisTL.sadd(ZWEIT_VEKTOR_NACHTRAG, topic);
+            }
+          } catch { /* Der Vermerk darf das Speichern nie kippen. */ }
+        }
       }
 
       return `✅ Team lesson stored by **${author}**: \`${topic}\` (${outcome})\n💡 ${what_worked.slice(0, 120)}${teamPersonen.arten.length ? `\n${personendatenHinweis(teamPersonen.arten)}` : ''}${verdacht.length ? `\n${verdachtsWarnung(verdacht)}` : ''}`;

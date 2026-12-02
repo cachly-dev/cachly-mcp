@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.27] – 2026-12-02 — *"Private notes stay out of unrelated answers, and team lessons get their meaning vector."*
+
+- **Rooms section only with evidence**: the block "From your rooms" in `smart_recall` now needs the same proof as the main list: at least one real matching word (filler words and their forms such as "seine" no longer count). Without a match nothing is printed, no header either. Cause: three private lessons about receipts and job applications appeared under a question about MCP settings.
+- **`team_learn` lessons get a vector**: the direct write path stored the lesson but never queued its vectors, so the lesson competed in `smart_recall` on words alone. It now queues the same three markers as `learn_from_attempts`; `smart_recall` fills the vectors in on its next calls.
+- **Lessons written by another process are found at once**: the word index was only dropped by the process that wrote; a lesson from another process (Antigravity, a second window) stayed invisible for 60 s and then one more call answered from the old index. Every write path now bumps a counter key (`cachly:qstand:lektionen`); `smart_recall` reads it (one GET) and rebuilds before answering when it changed. Cause: `team_learn` stored a lesson 3 s earlier and the next `smart_recall` from Claude Code did not show it.
+- Not solved: slow calls (251 s, 64 s, 92 s) and "EOF" on parallel calls reported by Antigravity are not measured by us; `team_recall` without topic still sorts by recall count. Lessons stored through the API path (member keys) are not changed here.
+
 ## [0.11.26] – 2026-12-02 — *"Antigravity's global MCP file is written too."*
 
 - **Google Antigravity**: `autopilot` and `setup` now also write the `cachly` entry into the global file `~/.gemini/config/mcp_config.json` (the one the Antigravity IDE reads; it read neither `.agents/mcp_config.json` nor `.mcp.json` on 02.12.2026). Folder and file are created if missing. Only when Antigravity is on this computer (`agy`, `~/.gemini/antigravity*` or that file); a `.agents/` folder alone does not create it.

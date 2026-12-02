@@ -9,7 +9,7 @@ import { namensPruefer } from './team.js';
 import { buildClsPostCommitHook } from '../cls-hook.js';
 import { alsShellWort, beginntMitBindestrich, gitLesen, instanzIdFuerSkript, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
 import { installBrainWatchHook } from '../brain-watch-hook.js';
-import { keywordSearch, wortindexEntwerten } from '../search.js';
+import { keywordSearch, meldeBestandsAenderung } from '../search.js';
 import { buildFirstContactReport, suggestRecallQueries, type FirstContactProof } from '../first-contact.js';
 import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { commitAlsLektion, gitLogArgumente, leseCommits } from '../git-lektionen.js';
@@ -1236,7 +1236,7 @@ export async function handleFedbrainTool(
       // Zeile blieben sie im selben Prozess bis zu 60 s unsichtbar (search.ts,
       // WORTBESTAND_FRISCHE_MS) — learn_from_attempts entwertet genauso. Steht
       // VOR der Probe unten, damit auch sie den frischen Bestand sieht.
-      if (ingested > 0) wortindexEntwerten();
+      if (ingested > 0) await meldeBestandsAenderung(redis);
 
       // Save the latest commit SHA for incremental runs
       if (commits.length > 0 && commits[0]?.sha) {

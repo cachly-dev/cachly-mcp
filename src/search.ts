@@ -1774,9 +1774,38 @@ export interface Wortbestand {
   gebaut: number;
   /** Entwertungsstand, unter dem das Bauen BEGANN (siehe `_entwertungen`). */
   stand: number;
+  /** Stand des Aenderungszaehlers (AENDERUNGS_SCHLUESSEL), als das Bauen begann. */
+  aenderung?: string;
 }
 
 const WORTBESTAND_FRISCHE_MS = 60_000;
+
+/**
+ * Aenderungszaehler in der Datenbank (02.12.2026, Befund Antigravity).
+ *
+ * `wortindexEntwerten` wirkt nur im eigenen Prozess. Schreibt ein ANDERER
+ * Prozess (Antigravity, ein zweites Fenster), blieb die neue Lektion bis zu
+ * 60 s unsichtbar, und danach antwortete noch einmal der alte Bestand, waehrend
+ * der neue im Hintergrund entstand. Gemessen: eine Lektion, 3 s vorher ueber
+ * team_learn gespeichert, fehlte in smart_recall. Jetzt zaehlt jeder Schreibpfad
+ * diesen Schluessel hoch; ein Leser, der eine andere Zahl sieht als beim Bauen,
+ * wartet auf den Neubau. Kosten je Suche: ein GET. Erster Buchstabe "q": von
+ * den Schutzmustern der Mitglieder weder gesperrt noch fuer Schreiben verboten.
+ */
+export const AENDERUNGS_SCHLUESSEL = 'cachly:qstand:lektionen';
+
+/** Schreibpfade rufen das nach dem Speichern: eigener Bestand weg, fremde sehen die neue Zahl. */
+export async function meldeBestandsAenderung(redis: Redis): Promise<void> {
+  wortindexEntwerten();
+  try { await redis.incr(AENDERUNGS_SCHLUESSEL); } catch { /* Die Meldung darf nie ein Speichern kippen. */ }
+}
+
+async function leseAenderung(redis: Redis): Promise<string | undefined> {
+  try {
+    const v = await redis.get(AENDERUNGS_SCHLUESSEL);
+    return typeof v === 'string' ? v : '';
+  } catch { return undefined; }
+}
 
 /**
  * Ein Bestand JE VERBINDUNG, nicht je Muster.
@@ -1842,7 +1871,14 @@ async function bestandHolen(
   const bestandsSchluessel = patterns.slice().sort().join('|');
   const jeVerbindung = _wortbestand.get(redis as unknown as object);
   const stehend = jeVerbindung?.get(bestandsSchluessel);
-  const gueltig = stehend !== undefined && stehend.stand === _entwertungen;
+  const eigenGueltig = stehend !== undefined && stehend.stand === _entwertungen;
+  // Ein fremder Prozess hat geschrieben: wie "entwertet", es wird gewartet.
+  let fremdGeaendert = false;
+  if (eigenGueltig && stehend.aenderung !== undefined) {
+    const jetzt = await leseAenderung(redis);
+    fremdGeaendert = jetzt !== undefined && jetzt !== stehend.aenderung;
+  }
+  const gueltig = eigenGueltig && !fremdGeaendert;
   if (gueltig && Date.now() - stehend.gebaut < WORTBESTAND_FRISCHE_MS) {
     return stehend;
   }
@@ -1885,6 +1921,8 @@ async function bestandNeuBauen(
   bestandsSchluessel: string,
   stand: number,
 ): Promise<Wortbestand | null> {
+  // Zaehlerstand VOR dem Lesen: was danach geschrieben wird, macht den Bestand ungueltig.
+  const aenderung = await leseAenderung(redis);
   // ── Step 1: Collect all matching keys — patterns scanned in parallel ──
   const keyBatches = await Promise.all(patterns.map(pattern => {
     const keys: string[] = [];
@@ -1922,6 +1960,7 @@ async function bestandNeuBauen(
   // Der Stand vom BEGINN zaehlt: wurde unterwegs entwertet, weicht er vom
   // aktuellen ab, und der naechste Aufruf baut neu.
   gebauter.stand = stand;
+  gebauter.aenderung = aenderung;
   // Den Index fuer die unscharfe Suche gleich mitbauen, nicht erst in der ersten Frage.
   fuzzyIndexFuer(gebauter.docFreq);
 
