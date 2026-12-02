@@ -200,6 +200,10 @@ function starteStartwissenImHintergrund(instanzId: string, ordner?: string, vomH
     meldeStartvorrat: (lektionen) => sendFunnelEvent('brain_seed_starter', {
       instance_id: instanzId, auto: true,
     }, { seeded_count: lektionen, auto: true }),
+    // Jeder Lauf meldet Start und Ausgang (02.12.2026): bis dahin blieben 5 von
+    // 7 Ausgaengen unsichtbar. Der Grund traegt nie einen Pfad (ausgangsGrund).
+    meldeStart: () => sendFunnelEvent('startwissen_gestartet', { instance_id: instanzId }),
+    meldeAusgang: (grund) => sendFunnelEvent('startwissen_ausgang', { instance_id: instanzId, reason: grund }),
   });
 }
 

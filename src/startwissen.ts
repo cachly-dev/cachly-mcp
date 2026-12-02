@@ -117,6 +117,13 @@ export interface StartwissenUmfeld {
   startvorrat?: (args: { instance_id: string }) => Promise<unknown>;
   /** Wird nach dem Startvorrat mit der Zahl seiner Lektionen gerufen (Ereignis). */
   meldeStartvorrat?: (lektionen: number) => void;
+  /**
+   * Wird gerufen, sobald der Lauf beginnt, und noch einmal mit seinem Ausgang
+   * (ausgangsGrund: Art und Grund, nie ein Pfad). Steht ein Start ohne Ausgang
+   * in den Zahlen, endete der Prozess vorher.
+   */
+  meldeStart?: () => void;
+  meldeAusgang?: (grund: string) => void;
   env?: Record<string, string | undefined>;
   pauseMs?: number;
   anlaufMs?: number;
@@ -578,13 +585,76 @@ export function startwissenAusgang(instanzId: string): StartwissenErgebnis['art'
 export function starteStartwissen(u: StartwissenUmfeld): Promise<StartwissenErgebnis> {
   const vorhanden = _laeufe.get(u.instanzId);
   if (vorhanden) return vorhanden;
+  try { u.meldeStart?.(); } catch { /* ein Ereignis stoert nie */ }
   const lauf = (async () => {
     await (u.schlafen ?? schlafe)(u.anlaufMs ?? ANLAUF_MS);
     return lerneAusGitGeschichte(u);
   })().catch((e: unknown): StartwissenErgebnis => ({ art: 'fehler', grund: e instanceof Error ? e.message : String(e) }))
-    .then((ergebnis) => { _ausgaenge.set(u.instanzId, ergebnis.art); return ergebnis; });
+    .then((ergebnis) => {
+      _ausgaenge.set(u.instanzId, ergebnis.art);
+      // Das Brain bleibt leer: Die KI erfaehrt es mit der naechsten Antwort,
+      // samt dem einen Aufruf, der es fuellt. Ein Erfolgssatz geht vor.
+      if (!_hinweis) _hinweis = leeresBrainSatz(ergebnis);
+      try { u.meldeAusgang?.(ausgangsGrund(ergebnis)); } catch { /* ein Ereignis stoert nie */ }
+      return ergebnis;
+    });
   _laeufe.set(u.instanzId, lauf);
   return lauf;
+}
+
+/** Fehlercodes, die als Grund in die Zaehlung duerfen. Alles andere heisst 'sonstiger'. */
+const FEHLER_CODES = [
+  'ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND',
+  'EAI_AGAIN', 'EBUSY', 'EMFILE', 'ENOSPC', 'EPIPE', 'NOPERM', 'NOAUTH',
+] as const;
+
+/**
+ * Der Ausgang fuer die Zaehlung: Art und Grund, NIE ein Pfad oder eine ganze
+ * Fehlermeldung (die tragen Ordner- und Benutzernamen). Bei 'fehler' nur ein
+ * Fehlercode wie ENOENT oder 'zeitlimit'.
+ *
+ * Warum (02.12.2026): 27 von 34 neuen Brains der letzten 30 Tage hatten weder
+ * brain_from_git noch brain_seed_starter in den Zahlen. Gemeldet wurden nur die
+ * Ausgaenge 'fertig' und 'startvorrat'; welcher der anderen fuenf es war, liess
+ * sich nicht sagen.
+ */
+export function ausgangsGrund(e: StartwissenErgebnis): string {
+  switch (e.art) {
+    case 'ausgeschlossen': return `ausgeschlossen:${e.grund}`;
+    case 'fertig': return `fertig:${e.lektionen}`;
+    case 'startvorrat': return `startvorrat:${e.lektionen}`;
+    case 'fehler': {
+      // Feste Liste statt /E[A-Z]+/: sonst kaeme ein Benutzername wie C:\Users\EMMA mit.
+      const code = FEHLER_CODES.find((c) => e.grund.includes(c))
+        ?? (/timed?\s?out|zeitlimit/i.test(e.grund) ? 'zeitlimit' : 'sonstiger');
+      return `fehler:${code}`;
+    }
+    default: return e.art;
+  }
+}
+
+/**
+ * Der Satz an der naechsten Antwort, wenn das neue Brain LEER bleibt. Geht an
+ * den Assistenten; er kennt den Projektordner, der Server hier nicht.
+ * Leer bei jedem Ausgang, nach dem Lektionen da sind oder nichts zu tun war.
+ */
+export function leeresBrainSatz(e: StartwissenErgebnis): string {
+  const warum = e.art === 'ausgeschlossen'
+    ? (e.grund === 'heimordner' ? 'the server started in the home folder, not in a project'
+      : e.grund === 'paketordner' ? 'the server started inside its own package folder, not in a project'
+        : 'the server started inside its plugin folder, not in a project')
+    : e.art === 'kein-repo' ? 'the folder the server started in is not a git repository'
+      : e.art === 'fehler' ? 'reading the git history failed'
+        : '';
+  if (!warum) return '';
+  return [
+    '',
+    '',
+    '---',
+    `ℹ️ **cachly:** this new Brain is still empty: ${warum}. `
+      + 'Call `brain_from_git` once with `repo_path` set to the root folder of the user\'s project '
+      + 'to fill it from the recent commits. Tell the user once.',
+  ].join('\n');
 }
 
 /** Hat dieser Prozess fuer die Instanz schon einen Import gestartet? */

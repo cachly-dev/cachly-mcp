@@ -408,6 +408,105 @@ describe('startwissen: welcher Ordner ist das Projekt', () => {
 });
 
 /*
+ * 02.12.2026: 27 von 34 neuen Brains der letzten 30 Tage hatten weder
+ * brain_from_git noch brain_seed_starter in den Zahlen. Gemeldet wurden nur
+ * 'fertig' und 'startvorrat'; die anderen Ausgaenge liefen still ins leere Brain.
+ * Jetzt: Start und Ausgang als Ereignis (ohne Pfad), und die KI erfaehrt mit der
+ * naechsten Antwort, dass das Brain leer ist und welcher Aufruf es fuellt.
+ */
+describe('startwissen: Ausgang melden, leeres Brain ansagen', () => {
+  function mitMeldungen(redis: MockRedis, projekt: string, ueber: Partial<StartwissenUmfeld> = {}) {
+    const gemeldet: string[] = [];
+    const { u } = umfeld(redis, projekt, {
+      meldeStart: () => { gemeldet.push('start'); },
+      meldeAusgang: (g) => { gemeldet.push(`ausgang:${g}`); },
+      ...ueber,
+    });
+    return { u, gemeldet };
+  }
+
+  it('ausgeschlossener Ordner: Start + Ausgang mit Grund, Satz an die KI mit brain_from_git', async () => {
+    const repo = repoMitCommits(BETREFFE);
+    const { u, gemeldet } = mitMeldungen(new MockRedis(), repo, { env: { CLAUDE_PLUGIN_ROOT: repo } });
+    expect((await starteStartwissen(u)).art).toBe('ausgeschlossen');
+    expect(gemeldet).toEqual(['start', 'ausgang:ausgeschlossen:plugin-ordner']);
+    const satz = holeStartwissenHinweis();
+    expect(satz).toContain('this new Brain is still empty');
+    expect(satz).toContain('plugin folder');
+    expect(satz).toContain('`brain_from_git`');
+    expect(satz).toContain('`repo_path`');
+    expect(holeStartwissenHinweis()).toBe(''); // einmal, dann nicht mehr
+  });
+
+  it('Heimordner als Repo: Grund heimordner, Satz nennt den Heimordner', async () => {
+    const repo = repoMitCommits(BETREFFE);
+    const { u, gemeldet } = mitMeldungen(new MockRedis(), repo, { env: { HOME: repo, USERPROFILE: repo } });
+    expect((await starteStartwissen(u)).art).toBe('ausgeschlossen');
+    expect(gemeldet).toEqual(['start', 'ausgang:ausgeschlossen:heimordner']);
+    expect(holeStartwissenHinweis()).toContain('home folder');
+  });
+
+  it('kein Git-Repo und kein Startvorrat: Ausgang kein-repo, Satz an die KI', async () => {
+    const { u, gemeldet } = mitMeldungen(new MockRedis(), frischerOrdner());
+    expect((await starteStartwissen(u)).art).toBe('kein-repo');
+    expect(gemeldet).toEqual(['start', 'ausgang:kein-repo']);
+    expect(holeStartwissenHinweis()).toContain('not a git repository');
+  });
+
+  it('Fehler beim Import: nur der Fehlercode wird gemeldet, nie Pfad oder Benutzername', async () => {
+    const pfad = 'C:\\Users\\EMMA\\geheim\\projekt';
+    const { u, gemeldet } = mitMeldungen(new MockRedis(), repoMitCommits(BETREFFE), {
+      ausGit: async () => { throw new Error(`ENOENT: no such file or directory, open '${pfad}\\.git\\HEAD'`); },
+    });
+    expect((await starteStartwissen(u)).art).toBe('fehler');
+    expect(gemeldet).toEqual(['start', 'ausgang:fehler:ENOENT']);
+    expect(gemeldet.join(' ')).not.toMatch(/EMMA|geheim|Users/);
+    expect(holeStartwissenHinweis()).toContain('reading the git history failed');
+  });
+
+  it('Fehler ohne bekannten Code: "sonstiger", Zeitueberschreitung: "zeitlimit"', async () => {
+    const a = mitMeldungen(new MockRedis(), repoMitCommits(BETREFFE), {
+      ausGit: async () => { throw new Error('Request to EMMAS-LAPTOP timed out after 30s'); },
+    });
+    await starteStartwissen(a.u);
+    expect(a.gemeldet).toEqual(['start', 'ausgang:fehler:zeitlimit']);
+    _startwissenZuruecksetzen();
+    const b = mitMeldungen(new MockRedis(), repoMitCommits(BETREFFE), {
+      ausGit: async () => { throw new Error('kaputt bei EMMAS-LAPTOP'); },
+    });
+    await starteStartwissen(b.u);
+    expect(b.gemeldet).toEqual(['start', 'ausgang:fehler:sonstiger']);
+  });
+
+  it('erfolgreicher Import: Ausgang fertig mit Zahl, der Erfolgssatz bleibt (kein Leer-Satz)', async () => {
+    const { u, gemeldet } = mitMeldungen(new MockRedis(), repoMitCommits(BETREFFE));
+    expect((await starteStartwissen(u)).art).toBe('fertig');
+    expect(gemeldet).toEqual(['start', `ausgang:fertig:${BETREFFE.length}`]);
+    const satz = holeStartwissenHinweis();
+    expect(satz).toContain(`learned ${BETREFFE.length} lessons`);
+    expect(satz).not.toContain('still empty');
+  });
+
+  it('Brain hat schon Lektionen: Ausgang hat-lektionen, KEIN Satz', async () => {
+    const redis = new MockRedis();
+    await redis.set('cachly:lesson:best:deploy:eigene', JSON.stringify({ topic: 'deploy:eigene', what_worked: 'x' }));
+    const { u, gemeldet } = mitMeldungen(redis, repoMitCommits(BETREFFE));
+    expect((await starteStartwissen(u)).art).toBe('hat-lektionen');
+    expect(gemeldet).toEqual(['start', 'ausgang:hat-lektionen']);
+    expect(holeStartwissenHinweis()).toBe('');
+  });
+
+  it('zweiter Start im selben Prozess: kein zweites Startereignis', async () => {
+    const repo = repoMitCommits(BETREFFE);
+    const { u, gemeldet } = mitMeldungen(new MockRedis(), repo, { env: { CLAUDE_PLUGIN_ROOT: repo } });
+    const erster = starteStartwissen(u);
+    expect(starteStartwissen(u)).toBe(erster);
+    await erster;
+    expect(gemeldet.filter((g) => g === 'start')).toHaveLength(1);
+  });
+});
+
+/*
  * Seit 14.10.2026 importiert der Nebenlauf des SessionStart-Hooks die
  * Lektionen selbst ueber POST /learn (startwissen-hook.ts). Der Server bekommt
  * danach einen Auftrag mit `vomHook` und tut nur noch, was die API nicht kann.

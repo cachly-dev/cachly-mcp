@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.35] – 2026-12-02 — *"A new Brain that stays empty now says so."*
+
+- **A new Brain that stays empty says why, once**: when the background import from git history ends without lessons (the server started in the home folder, its own package or plugin folder, a folder without git, or reading the history failed), the next answer tells the assistant that the Brain is still empty and to call `brain_from_git` with `repo_path` set to the project root. A successful import keeps its own sentence. Cause: 27 of 34 new Brains in the 30 days to 02.12.2026 started without any lessons, and nobody was told.
+- **Start and outcome of that import are counted**: two new events, `startwissen_gestartet` and `startwissen_ausgang`. The reason holds only the kind of outcome and a category (`ausgeschlossen:heimordner`, `fertig:12`, `fehler:ENOENT`), never a path or a full error message. Until now only two of seven outcomes were reported.
+- The tool hook bundle (`hooks/cachly-ambient-einblendung.mjs`, also in the VS Code and IntelliJ packages) is regenerated because it contains this code.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.34] – 2026-12-02 — *"One precise sentence about language models."*
 
 - **README wording only**: the sentence "By default, no language model reads your lessons" is replaced by "By default, no generative AI model reads or rewrites your lessons. A small ranking model in France only scores them." Reason: lesson text does go to a small transformer ranking model (a cross-encoder) on our server in France, which scores query and lesson. It returns numbers, not text. The same wording is now used on the website, in `llms.txt` and in the docs.

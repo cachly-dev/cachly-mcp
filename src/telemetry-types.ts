@@ -93,6 +93,10 @@ export type FunnelEventName =
   | 'brain_predict'
   | 'brain_predict_failures'
   | 'brain_seed_starter'
+  // Import aus der Git-Geschichte eines NEUEN Brains (startwissen.ts): Start und
+  // Ausgang, Grund im Feld reason ohne Pfad. Kein Nutzungsereignis (laeuft von selbst).
+  | 'startwissen_gestartet'
+  | 'startwissen_ausgang'
   // Monetization
   | 'premium_gate_hit'
   // Eine Kostprobe wurde verbraucht: das gesperrte Werkzeug lief echt durch.
