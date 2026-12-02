@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  codexMcpBlock, installAntigravityMcp, installCodexMcp, installGeminiMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
+  codexMcpBlock, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
 } from '../editor-mcp-eintrag.js';
-import { ANWEISUNGS_DATEIEN, antigravityDa, sollSchreiben } from '../projektdateien.js';
+import { ANWEISUNGS_DATEIEN, antigravityDa, grokDa, sollSchreiben } from '../projektdateien.js';
 
 /**
  * MCP-Eintrag fuer Codex (.codex/config.toml) und Gemini CLI (.gemini/settings.json),
@@ -155,6 +155,61 @@ describe('Antigravity: Regeldatei und Aufraeumen', () => {
     const f = (d: { pfad: readonly string[] }) => d.pfad.join('/');
     const p = projekt();
     const sollen = ANWEISUNGS_DATEIEN.filter((d) => sollSchreiben(d, p, p, existsSync, join, 'antigravity')).map(f);
+    expect(sollen).toContain('AGENTS.md');
+    expect(sollen).not.toContain('GEMINI.md');
+    expect(sollen).not.toContain('CLAUDE.md');
+  });
+});
+
+describe('Grok Build: .grok/config.toml', () => {
+  it('schreibt denselben Block wie bei Codex in .grok/config.toml; zweiter Lauf: unveraendert', async () => {
+    const p = projekt();
+    const r = await installGrokMcp(p, ENV);
+    expect(r).toEqual({ datei: '.grok/config.toml', status: 'written' });
+    expect(readFileSync(join(p, '.grok', 'config.toml'), 'utf8')).toBe(codexMcpBlock(ENV) + '\n');
+    expect((await installGrokMcp(p, ENV)).status).toBe('unchanged');
+  });
+
+  it('fremde Server und Einstellungen bleiben; ein alter cachly-Eintrag wird ersetzt', async () => {
+    const p = projekt();
+    mkdirSync(join(p, '.grok'));
+    const fremd = '[mcp_servers.fremd]\nurl = "https://x.example/mcp"\nheaders = { "Authorization" = "Bearer ${TOKEN}" }\n';
+    writeFileSync(join(p, '.grok', 'config.toml'), fremd + '\n[mcp_servers.cachly]\ncommand = "alt"\n');
+    const r = await installGrokMcp(p, ENV);
+    expect(r.status).toBe('updated');
+    const text = readFileSync(join(p, '.grok', 'config.toml'), 'utf8');
+    expect(text.startsWith(fremd)).toBe(true);
+    expect(text).toContain('command = "npx"');
+    expect(text).not.toContain('command = "alt"');
+    expect((await installGrokMcp(p, ENV)).status).toBe('unchanged');
+  });
+
+  it('cachly als Inline-Tabelle: Datei bleibt byte-gleich', async () => {
+    const p = projekt();
+    mkdirSync(join(p, '.grok'));
+    const text = 'mcp_servers.cachly = { command = "x" }\n';
+    writeFileSync(join(p, '.grok', 'config.toml'), text);
+    expect((await installGrokMcp(p, ENV)).status).toBe('skipped');
+    expect(readFileSync(join(p, '.grok', 'config.toml'), 'utf8')).toBe(text);
+  });
+});
+
+describe('Grok Build: Erkennung und Regeldatei', () => {
+  const lin = { heim: '/home/a', plattform: 'linux' as const };
+  it('~/.grok da: erkannt', () => {
+    expect(grokDa(lin, undefined, (x) => x === join('/home/a', '.grok'))).toBe(true);
+  });
+  it('$GROK_HOME da: erkannt', () => {
+    expect(grokDa(lin, '/opt/grok', (x) => x === '/opt/grok')).toBe(true);
+  });
+  it('nichts da: false', () => {
+    expect(grokDa(lin, '/opt/grok', () => false)).toBe(false);
+    expect(grokDa(lin, undefined, () => false)).toBe(false);
+  });
+  it('init --editor grok bekommt AGENTS.md, nicht GEMINI.md oder CLAUDE.md', () => {
+    const f = (d: { pfad: readonly string[] }) => d.pfad.join('/');
+    const p = projekt();
+    const sollen = ANWEISUNGS_DATEIEN.filter((d) => sollSchreiben(d, p, p, existsSync, join, 'grok')).map(f);
     expect(sollen).toContain('AGENTS.md');
     expect(sollen).not.toContain('GEMINI.md');
     expect(sollen).not.toContain('CLAUDE.md');

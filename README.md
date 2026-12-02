@@ -18,7 +18,7 @@
 [![mcptry](https://mcptry.com/badge/io.github.cachly-dev/mcp-server)](https://mcptry.com/servers/io.github.cachly-dev/mcp-server)
 
 **Works with** Claude Code · Cursor · GitHub Copilot · Windsurf · Cline · Continue.dev · Zed ·
-Codex CLI · Gemini CLI · Google Antigravity · JetBrains IDEs
+Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs
 
 [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) ·
 [Pricing](#pricing) · [FAQ](#faq) · [Reference](#reference) · [cachly.dev](https://cachly.dev)
@@ -39,7 +39,7 @@ e-mail, and your Brain is ready on EU servers. A new account starts on the Free 
 the same key if you upgrade later. Check it with
 `claude mcp list`: you should see `plugin:cachly-brain:cachly … ✔ Connected`.
 
-**Cursor, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity** — one command:
+**Cursor, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build** — one command:
 
 ```bash
 npx @cachly-dev/mcp-server@latest autopilot
@@ -494,6 +494,7 @@ Manual snippets are in [Manual Setup](#manual-setup).
 | **Codex CLI** | yes, detected via `~/.codex` | `.codex/config.toml` (`[mcp_servers.cachly]`), hooks in `.codex/hooks.json` | no | Codex loads both once you trust the folder; confirm the hook once in `/hooks` |
 | **Gemini CLI** | yes, detected via `~/.gemini` | `mcpServers.cachly` and `hooks` in `.gemini/settings.json` | no | Gemini loads both once you trust the folder. Lessons are appended to the prompt (`BeforeAgent`) |
 | **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add --env CACHLY_BRAIN_INSTANCE_ID=<id> cachly npx -y @cachly-dev/mcp-server@latest` |
+| **Grok Build** (xAI) | yes, detected via `~/.grok`, `$GROK_HOME` or `.grok/`; or `init --editor grok` | `.grok/config.toml` (`[mcp_servers.cachly]`), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. No hooks written. By hand: `grok mcp add --scope project -e CACHLY_BRAIN_INSTANCE_ID=<id> cachly -- npx -y @cachly-dev/mcp-server@latest`; check with `grok mcp list` and `grok mcp doctor` |
 | **Cline** | yes, detected via Cline's own VS Code storage | `cline_mcp_settings.json` in VS Code's `globalStorage/saoudrizwan.claude-dev/settings/` | yes | Cline does not read `.vscode/mcp.json`; restart VS Code |
 | **Continue.dev** | yes, detected via `.continue/` | `.continue/config.json` | no | Uses the `modelContextProtocolServers` key |
 | **Zed** | yes, detected via `.zed/` | `.zed/settings.json` | no | Uses the `context_servers` key |

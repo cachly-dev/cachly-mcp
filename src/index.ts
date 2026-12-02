@@ -1113,7 +1113,7 @@ import { aussetzerLeise } from './aussetzer.js';
 import { buildClsPostCommitHook, gitHookOrdner, installClsPostCommitHook, CLS_HOOK_VERSION } from './cls-hook.js';
 import {
   CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END, EDITOR_FILES, ANWEISUNGS_DATEIEN, buildClaudeMdBlock, setzeAnweisungsblock, sollSchreiben, type SchreibErgebnis,
-  globaleMcpDatei, globalerEditorDa, antigravityDa, diesesHeim, mcpZiel,
+  globaleMcpDatei, globalerEditorDa, antigravityDa, grokDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
 import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben } from './cli-argumente.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
@@ -1138,7 +1138,7 @@ import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from 
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
-import { installAntigravityMcp, installCodexMcp, installGeminiMcp } from './editor-mcp-eintrag.js';
+import { installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
   resolveApiKey, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
 } from './credentials.js';
@@ -2570,6 +2570,13 @@ export function mcpAddBefehl(editor: string, env: Record<string, string>): { bef
       wo: '.gemini/settings.json',
     };
   }
+  if (editor === 'grok') {
+    // docs.x.ai/build/features/mcp-servers: `grok mcp add <name> -e K=V --scope project -- <command>`.
+    return {
+      befehl: `grok mcp add --scope project ${paare.map((p) => `-e ${p}`).join(' ')} cachly -- npx -y @cachly-dev/mcp-server@latest`,
+      wo: '.grok/config.toml',
+    };
+  }
   if (editor === 'antigravity') {
     // `agy mcp add [flags] <name> <commandOrUrl> [args...]` (agy 1.5.20); unter Windows laeuft npx ueber cmd /c.
     const start = process.platform === 'win32' ? 'cmd /c npx' : 'npx';
@@ -3744,7 +3751,7 @@ if (process.argv[2] === 'demo') {
   console.log(`  \x1b[90m🔗 Shareable preview:\x1b[0m \x1b[36m${previewURL}\x1b[0m`);
   console.log('');
   console.log('  Works with: Claude Code · Cursor · Windsurf · Copilot · Cline · Zed');
-  console.log('  GDPR · German servers · free tier, no credit card');
+  console.log('  GDPR · EU-hosted · free tier, no credit card');
   console.log('');
   process.exit(0);
 }
@@ -3797,7 +3804,7 @@ if (process.argv[2] === 'share') {
     console.log(`│  Tokens saved   : \x1b[32m${String('~' + (tokensSaved / 1000).toFixed(0) + 'K (est.)').padEnd(42)}\x1b[0m│`);
     console.log('├─────────────────────────────────────────────────────────────┤');
     console.log('│  Works with: Claude Code · Cursor · Windsurf · Copilot      │');
-    console.log('│  Free · GDPR · German servers                                │');
+    console.log('│  Free · GDPR · EU-hosted                                     │');
     console.log('│  \x1b[35mnpx @cachly-dev/mcp-server@latest autopilot\x1b[0m                 │');
     console.log('└─────────────────────────────────────────────────────────────┘');
     console.log('');
@@ -4032,7 +4039,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   console.log('  \x1b[90mWorks with: Claude Code · Cursor · Windsurf · GitHub Copilot · Cline · Zed\x1b[0m');
   // Aus TOOLS statt getippt — dieselbe Zahl stand auf der Landingpage
   // gleichzeitig als 122 und als 126, weil beide von Hand gepflegt wurden.
-  console.log(`  \x1b[90mGDPR · German servers · ${TOOLS.length} MCP tools\x1b[0m`);
+  console.log(`  \x1b[90mGDPR · EU-hosted · ${TOOLS.length} MCP tools\x1b[0m`);
   console.log('');
   process.exit(_argumentArt === 'unbekannt' ? 1 : 0);
 }
@@ -4060,9 +4067,9 @@ function reportEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, r: EditorIns
  * line (editor-mcp-eintrag.ts). If the file cannot be rewritten safely, it stays
  * as it is and the editor's own `mcp add` line is printed instead. Never throws.
  */
-async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
-  const name = { codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity' }[editor];
-  const installer = { codex: installCodexMcp, gemini: installGeminiMcp, antigravity: installAntigravityMcp }[editor];
+async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity' | 'grok', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
+  const name = { codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok Build' }[editor];
+  const installer = { codex: installCodexMcp, gemini: installGeminiMcp, antigravity: installAntigravityMcp, grok: installGrokMcp }[editor];
   const r = await installer(projectDir, env).catch(() => null);
   if (!r || r.status === 'skipped') {
     const ausweg = mcpAddBefehl(editor, env);
@@ -4072,7 +4079,7 @@ async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity', proj
   }
   const verb = r.status === 'unchanged' ? '✓  ' : '✅ ';
   const was = r.status === 'written' ? 'Written' : r.status === 'updated' ? 'Updated' : 'Already configured';
-  console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for ${name}${editor === 'antigravity' ? '' : ' — it asks once to trust this folder; until then the server stays off'})`);
+  console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for ${name}${editor === 'antigravity' || editor === 'grok' ? '' : ' — it asks once to trust this folder; until then the server stays off'})`);
 }
 
 /** Installs the hooks of one editor with its own hook format and prints one line. Never throws. */
@@ -4143,7 +4150,7 @@ if (process.argv[2] === 'init') {
   }
 
   if (!instanceId || !apiKey) {
-    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
+    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
     console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx @cachly-dev/mcp-server@latest autopilot\n');
     console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
     process.exit(1);
@@ -4151,7 +4158,7 @@ if (process.argv[2] === 'init') {
 
   // cli-1 + cli-6 (03.11.2026): erst pruefen, dann schreiben. Vorher ueberschrieb ein
   // Tippfehler den funktionierenden Schluessel in credentials.json und meldete Erfolg.
-  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity']);
+  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity', 'grok']);
   if (eingabeFehler.length > 0) {
     console.error('\nNothing was written:');
     for (const f of eingabeFehler) console.error(`  - ${f}`);
@@ -4177,7 +4184,7 @@ if (process.argv[2] === 'init') {
     if (!readInstanceId()) saveInstanceId(instanceId, { apiKey });
   };
 
-  if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity') {
+  if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok') {
     sichereSchluessel();
     console.log('');
     await installEditorMcp(editor, projectDir, buildServerEnv(apiKey, instanceId), '');
@@ -4246,7 +4253,9 @@ if (process.argv[2] === 'init') {
 
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   console.log(`\n🧠 Cachly AI Brain configured for ${editor === 'claude' ? 'Claude Code' : editor}! (${initSecs}s)`);
-  console.log(editor === 'antigravity'
+  console.log(editor === 'grok'
+    ? `   Start \`grok\` in this folder — the \`cachly\` MCP tools will appear (check with \`grok mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
+    : editor === 'antigravity'
     ? `   Start \`agy\` (or Antigravity) in this folder — the \`cachly\` MCP tools will appear. The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
     : editor === 'codex' || editor === 'gemini'
     ? `   Start ${editor} in this folder and trust it when asked — the \`cachly\` MCP tools will appear.`
@@ -4487,6 +4496,7 @@ if (process.argv[2] === 'health') {
     { editor: 'Codex',           path: '.codex/config.toml' },
     { editor: 'Gemini CLI',      path: '.gemini/settings.json' },
     { editor: 'Antigravity',     path: '.agents/mcp_config.json' },
+    { editor: 'Grok Build',      path: '.grok/config.toml' },
   ];
   let configsFound = 0;
   for (const { editor, path } of editorConfigs) {
@@ -5055,9 +5065,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (existsSync(zedDir)) detected.push('zed');
   // Google Antigravity: Projektordner .agents ODER das Programm auf diesem Rechner (agy.exe, PATH, ~/.gemini/antigravity*).
   if (existsSync(resolve(cwd, '.agents')) || antigravityDa(heimInfo, { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH }, existsSync, (p) => { try { return readdirSync(p); } catch { return []; } })) detected.push('antigravity');
+  // Grok Build (xAI): ~/.grok bzw. $GROK_HOME auf diesem Rechner ODER .grok im Projekt.
+  if (existsSync(resolve(cwd, '.grok')) || grokDa(heimInfo, process.env.GROK_HOME, existsSync)) detected.push('grok');
 
   const editorLabel = (e: string) =>
-    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity' })[e] ?? e;
+    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity', grok: 'Grok Build' })[e] ?? e;
 
   // Auto-configure all detected editors — no prompt needed.
   const editorsToSetup = detected;
@@ -5076,7 +5088,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Bis 0.10.225 fand `init` die Instanz nur in ~/.claude/mcp.json (Step 4b).
   saveInstanceId(instance.id, { apiKey: token });
   // Antigravity hat eine eigene Datei und einen eigenen Schreiber (unten, installEditorMcp).
-  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity')) {
+  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity' && e !== 'grok')) {
     const ziel = mcpZiel(editor, cwd);
     const configFile = ziel.anzeige;
     const configPath = ziel.pfad;
@@ -5281,6 +5293,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Google Antigravity (agy / IDE): MCP-Datei im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('antigravity')) {
     await installEditorMcp('antigravity', process.cwd(), buildServerEnv('', instance.id), ' ');
+  }
+  // Grok Build (xAI): .grok/config.toml im Projekt; die Regeln stehen in AGENTS.md.
+  if (editorsToSetup.includes('grok')) {
+    await installEditorMcp('grok', process.cwd(), buildServerEnv('', instance.id), ' ');
   }
 
   // Setup reached the end — close the funnel. Report config-write outcome so the

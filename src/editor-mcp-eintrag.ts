@@ -25,6 +25,13 @@ import { dirname, resolve } from 'node:path';
 import { GEMINI_SETTINGS_DATEI } from './ambient-hooks.js';
 
 export const CODEX_CONFIG_DATEI = '.codex/config.toml';
+/**
+ * Grok Build (xAI) liest die Projektdatei `.grok/config.toml` mit derselben
+ * Tabelle `[mcp_servers.<name>]` (command, args, env) wie Codex
+ * (docs.x.ai/build/features/mcp-servers). Darum schreibt cachly dort den
+ * gleichen Block wie fuer Codex.
+ */
+export const GROK_CONFIG_DATEI = '.grok/config.toml';
 
 const SERVER_BEFEHL = 'npx';
 const SERVER_ARGS = ['-y', '@cachly-dev/mcp-server@latest'] as const;
@@ -104,17 +111,27 @@ export function setzeCodexMcpEintrag(
   return { text: neu, changed: neu !== normal };
 }
 
-/** Schreibt .codex/config.toml im Projekt. Wirft nie wegen des Inhalts, nur bei Dateisystemfehlern. */
-export async function installCodexMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
-  const pfad = resolve(projectDir, CODEX_CONFIG_DATEI);
+/** Schreibt die TOML-Datei im Projekt. Wirft nie wegen des Inhalts, nur bei Dateisystemfehlern. */
+async function schreibeTomlMcp(projectDir: string, datei: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
+  const pfad = resolve(projectDir, datei);
   const roh = existsSync(pfad) ? await readFile(pfad, 'utf-8') : '';
   const vorher = roh.charCodeAt(0) === 0xfeff ? roh.slice(1) : roh;
   const r = setzeCodexMcpEintrag(vorher, env);
-  if ('grund' in r) return { datei: CODEX_CONFIG_DATEI, status: 'skipped', grund: r.grund };
-  if (!r.changed) return { datei: CODEX_CONFIG_DATEI, status: 'unchanged' };
+  if ('grund' in r) return { datei, status: 'skipped', grund: r.grund };
+  if (!r.changed) return { datei, status: 'unchanged' };
   await mkdir(dirname(pfad), { recursive: true });
   await writeFile(pfad, r.text, 'utf-8');
-  return { datei: CODEX_CONFIG_DATEI, status: roh ? 'updated' : 'written' };
+  return { datei, status: roh ? 'updated' : 'written' };
+}
+
+/** Schreibt .codex/config.toml im Projekt. */
+export async function installCodexMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
+  return schreibeTomlMcp(projectDir, CODEX_CONFIG_DATEI, env);
+}
+
+/** Schreibt .grok/config.toml im Projekt (Grok Build). */
+export async function installGrokMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
+  return schreibeTomlMcp(projectDir, GROK_CONFIG_DATEI, env);
 }
 
 // ── Gemini CLI: JSON ─────────────────────────────────────────────────────────

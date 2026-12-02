@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.20] – 2026-12-02 — *"Grok Build is a supported editor."*
+
+- **`init --editor grok` writes a working config.** It creates `.grok/config.toml` with `[mcp_servers.cachly]` (`npx -y @cachly-dev/mcp-server@latest`, no API key in the file) and the rule block in `AGENTS.md`. Other servers and settings in the file stay as they are; a second run changes nothing.
+- **`autopilot` and `setup` detect Grok Build** via `~/.grok`, `$GROK_HOME` or a `.grok/` folder, and `uninstall` removes the entry again. No hooks are written for Grok Build.
+- **The CLI banners say "EU-hosted" instead of "German servers".** Storage is in Germany, reranking in France.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.19] – 2026-12-01 — *"A slow answer is no longer a silent one."*
 
 - **Company knowledge in the prompt hook now waits 4 s instead of 1.5 s.** It runs in parallel to the lessons (8 s), so the worst case is not longer; the hook's total limit stays at 8 s. Measured under load (16 busy processes): the knowledge API once needed 1871 ms and the block was dropped silently; in 3 of 7 real runs it was missing and the AI ignored the company rule.

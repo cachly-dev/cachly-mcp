@@ -125,6 +125,15 @@ export function antigravityDa(
   return liste(join(h.heim, '.gemini')).some((n) => n.startsWith('antigravity'));
 }
 
+/**
+ * Ist Grok Build (xAI) auf diesem Rechner eingerichtet? Sein Heimordner ist
+ * `$GROK_HOME` oder `~/.grok` (docs.x.ai/build/settings).
+ */
+export function grokDa(h: Heim, grokHome: string | undefined, existiert: (p: string) => boolean): boolean {
+  if (grokHome && existiert(grokHome)) return true;
+  return existiert(join(h.heim, '.grok'));
+}
+
 /** Der Heimordner dieses Prozesses. */
 export function diesesHeim(): Heim {
   return { heim: homedir(), plattform: process.platform, appData: process.env.APPDATA };
@@ -231,9 +240,10 @@ export async function setzeAnweisungsblock(datei: string, block: string, prefix?
 /** Alle Dateien, in die der Anweisungsblock geschrieben wird. */
 export const ANWEISUNGS_DATEIEN: readonly AnweisungsDatei[] = [
   { pfad: ['CLAUDE.md'], editoren: ['claude'], ordner: ['.claude'] },
-  // AGENTS.md lesen Codex, Zed (als Rueckfall, siehe unten) und Antigravity (agy
-  // hielt sich damit am 30.11.2026 an das Protokoll; `.agents/` ist sein Projektordner).
-  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity'], ordner: ['.codex', '.agents'] },
+  // AGENTS.md lesen Codex, Zed (als Rueckfall, siehe unten), Antigravity (agy
+  // hielt sich damit am 30.11.2026 an das Protokoll; `.agents/` ist sein Projektordner)
+  // und Grok Build (docs.x.ai/build/features/project-rules; `.grok/` ist sein Projektordner).
+  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity', 'grok'], ordner: ['.codex', '.agents', '.grok'] },
   { pfad: ['.github', 'copilot-instructions.md'], editoren: ['copilot'] },
   { pfad: ['.cursor', 'rules', 'cachly.mdc'], prefix: CURSOR_MDC_FRONTMATTER, editoren: ['cursor'], ordner: ['.cursor'] },
   { pfad: ['.windsurfrules'], editoren: ['windsurf'], ordner: ['.windsurf'] },

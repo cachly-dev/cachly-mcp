@@ -12,7 +12,7 @@ import {
   CURSOR_HOOKS_DATEI, CURSOR_HOOK_DIR, GEMINI_HOOK_DIR, GEMINI_SETTINGS_DATEI,
 } from './ambient-hooks.js';
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
-import { ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
+import { ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
 import { COPILOT_ABLAGE_ORDNER } from './copilot-hook.js';
 import { credentialsPath } from './credentials.js';
 import { defaultLedgerPath, readLedger } from './ambient-ledger.js';
@@ -511,9 +511,14 @@ function planeGeminiDatei(o: PlanEingabe, plan: Plan): void {
   }
 }
 
-/** .codex/config.toml im Projekt: die Tabelle [mcp_servers.cachly] (editor-mcp-eintrag.ts). */
+/** .codex/config.toml und .grok/config.toml im Projekt: die Tabelle [mcp_servers.cachly] (editor-mcp-eintrag.ts). */
 function planeCodexConfig(o: PlanEingabe, plan: Plan): void {
-  const pfad = resolve(o.projekt, CODEX_CONFIG_DATEI);
+  planeTomlConfig(o, plan, CODEX_CONFIG_DATEI);
+  planeTomlConfig(o, plan, GROK_CONFIG_DATEI);
+}
+
+function planeTomlConfig(o: PlanEingabe, plan: Plan, datei: string): void {
+  const pfad = resolve(o.projekt, datei);
   const text = liesDatei(pfad);
   if (text === null) return;
   const r = ohneCodexMcpEintrag(text);

@@ -132,7 +132,7 @@ export function zeitlimitMs(text: string, geduld: EmbedGeduld): number {
  * index.ts), so it happened without anyone choosing it.
  *
  * At the same time our landing page said, in German and legally sharper than
- * the English: "Ausschliesslich auf deutschen Servern (Hetzner), nie ausserhalb
+ * the English: "Ausschliesslich auf EU-Servern (Hetzner), nie ausserhalb
  * der EU." Both statements lived in this repository. Which one was true for a
  * given user was decided by an environment variable that user had set for
  * something else entirely.
