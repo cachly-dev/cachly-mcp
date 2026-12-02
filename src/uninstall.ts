@@ -12,7 +12,7 @@ import {
   CURSOR_HOOKS_DATEI, CURSOR_HOOK_DIR, GEMINI_HOOK_DIR, GEMINI_SETTINGS_DATEI,
 } from './ambient-hooks.js';
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
-import { ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
+import { ANTIGRAVITY_GLOBAL_DATEI, ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
 import { COPILOT_ABLAGE_ORDNER } from './copilot-hook.js';
 import { credentialsPath } from './credentials.js';
 import { defaultLedgerPath, readLedger } from './ambient-ledger.js';
@@ -574,6 +574,22 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
     const r = entferneMcpEintrag(t, 'mcpServers');
     if (r.art === 'geaendert' || (r.art === 'unlesbar' && t.includes('cachly'))) {
       plan.funde.push({ stufe: 'global', aktion: 'melden', pfad: fremd, was: 'has a "cachly" server entry. The file belongs to that editor and also lists other servers, so uninstall leaves it. Remove the "cachly" entry by hand.' });
+    }
+  }
+  // Antigravity: seit 0.11.26 schreibt cachly auch ~/.gemini/config/mcp_config.json. Anders als bei
+  // Windsurf/Cline nimmt uninstall NUR den Eintrag "cachly" heraus; die Datei bleibt immer stehen,
+  // auch wenn sie danach leer ist (Google legt sie selbst an).
+  {
+    const pfad = join(o.heim, ANTIGRAVITY_GLOBAL_DATEI);
+    const t = liesDatei(pfad);
+    if (t !== null) {
+      const r = entferneMcpEintrag(t, 'mcpServers');
+      if (r.art === 'unlesbar' && t.includes('cachly')) {
+        plan.vonHand.push({ stufe: 'global', text: '~/.gemini/config/mcp_config.json: cannot be read as plain JSON. Remove the "cachly" entry by hand.' });
+      } else if (r.art === 'geaendert') {
+        plan.instanz ||= r.instanz;
+        plan.funde.push({ stufe: 'global', aktion: 'eintrag-entfernen', pfad, was: 'MCP server entry "cachly" (Antigravity, all sessions); other servers stay', vorher: t, nachher: r.nachher ?? '{\n  "mcpServers": {}\n}\n' });
+      }
     }
   }
   const cachlyDir = join(o.heim, '.cachly');

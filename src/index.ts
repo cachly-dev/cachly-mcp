@@ -1138,7 +1138,7 @@ import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from 
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
-import { installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
+import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
   resolveApiKey, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
 } from './credentials.js';
@@ -4082,6 +4082,28 @@ async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity' | 'gr
   console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for ${name}${editor === 'antigravity' || editor === 'grok' ? '' : ' — it asks once to trust this folder; until then the server stays off'})`);
 }
 
+/**
+ * Writes the cachly entry into Antigravity's GLOBAL file ~/.gemini/config/mcp_config.json
+ * and prints one line. A different "cachly" entry that is already there stays unless
+ * --replace-antigravity is given. Never throws.
+ */
+async function installAntigravityGlobal(heimDir: string, env: Record<string, string>, pad: string): Promise<void> {
+  const ersetzen = process.argv.includes('--replace-antigravity');
+  const r = await installAntigravityGlobalMcp(heimDir, env, process.platform, ersetzen).catch(() => null);
+  if (!r) { console.log(`⚠️ ${pad}Antigravity global MCP file could not be written.`); return; }
+  if (r.status === 'skipped') {
+    console.log(`⚠️ ${pad}${r.datei} ${r.grund ?? 'could not be read'} — left untouched. Add the "cachly" server by hand (command npx, args -y @cachly-dev/mcp-server@latest).`);
+    return;
+  }
+  if (r.status === 'kept') {
+    console.log(`ℹ️  ${pad}${r.datei} already has a different "cachly" entry — left as it is. To replace it, delete that entry or run again with --replace-antigravity.`);
+    return;
+  }
+  const verb = r.status === 'unchanged' ? '✓  ' : '✅ ';
+  const was = r.status === 'written' ? 'Written' : r.status === 'updated' ? 'Updated' : 'Already configured';
+  console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for Antigravity, all sessions)`);
+}
+
 /** Installs the hooks of one editor with its own hook format and prints one line. Never throws. */
 async function installEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, projectDir: string, instanceId: string, pad: string): Promise<void> {
   const installer = {
@@ -4496,6 +4518,7 @@ if (process.argv[2] === 'health') {
     { editor: 'Codex',           path: '.codex/config.toml' },
     { editor: 'Gemini CLI',      path: '.gemini/settings.json' },
     { editor: 'Antigravity',     path: '.agents/mcp_config.json' },
+    { editor: 'Antigravity (global)', path: resolve(diesesHeim().heim, ANTIGRAVITY_GLOBAL_DATEI) },
     { editor: 'Grok Build',      path: '.grok/config.toml' },
   ];
   let configsFound = 0;
@@ -5064,7 +5087,8 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     : resolve(home, '.config/zed');
   if (existsSync(zedDir)) detected.push('zed');
   // Google Antigravity: Projektordner .agents ODER das Programm auf diesem Rechner (agy.exe, PATH, ~/.gemini/antigravity*).
-  if (existsSync(resolve(cwd, '.agents')) || antigravityDa(heimInfo, { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH }, existsSync, (p) => { try { return readdirSync(p); } catch { return []; } })) detected.push('antigravity');
+  const antigravityAufRechner = antigravityDa(heimInfo, { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH }, existsSync, (p) => { try { return readdirSync(p); } catch { return []; } });
+  if (existsSync(resolve(cwd, '.agents')) || antigravityAufRechner) detected.push('antigravity');
   // Grok Build (xAI): ~/.grok bzw. $GROK_HOME auf diesem Rechner ODER .grok im Projekt.
   if (existsSync(resolve(cwd, '.grok')) || grokDa(heimInfo, process.env.GROK_HOME, existsSync)) detected.push('grok');
 
@@ -5293,6 +5317,8 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Google Antigravity (agy / IDE): MCP-Datei im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('antigravity')) {
     await installEditorMcp('antigravity', process.cwd(), buildServerEnv('', instance.id), ' ');
+    // Die IDE liest die Projektdatei nicht (02.12.2026): auch die globale Datei, aber nur wenn das Programm auf diesem Rechner ist.
+    if (antigravityAufRechner) await installAntigravityGlobal(home, buildServerEnv('', instance.id), ' ');
   }
   // Grok Build (xAI): .grok/config.toml im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('grok')) {

@@ -7,6 +7,16 @@
 
 ---
 
+## [0.11.26] – 2026-12-02 — *"Antigravity's global MCP file is written too."*
+
+- **Google Antigravity**: `autopilot` and `setup` now also write the `cachly` entry into the global file `~/.gemini/config/mcp_config.json` (the one the Antigravity IDE reads; it read neither `.agents/mcp_config.json` nor `.mcp.json` on 02.12.2026). Folder and file are created if missing. Only when Antigravity is on this computer (`agy`, `~/.gemini/antigravity*` or that file); a `.agents/` folder alone does not create it.
+- **No key in the file**: only `CACHLY_BRAIN_INSTANCE_ID`. The server reads the key from `CACHLY_JWT` or `~/.cachly/credentials.json`.
+- **Your file stays yours**: other servers and other fields are kept. A `cachly` entry that already exists and differs (for example a hand-written one with `CACHLY_JWT`) is NOT overwritten; one line says so. `--replace-antigravity` replaces it. A second run changes nothing.
+- **`uninstall`** removes only the `cachly` entry from that file; the file stays. **`health`** lists it.
+- Detection: `~/.gemini/config/mcp_config.json` now also counts as Antigravity. Gemini CLI (`~/.gemini/settings.json`) stays separate.
+- Not done: `init --editor antigravity` still writes only the project file.
+- No change to tool names or input schemas.
+
 ## [0.11.25] – 2026-12-02 — *"The npm page says what the plans include."*
 
 - **README (npm page)**: a weekly-downloads badge, a "What you get" column in the pricing table (Brains per plan, SSO), and the sentence that Team and Business are billed per seat, each Brain with its own plan.

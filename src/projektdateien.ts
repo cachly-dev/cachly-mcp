@@ -106,7 +106,7 @@ export function globalerEditorDa(editor: string, h: Heim, existiert: (p: string)
 /**
  * Ist Google Antigravity (CLI `agy` oder IDE) auf diesem Rechner? Drei Spuren:
  * agy.exe im Windows-Installordner (%LOCALAPPDATA%\agy\bin), `agy` in einem
- * PATH-Ordner, ein Ordner ~/.gemini/antigravity* im Heimordner.
+ * PATH-Ordner, ein Ordner ~/.gemini/antigravity* im Heimordner, die Datei ~/.gemini/config/mcp_config.json.
  * `liste` liefert die Namen eines Ordners (nur fuer den Heim-Ordner-Test).
  */
 export function antigravityDa(
@@ -122,7 +122,9 @@ export function antigravityDa(
   for (const ordner of (umgebung.path ?? '').split(trenner).filter(Boolean)) {
     if (endungen.some((n) => existiert(join(ordner, n)))) return true;
   }
-  return liste(join(h.heim, '.gemini')).some((n) => n.startsWith('antigravity'));
+  if (liste(join(h.heim, '.gemini')).some((n) => n.startsWith('antigravity'))) return true;
+  // Die globale MCP-Datei von Antigravity (Gemini CLI nutzt settings.json, nicht diese Datei).
+  return existiert(join(h.heim, '.gemini', 'config', 'mcp_config.json'));
 }
 
 /**

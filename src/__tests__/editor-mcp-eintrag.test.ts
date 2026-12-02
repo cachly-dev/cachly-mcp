@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  codexMcpBlock, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
+  codexMcpBlock, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp, ohneCodexMcpEintrag, setzeCodexMcpEintrag,
 } from '../editor-mcp-eintrag.js';
 import { ANWEISUNGS_DATEIEN, antigravityDa, grokDa, sollSchreiben } from '../projektdateien.js';
 
@@ -129,6 +129,67 @@ describe('Antigravity: .agents/mcp_config.json', () => {
     writeFileSync(join(p, '.agents', 'mcp_config.json'), text);
     expect((await installAntigravityMcp(p, ENV, 'linux')).status).toBe('skipped');
     expect(readFileSync(join(p, '.agents', 'mcp_config.json'), 'utf8')).toBe(text);
+  });
+});
+
+describe('Antigravity: globale Datei ~/.gemini/config/mcp_config.json', () => {
+  const datei = (h: string) => join(h, '.gemini', 'config', 'mcp_config.json');
+  const lies = (h: string) => JSON.parse(readFileSync(datei(h), 'utf8'));
+
+  it('legt Ordner und Datei an; kein Schluessel, nur die Instanz; Windows: cmd /c npx', async () => {
+    const h = projekt();
+    const r = await installAntigravityGlobalMcp(h, ENV, 'win32');
+    expect(r).toEqual({ datei: '~/.gemini/config/mcp_config.json', status: 'written' });
+    const roh = readFileSync(datei(h), 'utf8');
+    expect(roh).not.toMatch(/CACHLY_JWT|CACHLY_API_KEY|cky_/);
+    expect(JSON.parse(roh)).toEqual({
+      mcpServers: { cachly: { command: 'cmd', args: ['/c', 'npx', '-y', '@cachly-dev/mcp-server@latest'], env: ENV } },
+    });
+  });
+
+  it('andere Server und andere Felder bleiben; zweiter Lauf aendert nichts (Bytes gleich)', async () => {
+    const h = projekt();
+    mkdirSync(join(h, '.gemini', 'config'), { recursive: true });
+    writeFileSync(datei(h), JSON.stringify({ theme: 'dunkel', mcpServers: { fremd: { url: 'https://x/mcp' } } }));
+    expect((await installAntigravityGlobalMcp(h, ENV, 'linux')).status).toBe('updated');
+    const d = lies(h);
+    expect(d.theme).toBe('dunkel');
+    expect(d.mcpServers.fremd).toEqual({ url: 'https://x/mcp' });
+    expect(d.mcpServers.cachly).toEqual({ command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'], env: ENV });
+    const vorher = readFileSync(datei(h));
+    expect((await installAntigravityGlobalMcp(h, ENV, 'linux')).status).toBe('unchanged');
+    expect(readFileSync(datei(h)).equals(vorher)).toBe(true);
+  });
+
+  it('ein abweichender cachly-Eintrag von Hand bleibt stehen; mit ersetzen=true wird er ersetzt', async () => {
+    const h = projekt();
+    mkdirSync(join(h, '.gemini', 'config'), { recursive: true });
+    const handeintrag = { command: 'node', args: ['C:/lokal/server.js'], env: { CACHLY_JWT: 'cky_live_hand' } };
+    const text = JSON.stringify({ mcpServers: { cachly: handeintrag, fremd: { command: 'x' } } }, null, 2);
+    writeFileSync(datei(h), text);
+    const r = await installAntigravityGlobalMcp(h, ENV, 'linux');
+    expect(r.status).toBe('kept');
+    expect(readFileSync(datei(h), 'utf8')).toBe(text);
+    expect((await installAntigravityGlobalMcp(h, ENV, 'linux', true)).status).toBe('updated');
+    const d = lies(h);
+    expect(d.mcpServers.fremd).toEqual({ command: 'x' });
+    expect(JSON.stringify(d.mcpServers.cachly)).not.toContain('cky_live_hand');
+  });
+
+  it('Kommentare in der Datei: bleibt byte-gleich', async () => {
+    const h = projekt();
+    mkdirSync(join(h, '.gemini', 'config'), { recursive: true });
+    const text = '{\n  // Notiz\n  "mcpServers": {}\n}\n';
+    writeFileSync(datei(h), text);
+    expect((await installAntigravityGlobalMcp(h, ENV, 'linux')).status).toBe('skipped');
+    expect(readFileSync(datei(h), 'utf8')).toBe(text);
+  });
+
+  it('Erkennung: die globale Datei allein zaehlt als Antigravity', () => {
+    const lin = { heim: '/h', plattform: 'linux' as const };
+    expect(antigravityDa(lin, {}, (x) => x === join('/h', '.gemini', 'config', 'mcp_config.json'))).toBe(true);
+    // Gemini CLI (settings.json, Ordner ohne antigravity*) bleibt eigen:
+    expect(antigravityDa(lin, {}, (x) => x === join('/h', '.gemini', 'settings.json'), () => ['settings.json', 'tmp'])).toBe(false);
   });
 });
 

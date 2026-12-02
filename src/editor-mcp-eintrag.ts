@@ -36,13 +36,13 @@ export const GROK_CONFIG_DATEI = '.grok/config.toml';
 const SERVER_BEFEHL = 'npx';
 const SERVER_ARGS = ['-y', '@cachly-dev/mcp-server@latest'] as const;
 
-export type McpEintragStatus = 'written' | 'updated' | 'unchanged' | 'skipped';
+export type McpEintragStatus = 'written' | 'updated' | 'unchanged' | 'skipped' | 'kept';
 
 export interface McpEintragErgebnis {
   /** Datei relativ zum Projekt. */
   datei: string;
   status: McpEintragStatus;
-  /** Bei 'skipped': warum die Datei unberuehrt blieb. */
+  /** Bei 'skipped' und 'kept': warum die Datei unberuehrt blieb. */
   grund?: string;
 }
 
@@ -139,6 +139,14 @@ export async function installGrokMcp(projectDir: string, env: Record<string, str
 const istObjekt = (x: unknown): x is Record<string, unknown> =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
 
+/** JSON-Text mit sortierten Schluesseln: gleicher Inhalt, gleicher Text. */
+function kanonisch(x: unknown): string {
+  const sortiere = (v: unknown): unknown => Array.isArray(v)
+    ? v.map(sortiere)
+    : istObjekt(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortiere(v[k])])) : v;
+  return JSON.stringify(sortiere(x));
+}
+
 /**
  * Schreibt mcpServers.cachly in eine JSON-Datei des Projekts. Eine Datei, die
  * sich nicht als reines JSON lesen laesst (Kommentare), bleibt unberuehrt.
@@ -147,6 +155,7 @@ async function schreibeMcpServersJson(
   projectDir: string,
   datei: string,
   eintrag: { command: string; args: string[]; env: Record<string, string> },
+  optionen: { vorhandenenEintragBehalten?: boolean } = {},
 ): Promise<McpEintragErgebnis> {
   const pfad = resolve(projectDir, datei);
   const roh = existsSync(pfad) ? await readFile(pfad, 'utf-8') : '';
@@ -161,6 +170,10 @@ async function schreibeMcpServersJson(
   if (!istObjekt(d)) return { datei, status: 'skipped', grund: 'is not a JSON object' };
   if (d.mcpServers !== undefined && !istObjekt(d.mcpServers)) {
     return { datei, status: 'skipped', grund: 'has a "mcpServers" field that is not an object' };
+  }
+  const vorhanden = (d.mcpServers as Record<string, unknown> | undefined)?.cachly;
+  if (optionen.vorhandenenEintragBehalten && vorhanden !== undefined && kanonisch(vorhanden) !== kanonisch(eintrag)) {
+    return { datei, status: 'kept', grund: 'already has a different "cachly" entry' };
   }
   const neu = { ...d, mcpServers: { ...(d.mcpServers ?? {}), cachly: eintrag } };
   if (JSON.stringify(neu) === JSON.stringify(d)) return { datei, status: 'unchanged' };
@@ -206,4 +219,30 @@ export async function installAntigravityMcp(
   plattform: NodeJS.Platform = process.platform,
 ): Promise<McpEintragErgebnis> {
   return schreibeMcpServersJson(projectDir, ANTIGRAVITY_MCP_DATEI, { ...antigravityServerBefehl(plattform), env });
+}
+
+/**
+ * Die globale Datei laut Antigravity-Doku (mcp_servers.md, nachgelesen
+ * 02.12.2026): gilt fuer alle Sitzungen von agy und IDE, relativ zum Heimordner.
+ * Die IDE las am 02.12.2026 weder `.agents/mcp_config.json` noch `.mcp.json`.
+ */
+export const ANTIGRAVITY_GLOBAL_DATEI = '.gemini/config/mcp_config.json';
+
+/**
+ * Schreibt mcpServers.cachly in ~/.gemini/config/mcp_config.json. Kein
+ * Schluessel in der Datei (der Server liest ihn aus ~/.cachly/credentials.json,
+ * credentials.ts resolveApiKey). Anders als bei den Projektdateien wird ein
+ * schon vorhandener, abweichender `cachly`-Eintrag NICHT ueberschrieben: die
+ * Datei gehoert dem Nutzer, ein handgeschriebener Eintrag (z. B. lokale
+ * Installation mit CACHLY_JWT) soll bleiben. `ersetzen: true` ueberschreibt ihn.
+ * Andere Server und andere Felder bleiben unberuehrt.
+ */
+export async function installAntigravityGlobalMcp(
+  heimDir: string,
+  env: Record<string, string>,
+  plattform: NodeJS.Platform = process.platform,
+  ersetzen = false,
+): Promise<McpEintragErgebnis> {
+  const r = await schreibeMcpServersJson(heimDir, ANTIGRAVITY_GLOBAL_DATEI, { ...antigravityServerBefehl(plattform), env }, { vorhandenenEintragBehalten: !ersetzen });
+  return { ...r, datei: '~/' + ANTIGRAVITY_GLOBAL_DATEI };
 }

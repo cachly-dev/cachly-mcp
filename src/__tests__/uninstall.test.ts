@@ -12,7 +12,7 @@ import {
 import { CONTINUE_RULE_FRONTMATTER } from '../projektdateien.js';
 import { installClsPostCommitHook } from '../cls-hook.js';
 import { ALTER_BRAIN_WATCH_BLOCK } from './alter-brain-watch-block.js';
-import { installCodexMcp, installGeminiMcp } from '../editor-mcp-eintrag.js';
+import { installAntigravityGlobalMcp, installCodexMcp, installGeminiMcp } from '../editor-mcp-eintrag.js';
 import { credentialsPath } from '../credentials.js';
 import { defaultLedgerPath } from '../ambient-ledger.js';
 import { defaultMilestonePath } from '../funnel-milestones.js';
@@ -498,6 +498,27 @@ describe('Heimordner und Temp-Ordner (--global)', () => {
     expect(existsSync(join(heim, '.cachly'))).toBe(false);
     expect(JSON.parse(readFileSync(join(heim, '.claude', 'mcp.json'), 'utf8'))).toEqual({ mcpServers: { fremd: { command: 'x' } } });
     expect(readFileSync(join(heim, '.cursor', 'mcp.json'), 'utf8')).toContain('cachly');
+  });
+
+  it('Antigravity global: nur der Eintrag cachly geht, fremde Server und die Datei bleiben', async () => {
+    const { heim, tmpD } = heimMitAllem();
+    const datei = join(heim, '.gemini', 'config', 'mcp_config.json');
+    schreibe(heim, '.gemini/config/mcp_config.json', JSON.stringify({ mcpServers: { fremd: { command: 'x' } } }));
+    await installAntigravityGlobalMcp(heim, { CACHLY_BRAIN_INSTANCE_ID: IID }, 'linux');
+    expect(readFileSync(datei, 'utf8')).toContain('cachly');
+    const plan = plane({ projekt: join(heim, 'proj'), heim, tmp: tmpD });
+    fuehreAus(plan.funde.filter((f) => f.stufe === 'global'));
+    expect(JSON.parse(readFileSync(datei, 'utf8'))).toEqual({ mcpServers: { fremd: { command: 'x' } } });
+  });
+
+  it('Antigravity global: war cachly der einzige Server, bleibt die Datei mit leerer Liste stehen', async () => {
+    const { heim, tmpD } = heimMitAllem();
+    const datei = join(heim, '.gemini', 'config', 'mcp_config.json');
+    await installAntigravityGlobalMcp(heim, { CACHLY_BRAIN_INSTANCE_ID: IID }, 'linux');
+    const plan = plane({ projekt: join(heim, 'proj'), heim, tmp: tmpD });
+    fuehreAus(plan.funde.filter((f) => f.stufe === 'global'));
+    expect(existsSync(datei)).toBe(true);
+    expect(JSON.parse(readFileSync(datei, 'utf8'))).toEqual({ mcpServers: {} });
   });
 
   it('Fremdes in ~/.cachly bleibt und wird genannt; der Ordner bleibt', () => {
