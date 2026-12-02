@@ -609,6 +609,10 @@ const TOOLS = [
           type: 'string',
           description: 'ISO date since when the FACT is true (vs. when written). Omit if unknown. A replacement sets gilt_bis on the old lesson (then shown as history). About the fact, NOT an age decay.',
         },
+        laeuft_ab: {
+          type: 'string',
+          description: 'ISO date when something expires (token, certificate). session_start lists it at the top from 30 days before.',
+        },
         gilt_fuer: {
           type: 'array',
           items: { type: 'string' },

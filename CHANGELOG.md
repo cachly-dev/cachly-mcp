@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.24] – 2026-12-02 — *"The Brain warns about wrong titles and coming deadlines."*
+
+- **Title against text**: `learn_from_attempts` (create and update) compares the topic with the first 150 characters of `what_worked`. If the topic carries one side of an opposite pair and the text the other (ungueltig/gueltig, fehlt/eingerichtet, kaputt/geht, abgelaufen/erneuert, aus/an, and English forms), the answer names the pair and suggests a new topic name. The lesson is still saved. Whole words only, no language model. Cause: two lessons were titled "token invalid" and "Search Console missing" long after the text said the opposite.
+- **Deadlines at the top of the briefing**: new optional field `laeuft_ab` (ISO date) on `learn_from_attempts`. `session_start` lists every lesson whose date lies within the next 30 days or has passed in a short block right below the heading, whatever the focus. On update, leaving the field out keeps the stored date. No age decay in ranking. Cause: an npm token expired on 26.11. and nothing warned.
+- Lessons are JSON in the brain store, so no database migration.
+- Not solved: marking a lesson as refuted by green CI runs.
+
 ## [0.11.23] – 2026-12-02 — *"The seat prices match the new price list."*
 
 - **Team is now €15 per seat a month (from 3 seats), Business €29 per seat a month (from 10 seats).** The tool descriptions of `org_create`, `org_list` and the tier choice of `create_instance` now say so; before they said €9 and €19.
