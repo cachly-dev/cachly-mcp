@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.40] – 2026-12-02 — *"Tool texts match what the server does."*
+
+- **Tool descriptions only**, no behaviour change. `semantic_search`: no `OPENAI_API_KEY`, no country; embeddings are computed by cachly in the EU. `brain_predict` and `brain_plan` say "your Brain" instead of naming the storage engine. `brain_doctor`: "effective IQ boost" removed (not measurable).
+- `cache_set` says that writing the same value to the same key again gives the same result (matches `idempotentHint`). References to tools the remote server does not offer (`cache_mset`, `cache_stream_set`, `cache_mget`, `cache_exists`, `syndicate_search`, `brain_from_git`) are removed from `cache_get`, `cache_set` and `causal_trace`.
+- `learn_from_attempts`: the example no longer names internal infrastructure (local and remote text). `session_end`: Ambient Learning is marked "local package only" (the remote server cannot read local files).
+- The imperative wording of the local package stays as measured; the remote texts in `remote-beschreibungen.ts` already describe instead of instruct.
+
 ## [0.11.39] – 2026-12-02 — *"Codex and Grok wait long enough for the first start."*
 
 - **Codex and Grok Build wait 90 s for the server to start**: the entry that `autopilot` and `setup` write into `.codex/config.toml` and `.grok/config.toml` now carries `startup_timeout_sec = 90`. Without it Codex waits 10 s and Grok Build 30 s; a cold `npx` start (package not cached yet) took about 13 s here. Codex reads the key (`codex mcp get cachly --json` shows `startup_timeout_sec: 90.0`, codex-cli 0.163.0).

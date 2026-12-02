@@ -30,7 +30,7 @@ export const REMOTE_BESCHREIBUNGEN: Readonly<Record<string, string>> = {
   session_end:
     'Saves a session summary when work finishes. Records what was accomplished, files changed, and lesson count. ' +
     'The next session_start shows this summary as "Last session". Useful when a work session ends. ' +
-    'Ambient Learning: if workspace_path is provided, reads git log since session start and auto-learns from commits.',
+    'Ambient Learning is a feature of the local package only: it reads the git log of a local workspace, which the remote server cannot access, so workspace_path is ignored here.',
 
   recall_context:
     'Retrieves previously saved context from the cache. Returns the saved content or null if not found. ' +
@@ -41,7 +41,7 @@ export const REMOTE_BESCHREIBUNGEN: Readonly<Record<string, string>> = {
     'Stores a lesson after a non-trivial task (deploy, debug, fix, decision); future sessions recall it. ' +
     'instance_id is optional: the server uses the Brain of the signed-in account. If the topic already exists, the write is an UPDATE and needs `grund` (one line: why the previous version was wrong); without it the update is rejected. ' +
     'A conflicting outcome triggers a contradiction warning. ' +
-    'Example: learn_from_attempts(topic="deploy:api", outcome="success", what_worked="PORT 3095 SERVES WHISPER — nohup docker compose up -d", severity="critical")',
+    'Example: learn_from_attempts(topic="deploy:api", outcome="success", what_worked="RUN MIGRATIONS BEFORE ROLLING PODS", severity="critical")',
 
   roadmap_add:
     'Adds a new item to the persistent project roadmap stored in the Brain. Items survive across sessions and editors, so the roadmap stays up to date. ' +
@@ -52,8 +52,8 @@ export const REMOTE_BESCHREIBUNGEN: Readonly<Record<string, string>> = {
     'Useful at session start to see what to work on next.',
 
   brain_predict:
-    'READ-ONLY: no side effects, no writes, no external network calls. Predictive Pre-fetch Engine (PPE): given the current context, reads the CKG in the Redis instance to predict likely failures and return the highest-confidence fixes. ' +
-    '"Pre-load" means results are returned inline; nothing is cached or persisted. Needs a valid instance_id (your Redis brain). No rate limits. ' +
+    'READ-ONLY: no side effects, no writes, no external network calls. Predictive Pre-fetch Engine (PPE): given the current context, reads the causal knowledge graph (CKG) in your Brain to predict likely failures and return the highest-confidence fixes. ' +
+    '"Pre-load" means results are returned inline; nothing is cached or persisted. Needs a valid instance_id (your Brain). No rate limits. ' +
     'Useful at session start when working on a specific feature or debugging area. ' +
     'With scope="org" it widens the prediction across the whole organisation and surfaces cross-team risks ("failed 3× across 2 other teams") from the Org Knowledge Graph, so an incident in one team becomes a vaccine for yours.',
 };

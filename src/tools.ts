@@ -87,9 +87,7 @@ const TOOLS = [
       'Get a value from a running cache instance by key. ' +
       'Returns the stored value (string or deserialized JSON object) or null if the key does not exist or has expired. ' +
       'Read-only — no side effects. ' +
-      'Use cache_mget when you need multiple keys in one round-trip. ' +
-      'Use cache_exists to check existence without retrieving the value. ' +
-      'Use semantic_search when you need fuzzy/vector search across stored values.',
+      'For fuzzy search across stored values by meaning, see semantic_search.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -104,11 +102,9 @@ const TOOLS = [
     name: 'cache_set',
     description:
       'Set a key-value pair in a running cache instance. ' +
-      'Overwrites any existing value at the key — not idempotent for new data. ' +
+      'Overwrites any existing value at the key; writing the same value to the same key again gives the same result. ' +
       'Returns "OK" on success; returns an error if the instance_id is invalid or the instance is paused. ' +
-      'Value can be a string or a JSON-serialized object. Optionally set a TTL in seconds (omit for no expiry). ' +
-      'Use cache_mset instead for setting multiple keys in a single pipeline round-trip. ' +
-      'Use cache_stream_set instead for caching LLM token streams (ordered string chunks).',
+      'Value can be a string or a JSON-serialized object. Optionally set a TTL in seconds (omit for no expiry).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -216,10 +212,9 @@ const TOOLS = [
       'Read-only — no side effects. ' +
       'Returns an array of objects, each with: key, value, similarity_score (0–1), and namespace. ' +
       'Returns an empty array if no entries meet the similarity threshold. ' +
-      'Requires OPENAI_API_KEY (or compatible provider) and CACHLY_VECTOR_URL; every tier includes a vector token. ' +
-      'Embeddings are computed server-side and never leave Germany (pgvector HNSW index). ' +
+      'Embeddings are computed server-side by cachly in the EU (pgvector HNSW index). ' +
       'Example: "find all cached responses about password reset" or "what did we answer about pricing?". ' +
-      'Use cache_get for exact key lookup; use smart_recall for brain lessons.',
+      'For exact key lookup see cache_get; for brain lessons see smart_recall.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -538,7 +533,7 @@ const TOOLS = [
       '(one line: WHY the previous version was wrong) — without it the update is rejected. ' +
       'A conflicting outcome triggers a contradiction warning. ' +
       'Example: learn_from_attempts(topic="deploy:api", outcome="success", ' +
-      'what_worked="PORT 3095 SERVES WHISPER — nohup docker compose up -d", severity="critical")',
+      'what_worked="RUN MIGRATIONS BEFORE ROLLING PODS", severity="critical")',
     inputSchema: {
       type: 'object',
       properties: {
@@ -830,7 +825,7 @@ const TOOLS = [
       'Records what was accomplished, files changed, and lesson count. ' +
       'The next session_start will show this summary as "Last session". ' +
       'Call this when ending a work session, before going idle, or before summarizing. ' +
-      'Ambient Learning: if workspace_path is provided, reads git log since session start and auto-learns from commits.',
+      'Ambient Learning (local package only): if workspace_path is provided, the local server reads the git log since session start and learns from commits. The remote server cannot read local files and ignores workspace_path.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1491,7 +1486,7 @@ const TOOLS = [
     name: 'brain_doctor',
     description:
       'Check the health of your AI Brain and get actionable recommendations. ' +
-      'Reports: lesson count, context entries, last session age, open failures, quality score, effective IQ boost, stale index. ' +
+      'Reports: lesson count, context entries, last session age, open failures, quality score, stale index. ' +
       'Returns a prioritized list of issues with fix instructions.',
     inputSchema: {
       type: 'object',
@@ -1876,13 +1871,12 @@ const TOOLS = [
       'Root Cause Analysis through memory: given a problem description, traces the causal chain ' +
       'from root cause through intermediate failures to the current symptom, then surfaces the ' +
       'exact solution that worked before. Read-only — does not modify any stored data. ' +
-      'Requires prior learning: brain must have lessons stored via learn_from_attempts or brain_from_git. ' +
+      'Requires prior learning: the Brain must already hold lessons saved via learn_from_attempts. ' +
       'Returns an ordered chain of concepts with confidence scores plus the matching solution; ' +
       'returns an empty chain with a message if no causal path is found. ' +
       'Example: causal_trace(problem="auth breaks after restart") → ' +
       '"Root: k8s:namespace-terminating → keycloak:jwks-race → Solution: PollUntilContextTimeout 3min". ' +
-      'Use recall_best_solution for direct topic lookup, syndicate_search for community patterns, ' +
-      'and causal_trace when you have a symptom and need the full root-cause chain.',
+      'For a direct topic lookup see recall_best_solution; causal_trace starts from a symptom and returns the full root-cause chain.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2085,10 +2079,10 @@ const TOOLS = [
     name: 'brain_predict',
     description:
       'READ-ONLY — no side effects, no writes, no external network calls. ' +
-      'Predictive Pre-fetch Engine (PPE): given your current context, reads the CKG in your Redis instance ' +
+      'Predictive Pre-fetch Engine (PPE): given your current context, reads the causal knowledge graph (CKG) in your Brain ' +
       'to predict likely failures and return the highest-confidence fixes. ' +
       '"Pre-load" means results are returned inline — nothing is cached or persisted. ' +
-      'Requires a valid instance_id (your Redis brain). No rate limits. ' +
+      'Requires a valid instance_id (your Brain). No rate limits. ' +
       'Call at session start when working on a specific feature or debugging area. ' +
       'Set scope="org" to widen prediction across your whole organisation — surfaces ' +
       'cross-team risks ("failed 3× across 2 other teams") from the Org Knowledge Graph, ' +
@@ -2120,7 +2114,7 @@ const TOOLS = [
       '(ranked by confidence), the concrete steps that fixed them before (with commands), ' +
       'and a pre-flight checklist. Where brain_predict answers "what might fail?", ' +
       'brain_plan answers "what should I do, in what order?". ' +
-      'Requires a valid instance_id (your Redis brain). Call before starting non-trivial work.',
+      'Requires a valid instance_id (your Brain). Call before starting non-trivial work.',
     inputSchema: {
       type: 'object',
       properties: {
