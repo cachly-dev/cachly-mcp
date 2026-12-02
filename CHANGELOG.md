@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.22] – 2026-12-02 — *"Ready for the Claude directory."*
+
+- **Plugin name**: the Claude Code plugin now shows as "cachly" (id `cachly-brain` unchanged, so installs keep working). Description in `plugin.json` and `marketplace.json`: "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted."
+- **Remote server (mcp.cachly.dev)**: the phrase "never guess one" for `instance_id` is gone from `smart_recall` and `learn_from_attempts`; it now says what the server does ("the Brain of the signed-in account"). The local stdio server keeps its wording unchanged.
+- **HTTP errors**: an error without text now returns a specific message instead of an empty one.
+- **Test**: the pattern list for imperative wording in remote tool texts is wider (NEVER, DO NOT, FIRST STEP, LAST STEP, "before you edit", "never guess").
+
 ## [0.11.21] – 2026-12-02 — *"Every tool says what it does to your data."*
 
 - **All 124 tools now carry MCP tool annotations**: a `title`, `readOnlyHint`, `destructiveHint` (when not read-only), `idempotentHint` (where a repeated call changes nothing more) and `openWorldHint`. Before, only the 27 tools of the default catalog had them; the other 97 had none, so a full catalog (`CACHLY_ALLE_WERKZEUGE=1`) showed them without, which the Anthropic Connectors Directory flags.

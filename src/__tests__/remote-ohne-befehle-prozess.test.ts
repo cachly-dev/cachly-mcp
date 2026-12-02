@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const tsx = fileURLToPath(new URL('../../node_modules/tsx/dist/cli.mjs', import.meta.url));
 const einstieg = fileURLToPath(new URL('../index.ts', import.meta.url));
-const BEFEHL = /\b(MUST|ALWAYS|REQUIRED)\b|Call (it|this)\b|before (you )?read/;
+const BEFEHL = /\b(MUST|ALWAYS|REQUIRED|NEVER|DO NOT|FIRST STEP|LAST STEP)\b|\b(Call|Run|Invoke) (it|this|me)\b|before (you )?(read|edit)|never guess/;
 const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'abnahme-befehle', version: '1' } } };
 const ruhig = {
   CACHLY_UPDATE_CHECK: 'false',

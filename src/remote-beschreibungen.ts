@@ -12,7 +12,7 @@ export const REMOTE_BESCHREIBUNGEN: Readonly<Record<string, string>> = {
   smart_recall:
     'Returns the fixes, decisions and pitfalls this team already learned that match a one-line task description, e.g. smart_recall("fix login redirect loop"). ' +
     'Useful at the start of a coding task, ahead of file reads and edits. Finds lessons by meaning, not exact words. ' +
-    'instance_id may be omitted (never guess one). Falls back to remember_context keys if no semantic match is found.',
+    'instance_id is optional: the server uses the Brain of the signed-in account. Falls back to remember_context keys if no semantic match is found.',
 
   recall_best_solution:
     'Returns the best known solution for a topic from past lessons: the most recent successful lesson, with a confidence indicator. ' +
@@ -39,7 +39,7 @@ export const REMOTE_BESCHREIBUNGEN: Readonly<Record<string, string>> = {
 
   learn_from_attempts:
     'Stores a lesson after a non-trivial task (deploy, debug, fix, decision); future sessions recall it. ' +
-    'instance_id may be omitted (never guess one). If the topic already exists, the write is an UPDATE and needs `grund` (one line: why the previous version was wrong); without it the update is rejected. ' +
+    'instance_id is optional: the server uses the Brain of the signed-in account. If the topic already exists, the write is an UPDATE and needs `grund` (one line: why the previous version was wrong); without it the update is rejected. ' +
     'A conflicting outcome triggers a contradiction warning. ' +
     'Example: learn_from_attempts(topic="deploy:api", outcome="success", what_worked="PORT 3095 SERVES WHISPER — nohup docker compose up -d", severity="critical")',
 

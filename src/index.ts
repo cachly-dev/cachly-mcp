@@ -5982,7 +5982,7 @@ if (httpPort) {
               process.stderr.write(`cachly-mcp HTTP (2026-07-28): ${(err as Error).message}\n`);
               if (!res.headersSent) {
                 res.writeHead(500, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message }, id: null }));
+                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message || 'The cachly MCP server could not process this request (protocol 2026-07-28).' }, id: null }));
               }
             }
             return;
@@ -6015,7 +6015,7 @@ if (httpPort) {
             process.stderr.write(`cachly-mcp HTTP: ${(err as Error).message}\n`);
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: (err as Error).message }));
+              res.end(JSON.stringify({ error: (err as Error).message || 'The cachly MCP server could not process this request.' }));
             }
           }
         };
