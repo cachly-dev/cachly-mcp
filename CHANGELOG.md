@@ -7,6 +7,13 @@
 
 ---
 
+## [0.11.41] – 2026-12-02 — *"A rewritten lesson no longer shows its old summary."*
+
+- **Stale plain-language summary gone**: when a lesson was overwritten (`learn_from_attempts` with the same topic, `team_learn`, API `Learn`), the 📖 summary of the OLD text stayed in `lesson:human:<topic>` and was shown above the new text ("9 / 19 EUR" over "15 / 29 EUR"). Cause: nobody deleted it on overwrite. Now the overwrite deletes it under both key forms (`lesson:human:` and `cachly:lesson:human:`), and the summary carries a hash of the `what_worked` it was written for; on read it is shown (and used for search) only if the hash matches. Summaries from before this change have no hash and stay visible.
+- **`smart_recall` shows the age of each lesson hit** ("· today", "· yesterday", "· 12d ago", from `ts`, `timestamp` or `updated`), so competing lessons (old and new prices) can be told apart. Nothing is shown when the lesson has no readable time. Display only: the ranking is unchanged.
+- The summary lookup now tries the form the API writes first and the namespaced form second (it was reported as a duplicate lookup; the two keys were already different).
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.40] – 2026-12-02 — *"Tool texts match what the server does."*
 
 - **Tool descriptions only**, no behaviour change. `semantic_search`: no `OPENAI_API_KEY`, no country; embeddings are computed by cachly in the EU. `brain_predict` and `brain_plan` say "your Brain" instead of naming the storage engine. `brain_doctor`: "effective IQ boost" removed (not measurable).

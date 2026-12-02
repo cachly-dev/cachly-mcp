@@ -1,4 +1,5 @@
 import { merkeVorfassung } from '../vorfassungen.js';
+import { altersMarke, leseKlartextSchicht, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { gitLesen, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
 import { createRequire } from 'node:module';
 import { istMehrmandant } from '../remote-zugang.js';
@@ -1704,6 +1705,8 @@ async function handleBrainToolInner(
         bestGeschrieben = true;
       }
       if (schutzAktiv && bestGeschrieben) await vormerken(redis, topic);
+      // Neuer Text: Klartext-Zusammenfassung des alten Textes weg (beide Schluesselformen).
+      if (bestGeschrieben && existingRaw) await loescheKlartextSchicht(redis, topic);
 
       // Die ALTE Seite der Ersetzung markieren — erst wenn die neue wirklich
       // im Bestand liegt. Der Abruf verdraengt sie dann und nennt die
@@ -3999,14 +4002,13 @@ async function handleBrainToolInner(
               const vorschau = kompakt
                 ? recallVorschau(r.key, r.content, 300)
                 : recallVorschau(r.key, r.content, RECALL_VOLLTEXT_ZEICHEN, 300);
-              lines.push(kompakt ? `  **${label}**` : `  **${label}** _(${scorePart})_`);
+              const alterMulti = r.key.startsWith('cachly:lesson:best:') ? altersMarke(r.content) : '';
+              lines.push(kompakt ? `  **${label}**${alterMulti}` : `  **${label}**${alterMulti} _(${scorePart})_`);
               // Lesbares Brain (docs/produkt/team-puls.md P1): plain-language layer
               // stored at lesson:human:<topic> — display-only, ranking untouched.
               if (r.key.startsWith('cachly:lesson:best:')) {
-                const hRaw = (await redis.get(r.key.replace('lesson:best:', 'lesson:human:')).catch(() => null))
-                  ?? (await redis.get(r.key.replace('cachly:lesson:best:', 'lesson:human:')).catch(() => null));
-                const h = hRaw ? safeJsonParse<{ title?: string; summary?: string }>(hRaw, {}) : {};
-                if (h.title) lines.push(`  📖 **${h.title}** — ${h.summary ?? ''}`);
+                const h = await leseKlartextSchicht(redis, r.key, r.content);
+                if (h?.title) lines.push(`  📖 **${h.title}** — ${h.summary ?? ''}`);
               }
               {
                 const geaendert = geaenderteDateien.get(r.key);
@@ -4030,6 +4032,8 @@ async function handleBrainToolInner(
               if (ld.author) authorBadge = ` · 👤 ${ld.author}`;
             }
             const contextBadge = r.contextBoost ? ` · 📁 context match` : '';
+            // Alter je Lektion (nur Anzeige): bei widerspruechlichen Treffern sieht die KI, welcher neuer ist.
+            const alterBadge = r.key.startsWith('cachly:lesson:best:') ? altersMarke(r.content) : '';
             const scorePart = r.matchType === 'hybrid'
               ? `BM25: ${(r.bm25Score ?? 0).toFixed(2)}, sem: ${((r.semScore ?? 0) * 100).toFixed(0)}%, 🔀 hybrid`
               : r.matchType === 'semantic'
@@ -4048,8 +4052,8 @@ async function handleBrainToolInner(
               && !istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })
               ? ' · ⚠️ no evidence' : '';
             lines.push(kompakt
-              ? `**${label}**${ohneBelegMarke}`
-              : `**${label}**${authorBadge}${contextBadge} _(${scorePart})_${ohneBelegMarke}`);
+              ? `**${label}**${alterBadge}${ohneBelegMarke}`
+              : `**${label}**${authorBadge}${contextBadge}${alterBadge} _(${scorePart})_${ohneBelegMarke}`);
             // Entscheidungs-Gedaechtnis (WOW #2): eine gemerkte Entscheidung
             // steht VOR dem Auszug — sie ist der Grund, warum diese Lektion
             // mehr ist als ein aehnlicher Text.
@@ -4061,10 +4065,8 @@ async function handleBrainToolInner(
             }
             // Lesbares Brain (docs/produkt/team-puls.md P1): plain-language layer.
             if (r.key.startsWith('cachly:lesson:best:')) {
-              const hRaw = (await redis.get(r.key.replace('lesson:best:', 'lesson:human:')).catch(() => null))
-                ?? (await redis.get(r.key.replace('cachly:lesson:best:', 'lesson:human:')).catch(() => null));
-              const h = hRaw ? safeJsonParse<{ title?: string; summary?: string }>(hRaw, {}) : {};
-              if (h.title) lines.push(`📖 **${h.title}** — ${h.summary ?? ''}`);
+              const h = await leseKlartextSchicht(redis, r.key, r.content);
+              if (h?.title) lines.push(`📖 **${h.title}** — ${h.summary ?? ''}`);
             }
             {
               // Golem 28.11.2026: Dateien der Lektion seit dem Schreiben geaendert?

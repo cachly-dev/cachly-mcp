@@ -24,6 +24,7 @@ import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, ist
 // Stufe 2 (PR 2): Rolle aus der API statt aus dem Hash; Mitglieder schreiben ueber die API.
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, bestaetigeUeberApi, ROLLEN_SEITE, type RollenAuskunft } from '../rolle.js';
 import { kontoSchluessel } from '../konto-bereich.js';
+import { loescheKlartextSchicht } from '../lesbare-schicht.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -554,6 +555,8 @@ export async function handleTeamTool(
       await merkeVorfassung(redisTL, topic, JSON.stringify(lesson));
       if (outcome === 'success') {
         await redisTL.set(`cachly:lesson:best:${topic}`, JSON.stringify(lesson));
+        // Neuer Text: Klartext-Zusammenfassung des alten Textes weg (beide Schluesselformen).
+        await loescheKlartextSchicht(redisTL, topic);
         // Eigener und fremde Prozesse sehen die neue Lektion sofort im Wortbestand (search.ts).
         await meldeBestandsAenderung(redisTL);
         // Vermerk fuer die Vektoren (02.12.2026, Befund Antigravity): dieser Weg schrieb
