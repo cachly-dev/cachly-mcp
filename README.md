@@ -159,7 +159,7 @@ This adds the tools only. For lessons before each prompt in Claude Code, use the
   `X-Cachly-Instance: <instance id>` (see https://cachly.dev/instances).
 - The server never decides who may see a Brain: the cachly API checks your key on every new
   connection (at least every 10 minutes). A revoked key stops working within 10 minutes.
-- Only the core tools run remotely: the remote address lists 23 entries, not the 27 of the local package. `index_project`, `brain_from_git` and `autopilot` read files on
+- Only the core tools run remotely: the remote address lists 24 entries, not the 28 of the local package. `index_project`, `brain_from_git` and `autopilot` read files on
   your machine and run only in the local package (`npx @cachly-dev/mcp-server@latest autopilot`).
 - Without the header the server lists the tools (for directory checks) and answers tool calls with
   these steps.
@@ -317,11 +317,11 @@ examples.
 
 Everything below is for looking things up. The long tables open with a click.
 
-### MCP Tools (125 total, 27 listed by default)
+### MCP Tools (125 total, 28 listed by default)
 
-Your editor sees 27 entries by default: the daily tools (26 of them) and one dispatcher,
-`cachly_tool`. This is on purpose. The full list of 124 costs about 28,000 tokens in every
-request. The 27 listed entries cost about 8,000. All other tools (98 of them) run through
+Your editor sees 28 entries by default: the daily tools (27 of them) and one dispatcher,
+`cachly_tool`. This is on purpose. The full list of 125 costs about 28,000 tokens in every
+request. The 28 listed entries cost about 8,500. All other tools (97 of them) run through
 the dispatcher:
 
 ```
@@ -330,7 +330,7 @@ cachly_tool(tool: "team_roster", describe: true)  get its schema first
 ```
 
 Every tool stays reachable. The server dispatches by name, so `team_roster` called directly
-still works. Set `CACHLY_ALLE_WERKZEUGE=1` to list all 124. Set `CACHLY_PROFILE=lean` to
+still works. Set `CACHLY_ALLE_WERKZEUGE=1` to list all 125. Set `CACHLY_PROFILE=lean` to
 list 8 plus `cachly_tool`, or `CACHLY_PROFILE=recall` to list the 3 read-only tools.
 <details>
 <summary><b>All tools by area</b></summary>
@@ -648,7 +648,7 @@ backend on every editor start.
 | `CACHLY_BRAIN_INSTANCE_ID` | none | Default Brain UUID. Optional, it is resolved automatically |
 | `CACHLY_API_URL` | `https://api.cachly.dev` | Override for a self-hosted backend |
 | `CACHLY_EMBED_PROVIDER` | automatic | Name an embedding provider yourself (see above) |
-| `CACHLY_ALLE_WERKZEUGE` | unset | Set to `1` to list all 125 tools instead of 27 |
+| `CACHLY_ALLE_WERKZEUGE` | unset | Set to `1` to list all 125 tools instead of 28 |
 | `CACHLY_PROFILE` | unset | `lean` lists 8 tools plus `cachly_tool`, `recall` lists the 3 read-only tools |
 | `CACHLY_UPDATE_CHECK` | on | Set to `false` to stop the version check. It asks `registry.npmjs.org` for the newest version number of this package, at most once a day, with a 2-second limit |
 | `CACHLY_NO_TELEMETRY` | unset | Set to `1` to disable usage pings. They carry up to 80 characters of `smart_recall` queries. Your API key travels only in the `Authorization` header; the API verifies it before it counts the event for your account |

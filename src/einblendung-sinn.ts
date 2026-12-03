@@ -14,6 +14,7 @@
 
 import { entpacke, kosinus } from './bedeutung.js';
 import { istMarkiert } from './verdacht-marke.js';
+import { istPostfachThema } from './postfach-thema.js';
 import { istTeamweit } from './utils.js';
 import type { EinblendLektion } from './einblendung-kern.js';
 import {
@@ -77,7 +78,7 @@ export function sinnTreffer<L extends EinblendLektion>(
   if (!Array.isArray(frage) || frage.length === 0 || plaetze <= 0) return [];
   const alle: SinnTreffer<L>[] = [];
   for (const l of lektionen) {
-    if (istMarkiert(l) || !istTeamweit(l as { visibility?: string; group?: unknown })) continue;
+    if (istMarkiert(l) || istPostfachThema(l.topic) || !istTeamweit(l as { visibility?: string; group?: unknown })) continue;
     const vek = vektoren[String(l.topic ?? '')];
     if (!vek) continue;
     let naehe = -2;

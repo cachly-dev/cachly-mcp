@@ -49,6 +49,7 @@ import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
 import { istMarkiert } from './verdacht-marke.js';
 import { istTeamweit } from './utils.js';
 import { istBlossesThema } from './blosses-thema.js';
+import { istPostfachThema } from './postfach-thema.js';
 import { regelBlock, type RegelStand } from './firmenregeln.js';
 import { leserText as leserTextZuschnitt } from './seltenheitsbestand.js';
 import { mischeMitLeser } from './leser.js';
@@ -772,7 +773,9 @@ function sitzungsLektionen(alle: EinblendLektion[]): string {
   // Eine beim Speichern als verdaechtig markierte Lektion kommt nicht von selbst in den
   // Kontext (verdacht-marke.ts). Dieselbe Regel wie in Einblendbestand, hier fuers Briefing:
   // auch nur Teamweites (12.11.2026), der Hook weiss nicht, wer fragt.
-  const lessons = alle.filter((l) => !istMarkiert(l) && istTeamweit(l as { visibility?: string; group?: unknown }));
+  // Post kommt ueber den 📬-Block, nie als Lektion (postfach-thema.ts, Welle B).
+  const lessons = alle.filter((l) => !istMarkiert(l) && !istPostfachThema(l.topic)
+    && istTeamweit(l as { visibility?: string; group?: unknown }));
   if (!lessons.length) return '';
   const sinnvoll = lessons.filter((l) => {
     const topic = String(l.topic ?? '');

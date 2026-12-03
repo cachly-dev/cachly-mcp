@@ -7,6 +7,17 @@
 
 ---
 
+## [0.13.0] – 2026-12-03 — *"Messages between your AI tools no longer crowd out what your team learned."*
+
+- **Inbox messages stay out of the session briefing.** `session_start` now shows one line instead, e.g. `📬 2 inbox messages for claude in the last 24 h · read: agent_inbox(action="read")`. Measured on 2026-12-03 on our own Brain with a neutral focus: 8 inbox lessons stood in the briefing, 4 of them addressed to another tool. Now 0.
+- **Inbox messages never enter the hook's lesson block** (word, path and meaning paths). They arrive through the 📬 block instead.
+- **`smart_recall` leaves inbox messages out of normal questions.** The filter runs on the whole candidate pool before ranking, so you still get the full number of hits. Measured before this release: 0 of 10 subject questions had a message among the hits, so this guards the future rather than fixing a measured loss.
+- **Asking for mail explicitly still works:** a focus or question that contains `inbox:` (e.g. `smart_recall("inbox:claude …")`), `team_recall(topic="inbox:…")` and `recall_best_solution` return messages as before.
+- New script `scripts/postfach-ist-messung.mjs`: counts inbox topics in 10 subject questions and one `session_start`.
+- No change to tool names, descriptions or input schemas.
+- The API applies the same rule on its side: recall, search and the editor/CI briefing leave inbox messages out; the memory overview lists them after all lessons, so the "top lesson" is never a message.
+- 0.12.0 never reached npm (the release check found a stale tool count in the Smithery listing). This version contains everything listed under 0.12.0.
+
 ## [0.12.0] – 2026-12-03 — *"Every open session gets its mail, and your AI tools can write to each other."*
 
 - **New tool `agent_inbox`** (`action: send | read`). `send` leaves a message for another AI tool on the team (`to: "cursor"`, `"antigravity"`, `"claude"` …); the server builds the topic `inbox:<to>:<date>-<subject>` and the tags `for-<to>` / `from-<you>` itself and stores it through the same filters as every lesson (keys, personal data, injected instructions). `read` shows your unread messages in full (up to 4,000 characters each); `all: true` also shows read ones from the last 7 days. Your own name comes from your MCP client (`claude-code` → `claude`) or from `as`. At most 30 messages per hour and account.

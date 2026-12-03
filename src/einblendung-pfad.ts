@@ -13,6 +13,7 @@
 import { torWoerter, zaehleBelege, type EinblendLektion } from './einblendung-kern.js';
 import { lektionsText } from './seltenheitsbestand.js';
 import { istMarkiert } from './verdacht-marke.js';
+import { istPostfachThema } from './postfach-thema.js';
 import { istTeamweit } from './utils.js';
 import { PFAD_EINBLENDUNG_MIN_BELEGE, PFAD_EINBLENDUNG_MIN_GUETE } from './rangfolge-stellschrauben.js';
 
@@ -131,7 +132,7 @@ export function pfadTreffer<L extends EinblendLektion>(
   const aus: PfadTreffer<L>[] = [];
   for (const l of lektionen) {
     const guete = pfadGuete(fragePfade, l.file_paths);
-    if (guete < minGuete || istMarkiert(l) || !istTeamweit(l as { visibility?: string; group?: unknown })) continue;
+    if (guete < minGuete || istMarkiert(l) || istPostfachThema(l.topic) || !istTeamweit(l as { visibility?: string; group?: unknown })) continue;
     const belege = zaehleBelege(tokens, lektionsText(l as Record<string, unknown>).toLowerCase());
     if (belege >= minBelege) aus.push({ lektion: l, guete, belege });
   }

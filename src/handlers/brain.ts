@@ -144,7 +144,9 @@ import {
   ZWEIT_MODELL, ZWEIT_GEWICHT, ZWEIT_MINDESTDECKUNG, NAHDUPLIKAT_SCHWELLE,
   LESER_TIEFE, SINN_LOKAL_HINWEIS_SCHWELLE, SINN_LOKAL_HINWEIS_ANZAHL,
 } from '../rangfolge-stellschrauben.js';
-import { ermittleQuelle, quelleZeile, type LektionsQuelle } from '../herkunft.js';
+import { clientName, ermittleQuelle, quelleZeile, type LektionsQuelle } from '../herkunft.js';
+import { fragtNachPost, istPostfachThema, postfachZeile } from '../postfach-thema.js';
+import { absenderAusClient } from './postfach.js';
 import { doppelHinweis, KEINE_NACHBARN, leseDoppelKandidaten, mitFrist, nahHinweis, pruefeNachbarn, type NachbarErgebnis } from '../doppel-kandidat.js';
 import { merkeRecall, sitzungsKosten, vergissSitzungsKosten, kostenZeilen } from '../sitzungs-kosten.js';
 
@@ -3538,9 +3540,14 @@ async function handleBrainToolInner(
       // Filter private lessons (recall_best_solution only) + enforce team scopes:
       // group-scoped lessons surface only for members of that group (admins see all).
       const markierteTreffer: string[] = [];
+      // Post ist Post (postfach-thema.ts, Welle B): Nachrichten verdraengen kein
+      // Fachwissen. Gefiltert im ganzen Kandidatenkreis, vor Reihung und Schnitt,
+      // damit die Trefferzahl voll bleibt. Wer nach inbox: fragt, bekommt sie (E7).
+      const postGefragt = fragtNachPost(query);
       const sichtbareTreffer = [...hybridMap.values()]
         .filter(r => {
           if (!r.key.startsWith('cachly:lesson:best:')) return true;
+          if (!postGefragt && istPostfachThema(r.key.slice('cachly:lesson:best:'.length))) return false;
           // Unlesbar heisst NEIN. safeJsonParse(x, {}) gab bei kaputtem JSON
           // ein leeres Objekt zurueck — und undefined !== 'private', also
           // waere eine private Lektion mit beschaedigtem Datensatz HERAUS
@@ -4287,6 +4294,12 @@ async function handleBrainToolInner(
       // smart_recall sie laengst als "hidden — replaced by" fuehrte. Ist die
       // Nachfolgerin geloescht, gilt die alte Fassung wieder (wie im Abruf).
       const vorhandeneThemen = new Set(lessonKeys.map(k => k.slice('cachly:lesson:best:'.length)));
+      // Post ist Post (postfach-thema.ts, Welle B): Nachrichten zwischen KI-Werkzeugen
+      // stehen in keinem Abschnitt des Briefings, nur als EINE Zeile. Gemessen 03.12.2026:
+      // 8 Postfach-Lektionen im Briefing (neutraler Fokus), 4 davon an ein anderes
+      // Werkzeug. Ausnahme: der Fokus fragt selbst nach inbox:.
+      const postImBriefing = fragtNachPost(focus);
+      const briefingPost: Lesson[] = [];
       if (lessonKeys.length > 0) {
         const raws = await redis.mget(...lessonKeys);
         for (const raw of raws) {
@@ -4295,6 +4308,7 @@ async function handleBrainToolInner(
           if (!sichtbarFuer(l, briefingFragender, true)) continue;
           briefingSichtbar.add(l.topic);
           if (istMarkiert(l)) { markierteAusgelassen++; continue; }
+          if (!postImBriefing && istPostfachThema(l.topic)) { briefingPost.push(l); continue; }
           // Blosse Kategorie-Themen ("code:", "deploy:") sind ueberschriebene Reste, kein
           // Wissen — dieselbe Regel wie die Prompt-Einblendung (blosses-thema.ts).
           if (istBlossesThema(l.topic)) continue;
@@ -4345,6 +4359,7 @@ async function handleBrainToolInner(
       const lines: string[] = [`🧠 **Session Briefing**${providerLabel}`, ''];
       // Fristen ganz oben, unabhaengig vom Fokus (02.12.2026).
       lines.push(...fristZeilen(lessons as unknown as FristLektion[]));
+      lines.push(...postfachZeile(briefingPost, absenderAusClient(clientName())));
       if (streakMessage) lines.push(streakMessage, '');
       lines.push(...await raumZeile(redis));
 
@@ -5067,7 +5082,9 @@ async function handleBrainToolInner(
           const l = safeJsonParse<SummaryLesson & { visibility?: string; group?: unknown } | null>(raw ?? null, null);
           if (!sichtbarFuer(l, zusammenfassungFragender, true)) continue;
           // Markierte Lektionen (tuersteher:verdacht) und blosse Kategorie-Themen kommen nicht
-          // von selbst in den Kontext.
+          // von selbst in den Kontext. Post auch nicht, ausser der Fokus fragt nach inbox:
+          // (postfach-thema.ts, Welle B).
+          if (!fragtNachPost(focus) && istPostfachThema(l?.topic)) continue;
           if (!istMarkiert(l) && !istBlossesThema(l.topic)) lessons.push(l);
         }
       }
