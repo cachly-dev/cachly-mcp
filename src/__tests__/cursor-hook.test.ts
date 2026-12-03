@@ -362,6 +362,8 @@ function umfeld(extra: Record<string, string> = {}): Record<string, string> {
     CACHLY_API_URL: apiUrl,
     // Ohne Kontrollgruppe und Erkundung (vitest.config.ts), sonst fiele die Ausgabe je Lauf anders aus.
     CACHLY_LERNEN: '0',
+    // KI-Postfach aus wie in vitest.config.ts: die frische Umgebung erbt den Schalter nicht.
+    CACHLY_POSTFACH: '0',
     ...extra,
   };
 }

@@ -51,7 +51,10 @@ export default defineConfig({
     // Viele Tests bauen die Instanz-Kennung aus der Prozessnummer — mit Lernen
     // fiele dieselbe Frage in jedem Lauf anders aus. Tests des Lernens setzen
     // ihre Einstellungen ausdruecklich (src/__tests__/lernen.test.ts).
-    env: { CACHLY_LERNEN: '0' },
+    // KI-Postfach (src/postfach.ts) ebenso aus: sonst fragt jeder Hook-Test nach Post und
+    // laesst je Test-Instanz einen Gelesen-Zeiger in os.tmpdir() liegen (gezaehlt 03.12.2026:
+    // rund 60 Dateien je Lauf der Suite). Die Postfach-Tests schalten es ausdruecklich an.
+    env: { CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0' },
     isolate: true,
     poolOptions: {
       threads: {

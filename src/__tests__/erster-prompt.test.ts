@@ -166,7 +166,7 @@ function umfeld(extra: Record<string, string>): Record<string, string> {
   // Kontrollgruppe (keine Einblendung) — die Instanz ist je Lauf eine andere.
   return {
     ...env, HOME: heim, USERPROFILE: heim, CLAUDE_PROJECT_DIR: projekt, CLAUDE_PLUGIN_ROOT: pluginDir,
-    CACHLY_API_URL: g.url, CACHLY_LERNEN: '0', ...extra,
+    CACHLY_API_URL: g.url, CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0', ...extra,
   };
 }
 

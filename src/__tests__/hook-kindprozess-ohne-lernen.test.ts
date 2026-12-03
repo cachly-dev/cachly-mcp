@@ -48,4 +48,13 @@ describe('Hook-Buendel als Kindprozess: Lernen aus', () => {
       .map((f) => relative(SRC, f));
     expect(ohne, 'diesen Tests fehlt CACHLY_LERNEN: "0" in der Umgebung des Kindprozesses').toEqual([]);
   });
+
+  // KI-Postfach (03.12.2026): ohne den Schalter fragt jedes Kind nach Post und laesst je
+  // Test-Instanz einen Gelesen-Zeiger in os.tmpdir() liegen (gezaehlt: 6 Dateien je Lauf).
+  it('jeder davon setzt CACHLY_POSTFACH', () => {
+    const ohne = betroffen
+      .filter((f) => !readFileSync(f, 'utf8').includes('CACHLY_POSTFACH'))
+      .map((f) => relative(SRC, f));
+    expect(ohne, 'diesen Tests fehlt CACHLY_POSTFACH: "0" in der Umgebung des Kindprozesses').toEqual([]);
+  });
 });

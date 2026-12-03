@@ -7,6 +7,14 @@
 
 ---
 
+## [0.11.44] – 2026-12-03 — *"Messages from your other AI tools arrive with your next prompt."*
+
+- **New: inbox in the prompt hook.** When another AI tool or a teammate stores a lesson under `inbox:<tool>:<date>-<keyword>` (for Claude Code: `inbox:claude:…`), the UserPromptSubmit hook shows it with the next prompt as a framed 📬 block: sender, time, topic and the first 300 characters. Each message appears once per machine and tool; messages older than 24 hours are left to the session start.
+- **Read by fixed prefix and time, never by meaning.** New API route `GET /api/v1/instances/:id/postfach?an=<tool>&seit=<time>` (team-wide, unflagged lessons only). Measured on 2026-12-03: a meaning-based search found 2 of 5 inbox messages.
+- **Cost:** one request in parallel with the rest of the hook, at most every 15 s, 4 s timeout; after an error the hook waits 60 s. The timeout is 4 s because ranking the local lesson stock blocks the event loop for about 1.2 s, so the reply is read late: with 1.5 s the request was cancelled before its answer was read. Keys in a message are masked, and the block is framed as data, not instructions.
+- Turn it off with `CACHLY_POSTFACH=0`.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.11.43] – 2026-12-03 — *"Your private lessons stay out of unrelated answers."*
 
 - **`smart_recall` shows a private or group lesson under "From your rooms" only when it covers at least a third of the question's key words.** Until now one shared word was enough, so long private lessons (a CV, receipts) showed up under questions about npm workflows or deploys because they contain everyday words like "version" or "provider". Measured on the 10 room lessons of one Brain and 27 questions: unrelated questions with a room hit went from 9 of 13 to 0 of 13; the wanted lesson is still found for 14 of 14 targeted questions.

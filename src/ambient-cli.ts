@@ -31,6 +31,7 @@ import {
 } from './einblendung.js';
 import { holeRegeln, merkeRegelLieferung, REGEL_HOOK_MS, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
 import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, wissensAbrufMitFetch, wissensPlatz, wissensSucheMitApi } from './wissenssuche.js';
+import { holePostfach, type PostfachErgebnis } from './postfach.js';
 
 /** The subset of the Claude Code hook payload we care about. */
 export interface HookPayload {
@@ -225,6 +226,7 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     if (!deps.cfg.jwt || !deps.cfg.instanceId) return '';
 
     let kontext = '';
+    let post: PostfachErgebnis | null = null;
     if (event === 'SessionStart') {
       // Fetch fresh — this warms the stock for every prompt of the session.
       // Die Firmenregeln kommen parallel zum Bestand (hoechstens 4 s, wie das Wissen im Prompt) und stehen zuerst.
@@ -238,6 +240,11 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     } else {
       const query = recallQueryFor(payload);
       if (query === null) return '';
+      // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
+      // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
+      const postfach = event === 'UserPromptSubmit'
+        ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn })
+        : Promise.resolve(null);
       // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
       // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.
       const wissen = event === 'PreToolUse'
@@ -255,11 +262,12 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
         editor: deps.editor,
         fetchFn: deps.fetchFn,
       });
-      // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Wissen, dann Lektionen.
+      // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Post, dann Wissen, dann Lektionen.
       const platz = await wissen;
+      post = await postfach;
       // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler'.
       const wissenText = platz?.text || (platz?.stand === 'fehler' ? WISSEN_FEHLER_HINWEIS : '');
-      kontext = wissenText ? [wissenText, r.kontext].filter(Boolean).join('\n\n') : r.kontext;
+      kontext = [post?.text, wissenText, r.kontext].filter(Boolean).join('\n\n');
     }
     if (!kontext) return '';
     try {
@@ -267,7 +275,10 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     } catch {
       // ledger is telemetry — never block the injection over it
     }
-    return hookAusgabe(event, kontext);
+    const ausgabe = hookAusgabe(event, kontext);
+    // Erst jetzt gilt die Post als zugestellt: sie steht in der Ausgabe.
+    if (post?.text) post.quittieren();
+    return ausgabe;
   } catch {
     return '';
   }

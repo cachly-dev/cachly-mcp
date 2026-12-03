@@ -84,6 +84,8 @@ import {
 export * from './einblendung-kern.js';
 export { mischeMitLeser };
 export { belohnungMelden, lernenAuffrischen, lernEinstellungen, ARME } from './lernen.js';
+// KI-Postfach (03.12.2026): auch der Repo-Hook (tools/ambient-recall) holt die Post.
+export { holePostfach } from './postfach.js';
 
 /** Zugangsdaten der Einblendung. */
 export interface EinblendConfig {

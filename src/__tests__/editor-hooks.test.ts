@@ -551,7 +551,7 @@ function umfeld(extra: Record<string, string> = {}): Record<string, string> {
     if (v) env[k] = v;
   }
   // CACHLY_LERNEN=0: ohne Kontrollgruppe und Erkundung (vitest.config.ts), sonst fiele die Ausgabe je Lauf anders aus.
-  return { ...env, TEMP: temp, TMP: temp, TMPDIR: temp, HOME: heim, USERPROFILE: heim, CACHLY_API_URL: apiUrl, CACHLY_LERNEN: '0', ...extra };
+  return { ...env, TEMP: temp, TMP: temp, TMPDIR: temp, HOME: heim, USERPROFILE: heim, CACHLY_API_URL: apiUrl, CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0', ...extra };
 }
 
 /** Gemini setzt diese Variablen (docs/hooks/index.md, "Environment variables"). */
