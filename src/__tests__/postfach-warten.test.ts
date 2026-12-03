@@ -18,7 +18,7 @@ import { rmSync } from 'node:fs';
 import { runEinblendung } from '../ambient-cli.js';
 import { bestandPfad, sicherungsPfad } from '../einblendung.js';
 import { postfachLeser, type PostfachNachricht } from '../postfach.js';
-import { postfachKommando } from '../postfach-kommando.js';
+import { dauerAnzeige, postfachKommando } from '../postfach-kommando.js';
 import {
   leseDauer,
   wartePost,
@@ -210,6 +210,21 @@ describe('Befehlszeile', () => {
     expect(code).toBe(0);
     expect(aus).toContain(NACHRICHT.topic);
     expect(aus).toContain(wartenBefehl('claude', LESER));
+  });
+
+  it('Zeit um: Dauer lesbar, unter einer Minute nicht "0 min"', async () => {
+    expect(dauerAnzeige(1_000)).toBe('1 s');
+    expect(dauerAnzeige(90_000)).toBe('2 min');
+    expect(dauerAnzeige(30 * 60_000)).toBe('30 min');
+    expect(dauerAnzeige(8 * 3_600_000)).toBe('8 h');
+    const s = server(['stille']);
+    let aus = '';
+    const code = await postfachKommando(['warten', '--an', 'claude', '--leser', LESER, '--hoechstens', '1s'], {
+      umfeld, schreibe: async (t) => { aus += t; }, fehler: () => undefined,
+      warten: { fetchFn: s.fetchFn, elternLebt: () => true },
+    });
+    expect(code).toBe(0);
+    expect(aus).toContain('within 1 s. Not restarted.');
   });
 
   it('falsche Eingaben: Exit 2 mit Grund, ohne Netz', async () => {

@@ -29,6 +29,13 @@ export interface KommandoAbhaengigkeiten {
   warten?: Partial<WartenOptionen>;
 }
 
+/** "45 s", "30 min", "8 h". Vorher stand unter einer Minute "within 0 min". */
+export function dauerAnzeige(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))} s`;
+  if (ms % 3_600_000 === 0) return `${ms / 3_600_000} h`;
+  return `${Math.round(ms / 60_000)} min`;
+}
+
 function standardSchreibe(text: string): Promise<void> {
   return new Promise((resolve) => process.stdout.write(text, () => resolve()));
 }
@@ -72,7 +79,7 @@ export async function postfachKommando(argv: readonly string[], d: KommandoAbhae
       return 0;
     }
     if (r.art === 'zeit') {
-      await schreibe(`postfach warten: no message for ${an} within ${Math.round(hoechstensMs / 60_000)} min. Not restarted.\n`);
+      await schreibe(`postfach warten: no message for ${an} within ${dauerAnzeige(hoechstensMs)}. Not restarted.\n`);
       return 0;
     }
     return 0; // Elternprozess weg: niemand liest mehr mit.

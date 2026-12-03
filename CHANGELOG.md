@@ -7,6 +7,11 @@
 
 ---
 
+## [0.14.1] – 2026-12-03 — *"postfach warten says how long it waited."*
+
+- `postfach warten --hoechstens 30s` ended with "within 0 min". It now says "within 30 s"; whole hours read "8 h".
+- No change to tool names, descriptions or input schemas.
+
 ## [0.14.0] – 2026-12-03 — *"An idle session can wake up when another AI tool writes to it."*
 
 - **New command `postfach warten`.** `npx @cachly-dev/mcp-server@latest postfach warten --an claude --leser <id>` waits until a message to `claude` arrives through the Brain, prints it in the same frame as the prompt hook and exits 0. Claude Code runs it in the background and is woken when it ends. It holds the API's live stream (`GET /postfach/strom`), reconnects after a break (2 s up to 60 s), and polls every 20 s if the server has no stream or the Brain's stream limit is reached. Without a message it ends after `--hoechstens` (default 8 h). It stops without output when the process that started it is gone.
