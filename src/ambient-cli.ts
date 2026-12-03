@@ -32,6 +32,7 @@ import {
 import { holeRegeln, merkeRegelLieferung, REGEL_HOOK_MS, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
 import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, wissensAbrufMitFetch, wissensPlatz, wissensSucheMitApi } from './wissenssuche.js';
 import { holePostfach, type PostfachErgebnis } from './postfach.js';
+import { weckHinweis } from './postfach-warten.js';
 
 /** The subset of the Claude Code hook payload we care about. */
 export interface HookPayload {
@@ -237,6 +238,10 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
       kontext = sitzungsKontext(lessons, regeln);
       // Marke: die erste Werkzeugantwort des Servers laesst den Block dann weg.
       if (regelBlock(regeln) && kontext) merkeRegelLieferung(deps.cfg.instanceId, regeln.hash, payload.cwd ?? process.cwd());
+      // KI-Postfach Welle C: nur mit Einwilligung (CACHLY_POSTFACH_WECKEN=1) der
+      // Befehl, der diese Sitzung im Leerlauf weckt. Sonst kein Wort davon.
+      const wecken = weckHinweis(deps.editor, payload.session_id ?? null);
+      if (wecken) kontext = [kontext, wecken].filter(Boolean).join('\n\n');
     } else {
       const query = recallQueryFor(payload);
       if (query === null) return '';

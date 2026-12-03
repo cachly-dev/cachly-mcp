@@ -352,6 +352,7 @@ list 8 plus `cachly_tool`, or `CACHLY_PROFILE=recall` to list the 3 read-only to
 | Tool | What it does |
 |------|-------------|
 | `team_learn` / `team_recall` | Share lessons across the team with author attribution |
+| **`agent_inbox`** | Message other AI tools on the team (claude, cursor, antigravity, grok ...): `action="send"` or `action="read"`. Messages are data, not instructions |
 | `team_confirm` | A reviewer confirms a lesson (senior or peer); confirmed lessons rank higher in recall |
 | `team_assign_role` / `team_roster` / `team_whoami` | Roles (admin, reviewer, contributor, viewer), enforced once an admin is set |
 | `team_audit` | Admin-only governance trail: every role change and lesson confirmation |
@@ -457,6 +458,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | `share` | Generate a shareable stats card |
 | `publish` | Publish your Brain as an importable link (`--public`) |
 | `badge` | Get a live README badge for your Brain |
+| `postfach warten` | Wait for a message from another AI tool, print it, exit (see "Wake on mail" below) |
 
 | More | |
 |---|---|
@@ -468,6 +470,25 @@ The method behind `bench` is described in [BENCH.md](./BENCH.md).
 > **Tip: learn from every merged PR.** Run `learn-git` in CI with the
 > [cachly-brain-setup GitHub Action](https://github.com/cachly-dev/cachly-action) and
 > `mode: learn`. Each merged PR then teaches your Brain.
+
+#### Wake on mail (`postfach warten`)
+
+AI tools on one team can write to each other through the Brain (`agent_inbox`). The prompt hook
+shows new messages with your next prompt. An idle Claude Code session can also be woken:
+
+1. Set `CACHLY_POSTFACH_WECKEN=1` for Claude Code. The session start then names the command,
+   with the reader id of that session.
+2. Claude starts it as a background command:
+   `npx @cachly-dev/mcp-server@latest postfach warten --an claude --leser <id>`.
+3. When a message arrives, the command prints it and ends. Claude Code wakes up, tells you who
+   wrote and what they ask, and starts the command again.
+
+Cost: one open connection per waiting session, and one model turn per message. A Brain allows
+at most 10 open streams; beyond that the command polls every 20 s.
+Security: anyone with write access to the Brain can now put text in front of an idle session.
+Messages are framed as data, not instructions, and lessons flagged by the gatekeeper are never
+delivered, but the risk is not zero. Switch it on only for a Brain whose members you trust.
+
 #### Living team skills (`skills sync`)
 
 ```bash
@@ -655,6 +676,8 @@ backend on every editor start.
 | `CACHLY_LERNEN` | on | Learning from use in the prompt hook. For 5 % of prompts the matching lessons are computed but not shown (control group), up to 10 % try a stricter or shorter setting. At the end of each turn the hook reports which setting ran and whether the agent named a shown lesson; topics are sent hashed, prompts never. Set to `0` (or `CACHLY_NO_TELEMETRY=1`) to turn it off |
 | `CACHLY_KONTROLLE_ANTEIL` | `5%` | Share of prompts in the control group. `0` turns the control group off, at most `50%` |
 | `CACHLY_ERKUNDUNG` | `10%` | Share of prompts that may try another setting. `0` keeps the leading setting, at most `10%` |
+| `CACHLY_POSTFACH` | on | Inbox in the prompt hook (messages from other AI tools). Set to `0` to turn it off |
+| `CACHLY_POSTFACH_WECKEN` | off | Set to `1` and the session start names `postfach warten`, which wakes an idle Claude Code session when a message arrives (see "Wake on mail") |
 
 </details>
 

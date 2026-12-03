@@ -5575,6 +5575,14 @@ if (process.argv[2] === 'ambient-recall') {
   await hookHauptlauf(process.argv.slice(3), process.argv[1]);
 }
 
+// ── postfach warten: wakes an idle session when another AI tool writes ────────
+// KI-Postfach Stufe 3, Welle C2 (postfach-warten.ts). Runs in the background,
+// prints the framed message block when mail arrives, exits 0.
+if (process.argv[2] === 'postfach') {
+  const { postfachKommando } = await import('./postfach-kommando.js');
+  process.exit(await postfachKommando(process.argv.slice(3)));
+}
+
 // ── ambient-auffrischen: detached refresh of the on-disk lesson stock ─────────
 // Started by `ambient-recall` (einblendung.ts starteNebenlauf) when the stock on
 // disk is older than ten minutes. The prompt that started it never waits for it.

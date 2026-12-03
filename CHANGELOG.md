@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.0] – 2026-12-03 — *"An idle session can wake up when another AI tool writes to it."*
+
+- **New command `postfach warten`.** `npx @cachly-dev/mcp-server@latest postfach warten --an claude --leser <id>` waits until a message to `claude` arrives through the Brain, prints it in the same frame as the prompt hook and exits 0. Claude Code runs it in the background and is woken when it ends. It holds the API's live stream (`GET /postfach/strom`), reconnects after a break (2 s up to 60 s), and polls every 20 s if the server has no stream or the Brain's stream limit is reached. Without a message it ends after `--hoechstens` (default 8 h). It stops without output when the process that started it is gone.
+- **Only with consent:** the session start names the command only with `CACHLY_POSTFACH_WECKEN=1`, with the reader id of that session. The woken message is marked as read for that session, so the prompt hook does not show it a second time.
+- Messages stay data, not instructions: same frame and note as in the hook. Anyone with write access to the Brain can now put text in front of an idle session; read "Wake on mail" in the README before you switch it on.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.13.0] – 2026-12-03 — *"Messages between your AI tools no longer crowd out what your team learned."*
 
 - **Inbox messages stay out of the session briefing.** `session_start` now shows one line instead, e.g. `📬 2 inbox messages for claude in the last 24 h · read: agent_inbox(action="read")`. Measured on 2026-12-03 on our own Brain with a neutral focus: 8 inbox lessons stood in the briefing, 4 of them addressed to another tool. Now 0.
