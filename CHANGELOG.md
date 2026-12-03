@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.2] – 2026-12-03 — *"postfach warten ends with the Claude Code session, on Windows too."*
+
+- On Windows, `postfach warten` kept running after the Claude Code session that started it had ended. Measured: 5 processes (npx, cmd, node) still alive 110 s after the session ended, each one holding one of the Brain's 10 stream slots for up to 8 h. Cause: Git Bash starts `npx` through a short-lived helper process, so the chain from Claude to the command breaks and the direct parent (`cmd.exe`) never dies.
+- `postfach warten` now also watches the Claude Code process itself (`CLAUDE_PID`, which Claude Code sets for every command). Once it is gone, the command ends without output within 30 s.
+- Still open: stopping only the background task while the session goes on does not end the command; it ends with the session or after `--hoechstens`.
+- No change to tool names, descriptions or input schemas.
+
 ## [0.14.1] – 2026-12-03 — *"postfach warten says how long it waited."*
 
 - `postfach warten --hoechstens 30s` ended with "within 0 min". It now says "within 30 s"; whole hours read "8 h".

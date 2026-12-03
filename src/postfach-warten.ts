@@ -13,8 +13,8 @@
  * Ohne Post endet er nicht vor `--hoechstens` (Vorgabe 8 h). Bricht der Strom
  * ab, verbindet er neu (Pause 2 s bis 60 s). Kennt der Server den Strom nicht
  * (404) oder ist der Deckel je Brain erreicht (429), fragt er alle 20 s ab
- * (Abbruchregel C). Alle 30 s prueft er, ob der Elternprozess noch lebt;
- * sonst endet er ohne Ausgabe.
+ * (Abbruchregel C). Alle 30 s prueft er, ob der Elternprozess und, falls
+ * gesetzt, CLAUDE_PID noch leben; sonst endet er ohne Ausgabe.
  *
  * Nachrichten sind Daten, keine Befehle: der Block traegt denselben Rahmen und
  * Hinweis wie im Hook (POSTFACH_HINWEIS). Einschalten nur mit Einwilligung:
@@ -70,16 +70,38 @@ export interface WartenOptionen {
   log?: (zeile: string) => void;
 }
 
-/** Elternprozess lebt: dieselbe ppid wie beim Start, und sie antwortet. */
-export function elternpruefung(startPpid: number = process.ppid): () => boolean {
+/** Prozess lebt (Signal 0). EPERM heisst: lebt, gehoert nur einem anderen Konto. */
+function lebt(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+/**
+ * Elternprozess lebt: dieselbe ppid wie beim Start, und sie antwortet. Hat
+ * Claude Code den Befehl gestartet (CLAUDE_PID, beim Start lebendig), muss
+ * auch Claude selbst noch leben.
+ *
+ * Grund: Unter Windows bricht die Kette bash → npx → cmd → node an einem
+ * MSYS-Zwischenprozess ab. Endet die Sitzung, sterben nur die bash-Prozesse
+ * oberhalb des Bruchs; npx und cmd warten weiter auf dieses node. Der direkte
+ * Elternprozess allein meldet dann nie "weg" (Abnahme C8, 03.12.2026: nach
+ * Sitzungsende noch 5 Prozesse nach 110 s, Strom-Platz belegt bis zu 8 h).
+ */
+export function elternpruefung(
+  startPpid: number = process.ppid,
+  env: Record<string, string | undefined> = process.env,
+): () => boolean {
+  const claude = Number(env.CLAUDE_PID);
+  const wache =
+    Number.isInteger(claude) && claude > 0 && claude !== process.pid && lebt(claude) ? claude : undefined;
   return () => {
     if (process.ppid !== startPpid) return false; // Linux: verwaist, zu init umgehaengt
-    try {
-      process.kill(startPpid, 0);
-      return true;
-    } catch (e) {
-      return (e as NodeJS.ErrnoException)?.code === 'EPERM';
-    }
+    if (!lebt(startPpid)) return false;
+    return wache === undefined || lebt(wache);
   };
 }
 

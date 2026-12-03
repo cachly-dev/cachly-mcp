@@ -14,12 +14,14 @@
  */
 
 import { afterAll, describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { runEinblendung } from '../ambient-cli.js';
 import { bestandPfad, sicherungsPfad } from '../einblendung.js';
 import { postfachLeser, type PostfachNachricht } from '../postfach.js';
 import { dauerAnzeige, postfachKommando } from '../postfach-kommando.js';
 import {
+  elternpruefung,
   leseDauer,
   wartePost,
   wartenBefehl,
@@ -194,6 +196,32 @@ describe('postfach warten: Ende ohne Post', () => {
     const s = server(['stille']);
     const r = await wartePost(CFG, opt({ fetchFn: s.fetchFn, hoechstensMs: 60 }));
     expect(r.art).toBe('zeit');
+  });
+
+  // C8 unter Windows: Die Kette bash → npx → cmd → node bricht an einem
+  // MSYS-Zwischenprozess. Nach Sitzungsende lebt der direkte Elternprozess
+  // (cmd) weiter, nur Claude ist weg. Darum zaehlt CLAUDE_PID mit.
+  it('CLAUDE_PID: lebt Claude nicht mehr, ist der Eltern-Check "weg", auch wenn der direkte Elternprozess lebt', async () => {
+    const claude = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    const beendet = new Promise((r) => claude.once('exit', r));
+    try {
+      const pruefe = elternpruefung(process.ppid, { CLAUDE_PID: String(claude.pid) });
+      expect(pruefe()).toBe(true);
+      claude.kill();
+      await beendet;
+      expect(pruefe()).toBe(false);
+    } finally {
+      if (claude.exitCode === null) claude.kill('SIGKILL');
+    }
+  });
+
+  it('CLAUDE_PID beim Start schon tot oder Unsinn: wird uebergangen, nur der direkte Elternprozess zaehlt', async () => {
+    const tot = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+    await new Promise((r) => tot.once('exit', r));
+    for (const wert of [String(tot.pid), 'abc', '0', '-5', '']) {
+      expect(elternpruefung(process.ppid, { CLAUDE_PID: wert })()).toBe(true);
+    }
+    expect(elternpruefung(process.ppid, {})()).toBe(true);
   });
 });
 
