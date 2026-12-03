@@ -25,6 +25,7 @@
  */
 
 import { keywordSearch } from '../search.js';
+import { fragtNachPost, istPostfachThema } from '../postfach-thema.js';
 import type { Vektorbestand } from '../bedeutung.js';
 import type { Eingangsbestand } from '../eingaenge.js';
 import { EINGANG_GEWICHT } from '../eingaenge.js';
@@ -154,6 +155,12 @@ export interface Optionen {
    * Messung nichts anderes sagt (src/bench/fusion-vergleich.ts).
    */
   fusion?: { basis: number };
+  /**
+   * Post (inbox:) bleibt im Kandidatenkreis. Nur fuer die Gegenprobe zu B4
+   * (Bauplan Stufe 3): Ohne die Option filtert die Messung Post genau wie
+   * smart_recall (brain.ts, "Post ist Post"), ausser die Frage nennt inbox:.
+   */
+  postImTopf?: boolean;
 }
 
 /**
@@ -177,8 +184,12 @@ export async function messe(
   let ohneFragevektor = 0;
 
   for (const q of fragen) {
+    // Wie brain.ts: Post faellt im ganzen Kandidatenkreis heraus, nachdem jeder
+    // Weg seine Plaetze vergeben hat (E7: wer nach inbox: fragt, bekommt sie).
+    const keinePost = (t: string): boolean => o.postImTopf === true || fragtNachPost(q.query) || !istPostfachThema(t);
     const wortThemen = (await keywordSearch(redis as never, [`${LEKTION_PRAEFIX}*`], q.query, POOL) as Array<{ key: string }>)
-      .map((h) => h.key.replace(LEKTION_PRAEFIX, ''));
+      .map((h) => h.key.replace(LEKTION_PRAEFIX, ''))
+      .filter(keinePost);
 
     if (o.nurWorte) {
       // Die Grundlinie: was der reine Wortabgleich liefert. Ohne diesen
@@ -206,7 +217,8 @@ export async function messe(
         .map((t) => ({ t, n: naeheBesteTuer(t) }))
         .sort((x, y) => y.n - x.n)
         .slice(0, POOL)
-        .map((x) => x.t);
+        .map((x) => x.t)
+        .filter(keinePost);
 
     const topf = [...new Set([...wortThemen, ...sinnThemen])];
     const besteDrei = sinnThemen.slice(0, 3)

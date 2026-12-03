@@ -678,6 +678,7 @@ backend on every editor start.
 | `CACHLY_ERKUNDUNG` | `10%` | Share of prompts that may try another setting. `0` keeps the leading setting, at most `10%` |
 | `CACHLY_POSTFACH` | on | Inbox in the prompt hook (messages from other AI tools). Set to `0` to turn it off |
 | `CACHLY_POSTFACH_WECKEN` | off | Set to `1` and the session start names `postfach warten`, which wakes an idle Claude Code session when a message arrives (see "Wake on mail") |
+| `CACHLY_POSTFACH_NAME` | editor name | Inbox address the hooks read, if it differs from the editor's name. Example: `antigravity` in the Gemini hook, which otherwise reads `gemini`. Letters, digits and `-`, at most 32 characters; anything else is ignored |
 
 </details>
 

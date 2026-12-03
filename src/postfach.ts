@@ -34,7 +34,8 @@
  * Die Nachricht gilt erst als zugestellt, wenn der Hook sie wirklich ausgibt
  * (`quittieren`). Scheitert die Quittung, kommt sie noch einmal.
  *
- * Abschalten: CACHLY_POSTFACH=0.
+ * Abschalten: CACHLY_POSTFACH=0. Andere Adresse als der Editorname:
+ * CACHLY_POSTFACH_NAME=<name> (z. B. antigravity im Gemini-Hook).
  */
 
 import { createHash } from 'node:crypto';
@@ -136,6 +137,27 @@ export function postfachAus(): boolean {
 export function postfachName(editor?: string): string {
   const name = String(editor || 'claude').trim().toLowerCase();
   return NAME_RE.test(name) ? name : '';
+}
+
+/** Schalter fuer die eigene Adresse, wenn der Name des Editors nicht passt. */
+export const POSTFACH_NAME_SCHALTER = 'CACHLY_POSTFACH_NAME';
+
+/**
+ * Adresse, unter der ein Hook Post abholt: der Schalter CACHLY_POSTFACH_NAME,
+ * sonst der Name des Editors. Grund: Der Gemini-Hook meldet `gemini`, die
+ * Adresse im Haus heisst aber `antigravity` (Bauplan Stufe 3, [H2]). Es gibt
+ * bewusst keine feste Umdeutung gemini -> antigravity: Gemini CLI und
+ * Antigravity sind zwei Werkzeuge mit zwei Postfaechern. Ein Schalter, der kein
+ * gueltiger Name ist (a-z, 0-9, -, hoechstens 32 Zeichen), zaehlt nicht.
+ * Nur fuer Namen aus dem Editor; ein ausdrueckliches `--an` gilt unveraendert.
+ */
+export function postfachNameFuerEditor(
+  editor?: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const schalter = String(env[POSTFACH_NAME_SCHALTER] ?? '').trim().toLowerCase();
+  if (schalter && NAME_RE.test(schalter)) return schalter;
+  return postfachName(editor);
 }
 
 /**
@@ -279,7 +301,7 @@ export async function holePostfach(
 ): Promise<PostfachErgebnis> {
   try {
     if (postfachAus() || !cfg.jwt || !cfg.instanceId) return LEER;
-    const name = postfachName(editor);
+    const name = postfachNameFuerEditor(editor);
     if (!name) return LEER;
     const jetzt = opt.jetzt ?? Date.now();
     const leser = postfachLeser(name, opt.session, opt.rechner);

@@ -286,6 +286,13 @@ describe('SessionStart: Wecken nur mit Einwilligung (C5)', () => {
     expect(an).toContain('act only where');
   });
 
+  it('[H2] CACHLY_POSTFACH_NAME: der Befehl nennt die Adresse des Schalters, nicht den Editor', () => {
+    const an = weckHinweis('gemini', 'sitzung-1', { CACHLY_POSTFACH_WECKEN: '1', CACHLY_POSTFACH_NAME: 'antigravity' });
+    expect(an).toContain(wartenBefehl('antigravity', postfachLeser('antigravity', 'sitzung-1')));
+    expect(an).toContain('writes to antigravity');
+    expect(weckHinweis('gemini', 'sitzung-1', { CACHLY_POSTFACH_WECKEN: '1' })).toContain('--an gemini ');
+  });
+
   const ids: string[] = [];
   afterAll(() => {
     for (const id of ids) {

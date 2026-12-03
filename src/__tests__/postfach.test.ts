@@ -17,6 +17,7 @@ import { RAHMEN_ETIKETT } from '../einblendung-rahmen.js';
 import {
   holePostfach,
   postfachLeser,
+  postfachNameFuerEditor,
   postfachPfad,
   POSTFACH_FEHLER_PAUSE_MS,
   POSTFACH_PAUSE_MS,
@@ -33,7 +34,7 @@ function cfg(name: string) {
 afterAll(() => {
   for (const id of benutzt) {
     for (const pfad of [bestandPfad(id), sicherungsPfad(id), vektorPfad(id)]) rmSync(pfad, { force: true });
-    for (const n of ['claude', 'cursor']) {
+    for (const n of ['claude', 'cursor', 'gemini', 'antigravity']) {
       for (const s of [null, 's', 'sitzung-a', 'sitzung-b', 'sitzung-neu']) rmSync(postfachPfad(id, n, postfachLeser(n, s)), { force: true });
     }
   }
@@ -298,6 +299,36 @@ describe('KI-Postfach im Prompt-Hook', () => {
       const aus = await runEinblendung(eingabe('wie deploye ich die api'), { cfg: c, fetchFn, protokoll: false });
       expect(kontextVon(aus)).not.toContain('📬');
       expect(kontextVon(aus)).not.toContain('inbox');
+    }
+  });
+});
+
+describe('Adresse aus dem Schalter CACHLY_POSTFACH_NAME ([H2])', () => {
+  it('der Schalter ersetzt den Editornamen; ohne Schalter oder ungueltig gilt der Editor', () => {
+    expect(postfachNameFuerEditor('gemini', {})).toBe('gemini');
+    expect(postfachNameFuerEditor('gemini', { CACHLY_POSTFACH_NAME: 'antigravity' })).toBe('antigravity');
+    expect(postfachNameFuerEditor('gemini', { CACHLY_POSTFACH_NAME: ' Antigravity ' })).toBe('antigravity');
+    expect(postfachNameFuerEditor(undefined, { CACHLY_POSTFACH_NAME: 'antigravity' })).toBe('antigravity');
+    for (const kaputt of ['anti gravity', '../x', 'x'.repeat(40), '', '   ']) {
+      expect(postfachNameFuerEditor('gemini', { CACHLY_POSTFACH_NAME: kaputt })).toBe('gemini');
+    }
+    // Keine feste Umdeutung: ohne Schalter bleibt gemini gemini.
+    expect(postfachNameFuerEditor('gemini', { CACHLY_POSTFACH: '1' })).toBe('gemini');
+  });
+
+  it('der Hook fragt mit dem Schalter unter der Adresse des Schalters', async () => {
+    const alt = process.env.CACHLY_POSTFACH_NAME;
+    process.env.CACHLY_POSTFACH_NAME = 'antigravity';
+    try {
+      const c = cfg('schalter');
+      const { fetchFn, aufrufe } = netz(() => []);
+      await holePostfach(c, 'gemini', { fetchFn, jetzt: T0 });
+      expect(aufrufe).toHaveLength(1);
+      expect(aufrufe[0]).toContain('?an=antigravity&');
+      expect(aufrufe[0]).toContain(`leser=${postfachLeser('antigravity', null)}`);
+    } finally {
+      if (alt === undefined) delete process.env.CACHLY_POSTFACH_NAME;
+      else process.env.CACHLY_POSTFACH_NAME = alt;
     }
   });
 });

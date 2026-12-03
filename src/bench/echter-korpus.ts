@@ -213,7 +213,12 @@ async function main(): Promise<void> {
     process.exit(3);
   }
 
-  const worte = await messe(redis, korpus.fragen, frageVektor, bestaende, { nurWorte: true, pool: SINN_TOPF });
+  // --post-im-topf: Gegenprobe zu B4 (Bauplan Postfach Stufe 3). Post bleibt im
+  // Kandidatenkreis, wie vor dem Filter. Ohne den Schalter filtert die Messung
+  // wie smart_recall.
+  const postImTopf = process.argv.includes('--post-im-topf');
+  if (postImTopf) console.log('\n  Post bleibt im Topf (--post-im-topf, nicht das Produktionsverhalten)');
+  const worte = await messe(redis, korpus.fragen, frageVektor, bestaende, { nurWorte: true, pool: SINN_TOPF, postImTopf });
   // `{}` misst das PRODUKTIONSVERHALTEN — seit dem 21.08.2026 ohne die
   // Fehlertext-Tueren (Messung und Begruendung: Optionen.eingaenge in
   // auswertung.ts und src/bench/tueren-vergleich.ts). Die Spalte "mit Tueren"
@@ -253,8 +258,9 @@ async function main(): Promise<void> {
   const voll = await messe(redis, korpus.fragen, frageVektor, bestaende, {
     pool: POOL,
     zusatzMerkmal: zweitMerkmal ? [tuerMerkmal, zweitMerkmal] : tuerMerkmal,
+    postImTopf,
   });
-  const mitTueren = await messe(redis, korpus.fragen, frageVektor, bestaende, { eingaenge: 'voll', pool: POOL });
+  const mitTueren = await messe(redis, korpus.fragen, frageVektor, bestaende, { eingaenge: 'voll', pool: POOL, postImTopf });
 
   if (voll.plaetze.length === 0) {
     console.error('NICHT GEMESSEN: keine einzige Frage hatte einen Vektor.');

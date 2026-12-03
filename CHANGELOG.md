@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.3] – 2026-12-04 — *"Read the inbox under another name: CACHLY_POSTFACH_NAME."*
+
+- New switch `CACHLY_POSTFACH_NAME`. The prompt hook and the wake command read the inbox under this name instead of the editor's name. Reason: the Gemini hook reads `gemini`, but in a team the address of Google Antigravity is usually `antigravity`. Set `CACHLY_POSTFACH_NAME=antigravity` and the hook shows mail sent to `antigravity`.
+- There is no fixed mapping from `gemini` to `antigravity`. Gemini CLI and Antigravity are two tools with two inboxes. Without the switch nothing changes.
+- An invalid name (spaces, `/`, more than 32 characters) is ignored. `postfach warten --an <name>` is unchanged: the wake command the hook prints already carries the switch's name.
+- The bundled hooks of the VS Code and IntelliJ plugins carry the same change; it reaches them with their next release.
+- No tool schema change.
+
 ## [0.14.2] – 2026-12-03 — *"postfach warten ends with the Claude Code session, on Windows too."*
 
 - On Windows, `postfach warten` kept running after the Claude Code session that started it had ended. Measured: 5 processes (npx, cmd, node) still alive 110 s after the session ended, each one holding one of the Brain's 10 stream slots for up to 8 h. Cause: Git Bash starts `npx` through a short-lived helper process, so the chain from Claude to the command breaks and the direct parent (`cmd.exe`) never dies.
