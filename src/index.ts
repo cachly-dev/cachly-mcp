@@ -1109,6 +1109,7 @@ import { handleInstanceTool } from './handlers/instances.js';
 import { handleCacheTool } from './handlers/cache.js';
 import { handleTeamTool } from './handlers/team.js';
 import { handleRoadmapTool } from './handlers/roadmap.js';
+import { handlePostfachTool } from './handlers/postfach.js';
 import { handleAdvancedTool } from './handlers/advanced.js';
 import { handleSyndicateTool } from './handlers/syndicate.js';
 import { handleFedbrainTool, _lastBrainFromGitCounts } from './handlers/fedbrain.js';
@@ -1878,6 +1879,10 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
 
   const roadmapResult = await handleRoadmapTool(name, args, getConnection, apiFetch);
   if (roadmapResult !== null) return roadmapResult;
+
+  // KI-Postfach (agent_inbox): Post an andere Werkzeuge senden und eigene lesen.
+  const postfachResult = await handlePostfachTool(name, args, getConnection, apiFetch);
+  if (postfachResult !== null) return postfachResult;
 
   const advancedResult = await handleAdvancedTool(name, args, getConnection, apiFetch);
   if (advancedResult !== null) return mitHinweis(advancedResult);

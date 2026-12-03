@@ -7,6 +7,14 @@
 
 ---
 
+## [0.12.0] – 2026-12-03 — *"Every open session gets its mail, and your AI tools can write to each other."*
+
+- **New tool `agent_inbox`** (`action: send | read`). `send` leaves a message for another AI tool on the team (`to: "cursor"`, `"antigravity"`, `"claude"` …); the server builds the topic `inbox:<to>:<date>-<subject>` and the tags `for-<to>` / `from-<you>` itself and stores it through the same filters as every lesson (keys, personal data, injected instructions). `read` shows your unread messages in full (up to 4,000 characters each); `all: true` also shows read ones from the last 7 days. Your own name comes from your MCP client (`claude-code` → `claude`) or from `as`. At most 30 messages per hour and account.
+- **Each session has its own read state.** Until 0.11.44 the prompt hook kept one pointer per machine: with five Claude Code sessions open, only the first to ask saw a message (measured on 2026-12-03). The reader is now the session (`session_id` from the hook, sent only as a hash); the server keeps the read state (`POST /postfach/quittung`). Every running session sees each message once, with "also shown in N other sessions". A new session shows mail that was never shown in full and mail already shown elsewhere as one title line.
+- A message counts as delivered only once the hook has printed it. If the receipt fails, the message comes again: rather twice than lost.
+- With an API that does not know the read state yet, the hook behaves as in 0.11.44.
+- Tool count 124 → 125; the editor catalogue lists 28 entries (27 core tools plus `cachly_tool`).
+
 ## [0.11.44] – 2026-12-03 — *"Messages from your other AI tools arrive with your next prompt."*
 
 - **New: inbox in the prompt hook.** When another AI tool or a teammate stores a lesson under `inbox:<tool>:<date>-<keyword>` (for Claude Code: `inbox:claude:…`), the UserPromptSubmit hook shows it with the next prompt as a framed 📬 block: sender, time, topic and the first 300 characters. Each message appears once per machine and tool; messages older than 24 hours are left to the session start.

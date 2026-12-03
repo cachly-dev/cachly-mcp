@@ -19,6 +19,7 @@ import { CACHE_TOOL_NAMES } from '../handlers/cache.js';
 import { CONTEXT_TOOL_NAMES } from '../handlers/context.js';
 import { FEDBRAIN_TOOL_NAMES } from '../handlers/fedbrain.js';
 import { INSTANCE_TOOL_NAMES } from '../handlers/instances.js';
+import { POSTFACH_TOOL_NAMES } from '../handlers/postfach.js';
 import { ROADMAP_TOOL_NAMES } from '../handlers/roadmap.js';
 import { SHARE_TOOL_NAMES } from '../handlers/share.js';
 import { SYNDICATE_TOOL_NAMES } from '../handlers/syndicate.js';
@@ -27,7 +28,7 @@ import { VIZ_TOOL_NAMES } from '../handlers/viz.js';
 
 /**
  * Tool names resolved by an explicit `case` in the index.ts switch, outside
- * the eleven delegated *_TOOL_NAMES sets above.
+ * the twelve delegated *_TOOL_NAMES sets above.
  */
 const SWITCH_CASE_TOOL_NAMES = new Set(['get_api_status']);
 
@@ -38,6 +39,7 @@ const HANDLED_TOOL_NAMES = new Set<string>([
   ...CONTEXT_TOOL_NAMES,
   ...FEDBRAIN_TOOL_NAMES,
   ...INSTANCE_TOOL_NAMES,
+  ...POSTFACH_TOOL_NAMES,
   ...ROADMAP_TOOL_NAMES,
   ...SHARE_TOOL_NAMES,
   ...SYNDICATE_TOOL_NAMES,

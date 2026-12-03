@@ -16,6 +16,7 @@ import { bestandPfad, sicherungsPfad, vektorPfad } from '../einblendung.js';
 import { RAHMEN_ETIKETT } from '../einblendung-rahmen.js';
 import {
   holePostfach,
+  postfachLeser,
   postfachPfad,
   POSTFACH_FEHLER_PAUSE_MS,
   POSTFACH_PAUSE_MS,
@@ -32,7 +33,9 @@ function cfg(name: string) {
 afterAll(() => {
   for (const id of benutzt) {
     for (const pfad of [bestandPfad(id), sicherungsPfad(id), vektorPfad(id)]) rmSync(pfad, { force: true });
-    for (const n of ['claude', 'cursor']) rmSync(postfachPfad(id, n), { force: true });
+    for (const n of ['claude', 'cursor']) {
+      for (const s of [null, 's', 'sitzung-a', 'sitzung-b', 'sitzung-neu']) rmSync(postfachPfad(id, n, postfachLeser(n, s)), { force: true });
+    }
   }
 });
 // vitest.config.ts schaltet das Postfach fuer alle anderen Tests ab; hier ist es an.
@@ -94,7 +97,7 @@ describe('KI-Postfach im Prompt-Hook', () => {
     expect(eins.text).toContain('inbox:claude:2026-12-03-erste');
     expect(eins.text).toContain('BITTE erste: bitte pruefen');
     expect(eins.text.startsWith(`<${RAHMEN_ETIKETT}>`)).toBe(true);
-    eins.quittieren();
+    await eins.quittieren();
 
     // Nach der Pause fragt der Hook wieder; der Server liefert dieselbe Nachricht (Ueberlappung).
     const zwei = await holePostfach(c, 'claude', { fetchFn, jetzt: T0 + POSTFACH_PAUSE_MS + 1 });
@@ -106,7 +109,7 @@ describe('KI-Postfach im Prompt-Hook', () => {
     const c = cfg('neu');
     let liste = [nachricht('erste', '2026-12-03T11:59:00.000Z')];
     const { fetchFn } = netz(() => liste);
-    (await holePostfach(c, 'claude', { fetchFn, jetzt: T0 })).quittieren();
+    await (await holePostfach(c, 'claude', { fetchFn, jetzt: T0 })).quittieren();
 
     liste = [nachricht('zweite', '2026-12-03T12:01:00.000Z'), ...liste];
     const zwei = await holePostfach(c, 'claude', { fetchFn, jetzt: T0 + POSTFACH_PAUSE_MS + 1 });
@@ -173,7 +176,8 @@ describe('KI-Postfach im Prompt-Hook', () => {
     const { fetchFn, aufrufe } = netz(() => []);
     await holePostfach(c, 'cursor', { fetchFn, jetzt: T0 });
     expect(aufrufe[0]).toContain('/api/v1/instances/');
-    expect(aufrufe[0]).toContain('/postfach?an=cursor&seit=');
+    expect(aufrufe[0]).toContain('/postfach?an=cursor&leser=r-');
+    expect(aufrufe[0]).toContain('&seit=');
     process.env.CACHLY_POSTFACH = '0';
     await holePostfach(c, 'claude', { fetchFn, jetzt: T0 });
     expect(aufrufe).toHaveLength(1);
@@ -195,6 +199,96 @@ describe('KI-Postfach im Prompt-Hook', () => {
     const zwei = kontextVon(await runEinblendung(eingabe('und jetzt die tests'), { cfg: c, fetchFn, protokoll: false }));
     expect(zwei).not.toContain('📬');
     expect(aufrufe).toHaveLength(1);
+  });
+
+  // ── Stufe 3, Welle A: Server fuehrt den Gelesen-Stand je Leser ─────────────
+
+  /** Gegenstelle wie der Go-Server ab Stufe 3: id, gezeigt_in, Quittung je Leser. */
+  function netz3(post: () => PostfachNachricht[], quittungStatus = 200) {
+    const gelesen = new Map<string, Set<string>>();
+    const quittungen: { leser: string; ids: string[] }[] = [];
+    const fetchFn = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith('/postfach/quittung')) {
+        const k = JSON.parse(String(init?.body)) as { leser: string; ids: string[] };
+        quittungen.push(k);
+        if (quittungStatus !== 200) return new Response('{}', { status: quittungStatus });
+        const m = gelesen.get(k.leser) ?? new Set<string>();
+        for (const id of k.ids) m.add(id);
+        gelesen.set(k.leser, m);
+        return new Response(JSON.stringify({ quittiert: k.ids.length }), { status: 200 });
+      }
+      if (u.includes('/postfach?')) {
+        const leser = new URL(u).searchParams.get('leser') ?? '';
+        const liste = post()
+          .map((n) => ({ ...n, id: n.id ?? n.topic.slice(-16).padStart(16, '0') }))
+          .filter((n) => !gelesen.get(leser)?.has(n.id))
+          .map((n) => ({
+            ...n,
+            gezeigt_in: (n.gezeigt_in ?? 0) + [...gelesen.entries()].filter(([l, m]) => l !== leser && m.has(n.id)).length,
+          }));
+        return new Response(JSON.stringify({ an: 'claude', nachrichten: liste }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+    return { fetchFn, quittungen };
+  }
+
+  it('Welle A1: zwei parallele Sitzungen sehen dieselbe Nachricht je genau einmal', async () => {
+    const c = cfg('zwei-sitzungen');
+    const { fetchFn, quittungen } = netz3(() => [nachricht('rundruf', '2026-12-03T11:59:00.000Z')]);
+
+    const a = await holePostfach(c, 'claude', { fetchFn, jetzt: T0, session: 'sitzung-a' });
+    expect(a.text).toContain('📬 1 new message for claude');
+    expect(a.text).not.toContain('also shown');
+    await a.quittieren();
+    expect(quittungen).toHaveLength(1);
+    expect(quittungen[0].leser).toBe(postfachLeser('claude', 'sitzung-a'));
+
+    const b = await holePostfach(c, 'claude', { fetchFn, jetzt: T0 + 1000, session: 'sitzung-b' });
+    expect(b.text).toContain('inbox:claude:2026-12-03-rundruf');
+    expect(b.text).toContain('BITTE rundruf');
+    expect(b.text).toContain('also shown in 1 other session');
+    await b.quittieren();
+
+    // Naechster Prompt beider Sitzungen (nach der Pause): kein Block mehr.
+    expect((await holePostfach(c, 'claude', { fetchFn, jetzt: T0 + POSTFACH_PAUSE_MS + 1, session: 'sitzung-a' })).text).toBe('');
+    expect((await holePostfach(c, 'claude', { fetchFn, jetzt: T0 + POSTFACH_PAUSE_MS + 1, session: 'sitzung-b' })).text).toBe('');
+  });
+
+  it('Welle A2: neue Sitzung sieht Ungezeigtes voll, schon Gezeigtes von vorher nur als Titelzeile', async () => {
+    const c = cfg('neue-sitzung');
+    const { fetchFn } = netz3(() => [
+      nachricht('ungezeigt', '2026-12-03T09:00:00.000Z'),
+      nachricht('nachts-gezeigt', '2026-12-03T08:00:00.000Z', { gezeigt_in: 1 }),
+    ]);
+    const r = await holePostfach(c, 'claude', { fetchFn, jetzt: T0, session: 'sitzung-neu' });
+    expect(r.text).toContain('📬 1 new message for claude');
+    expect(r.text).toContain('BITTE ungezeigt');
+    expect(r.text).toContain('📬 1 earlier message for claude, already shown in another session:');
+    expect(r.text).toContain('inbox:claude:2026-12-03-nachts-gezeigt');
+    // Titelzeile: 0 Zeichen Nachrichtentext.
+    expect(r.text).not.toContain('BITTE nachts-gezeigt');
+  });
+
+  it('Welle A: scheitert die Quittung, wirft nichts und die Nachricht kommt wieder', async () => {
+    const c = cfg('quittung-500');
+    const { fetchFn, quittungen } = netz3(() => [nachricht('wieder', '2026-12-03T11:59:00.000Z')], 500);
+    const eins = await holePostfach(c, 'claude', { fetchFn, jetzt: T0, session: 's' });
+    await expect(eins.quittieren()).resolves.toBeUndefined();
+    expect(quittungen).toHaveLength(1);
+    const zwei = await holePostfach(c, 'claude', { fetchFn, jetzt: T0 + POSTFACH_PAUSE_MS + 1, session: 's' });
+    expect(zwei.text).toContain('inbox:claude:2026-12-03-wieder');
+  });
+
+  it('Welle A: Absender zeigt Werkzeug und Konto, wenn sie abweichen; Leser-ID verraet die Sitzung nicht', async () => {
+    const c = cfg('absender');
+    const { fetchFn } = netz3(() => [nachricht('konto', '2026-12-03T11:59:00.000Z', { author: 'heinrich' })]);
+    const r = await holePostfach(c, 'claude', { fetchFn, jetzt: T0, session: 's' });
+    expect(r.text).toContain('from antigravity (heinrich)');
+    expect(postfachLeser('claude', 'geheime-sitzungs-id')).toMatch(/^s-[0-9a-f]{16}$/);
+    expect(postfachLeser('claude', null, 'mein-rechner')).toMatch(/^r-[0-9a-f]{16}$/);
+    expect(postfachLeser('claude', 'geheime-sitzungs-id')).not.toContain('geheime');
   });
 
   it('ohne Post und bei Serverfehler aendert sich die Ausgabe nicht', async () => {

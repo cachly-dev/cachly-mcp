@@ -159,8 +159,12 @@ describe('Werkzeug-Auswahl: weniger im Katalog, nichts verloren', () => {
    *     33.500  angehoben fuer search_questions an learn_from_attempts (E6b,
    *             33.253 gemessen). Entscheidung F2 vom 28.11.2026: rund 72 Token
    *             je Sitzungsstart fuer +5,5 Punkte Findequote@3 (3.003 Fragen).
+   *     34.100  angehoben fuer agent_inbox (KI-Postfach Stufe 3, Welle A,
+   *             34.009 gemessen, +517 Byte ~ 130 Token). BAUPLAN-postfach-
+   *             stufe-3.md E4: ein Kernwerkzeug, damit es auch remote
+   *             erscheint; Budget hoechstens 1.000 Byte, eingehalten.
    */
-  const OBERGRENZE_BYTE = 33_500;
+  const OBERGRENZE_BYTE = 34_100;
 
   it('der Katalog bleibt unter der Obergrenze', () => {
     const { katalog } = sichtbareWerkzeuge(ALLE, {});

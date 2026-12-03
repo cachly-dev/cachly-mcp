@@ -96,6 +96,9 @@ export const KERNWERKZEUGE: readonly string[] = [
 
   // ── Übergabe ─────────────────────────────────────────────────────────
   'session_handoff',
+  // KI-Postfach (Stufe 3, Welle A): Post an andere KI-Werkzeuge. Kernliste,
+  // damit es auch remote erscheint; Budget hoechstens 1.000 Byte.
+  'agent_inbox',
 ];
 
 /**

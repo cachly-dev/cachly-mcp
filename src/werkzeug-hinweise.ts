@@ -85,6 +85,9 @@ export const HINWEISE: Readonly<Record<string, WerkzeugHinweise>> = {
   brain_from_git: hinzufuegen('Import from git', { idem: true }),
   index_project: hinzufuegen('Index project files', { idem: true }),
   roadmap_add: hinzufuegen('Add roadmap item'),
+  // send legt eine Nachricht an, read setzt den Gelesen-Stand: beides fuegt hinzu.
+  // Titel kurz: die Hinweise des Standardkatalogs duerfen hoechstens 2.900 Byte kosten.
+  agent_inbox: hinzufuegen('AI inbox'),
 
   // ── ueberschreibt oder loescht ──
   remember_context: ueberschreiben('Save context', { idem: true }),

@@ -65,6 +65,19 @@ const zahlGeprueftOrdner = [
   'web/app/(marketing)/blog',
   'web/components/blog',
 ];
+/**
+ * Datierte Artikel, deren Zahl zum Inhalt gehoert, nicht zum Produktstand.
+ *
+ * Eingetragen am 03.12.2026, als agent_inbox die Editor-Liste von 27 auf 28
+ * hob: "MCP dropped the handshake: what broke in a 27-tool server" ist die
+ * Urfassung eines dev.to-Artikels (Canonical URL), und die 27 steht auch im
+ * Titelbild cover.png. Eine 28 im Text haette Bild und dev.to widersprochen.
+ * Nur ganze Dateien, nur mit Grund; neue Artikel ziehen ihre Zahl aus
+ * MCP_TOOL_COUNT oder MCP_CATALOG_COUNT.
+ */
+const datierteArtikel = new Set([
+  'web/app/(marketing)/blog/mcp-dropped-the-handshake/page.tsx',
+]);
 
 const broadScanRoots = ['sdk', 'web'];
 const ignoredDirs = new Set([
@@ -272,7 +285,7 @@ function pruefeNurZahl(rel) {
 for (const rel of zahlGeprueftDateien) pruefeNurZahl(rel);
 for (const ordner of zahlGeprueftOrdner) {
   for (const { rel } of walkFiles(join(repoRoot, ordner))) {
-    if (/\.(tsx?|md|txt|json|ya?ml)$/i.test(rel)) pruefeNurZahl(rel);
+    if (/\.(tsx?|md|txt|json|ya?ml)$/i.test(rel) && !datierteArtikel.has(rel)) pruefeNurZahl(rel);
   }
 }
 

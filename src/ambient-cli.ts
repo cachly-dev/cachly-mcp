@@ -243,7 +243,7 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
       // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
       // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
       const postfach = event === 'UserPromptSubmit'
-        ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn })
+        ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null })
         : Promise.resolve(null);
       // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
       // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.
@@ -276,8 +276,9 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
       // ledger is telemetry — never block the injection over it
     }
     const ausgabe = hookAusgabe(event, kontext);
-    // Erst jetzt gilt die Post als zugestellt: sie steht in der Ausgabe.
-    if (post?.text) post.quittieren();
+    // Erst jetzt gilt die Post als zugestellt: sie steht in der Ausgabe. Die
+    // Quittung geht an den Server (Stand je Sitzung) und laeuft hoechstens 2 s.
+    if (post?.text) await post.quittieren();
     return ausgabe;
   } catch {
     return '';

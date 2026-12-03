@@ -8,7 +8,7 @@ const beschreibung = (n: string) => ALLE.find((w) => w.name === n)?.description 
 
 describe('Werkzeug-Hinweise: Vollstaendigkeit (Claude-Verzeichnis: title + readOnlyHint/destructiveHint je Werkzeug)', () => {
   it('JEDES Werkzeug in TOOLS hat einen Eintrag mit Titel und mindestens einem Hinweis (readOnlyHint oder destructiveHint)', () => {
-    expect(ALLE.length).toBe(124);
+    expect(ALLE.length).toBe(125);
     for (const w of ALLE) {
       const h = HINWEISE[w.name];
       expect(h, `kein Eintrag fuer ${w.name}`).toBeDefined();
@@ -20,7 +20,7 @@ describe('Werkzeug-Hinweise: Vollstaendigkeit (Claude-Verzeichnis: title + readO
   it('der volle Katalog (CACHLY_ALLE_WERKZEUGE=1) traegt bei jedem Werkzeug annotations', () => {
     const { katalog } = sichtbareWerkzeuge(ALLE, { CACHLY_ALLE_WERKZEUGE: '1' });
     const voll = mitHinweisen(katalog);
-    expect(voll.length).toBe(124);
+    expect(voll.length).toBe(125);
     expect(voll.filter((w) => !w.annotations).map((w) => w.name)).toEqual([]);
   });
 

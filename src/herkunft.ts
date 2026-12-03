@@ -41,6 +41,12 @@ export function clientKennungFuerTests(): string {
   return clientKennung;
 }
 
+/** Nur der Name des MCP-Clients (ohne Version), '' im HTTP-Modus und vor dem Handshake. */
+export function clientName(): string {
+  if (istMehrmandant()) return '';
+  return clientKennung.split('/')[0] ?? '';
+}
+
 function jwtSub(token: string): string {
   const teile = token.split('.');
   if (teile.length !== 3) return '';

@@ -42,9 +42,9 @@ Stored data is in the EU. Search results are re-ranked by a model on cachly's ow
 4. Editor closes → session summary saved, git log analyzed, ambient lessons extracted
 5. Next session → AI arrives pre-briefed
 
-## Tool catalog (124 tools)
+## Tool catalog (125 tools)
 
-The server knows 124 tools. An editor lists 27 entries by default: 26 core tools plus the dispatcher `cachly_tool`. The other tools run through `cachly_tool` by name; `describe: true` returns a tool's schema first. `CACHLY_ALLE_WERKZEUGE=1` lists all of them.
+The server knows 125 tools. An editor lists 27 entries by default: 26 core tools plus the dispatcher `cachly_tool`. The other tools run through `cachly_tool` by name; `describe: true` returns a tool's schema first. `CACHLY_ALLE_WERKZEUGE=1` lists all of them.
 
 ### Session & Memory
 - session_start: Single-call session briefing — last summary, open failures, recent lessons, brain health

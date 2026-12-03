@@ -115,6 +115,7 @@ const AREAS = [
     tools: [
       'team_learn',
       'team_recall',
+      'agent_inbox',
       'team_confirm',
       'team_synthesize',
       'team_crystallize',

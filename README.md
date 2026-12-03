@@ -208,8 +208,8 @@ same project, 59 % vs 25 % in the largest dataset.
 - **Your team learns each thing once.** `invite teammate@example.com` shares your Brain.
   Every lesson carries the name of whoever learned it, and a reviewer can confirm it so
   it ranks higher.
-- **A light footprint in the context window.** Your editor lists 27 tool entries, about
-  8,000 tokens per request. All 124 MCP tools stay one call away through
+- **A light footprint in the context window.** Your editor lists 28 tool entries, about
+  8,000 tokens per request. All 125 MCP tools stay one call away through
   `cachly_tool`.
 - **Your data stays in the EU and stays yours.** Storage and embeddings stay
   in the EU, and `export` writes every lesson to Markdown and JSONL whenever you like.
@@ -317,7 +317,7 @@ examples.
 
 Everything below is for looking things up. The long tables open with a click.
 
-### MCP Tools (124 total, 27 listed by default)
+### MCP Tools (125 total, 27 listed by default)
 
 Your editor sees 27 entries by default: the daily tools (26 of them) and one dispatcher,
 `cachly_tool`. This is on purpose. The full list of 124 costs about 28,000 tokens in every
@@ -648,7 +648,7 @@ backend on every editor start.
 | `CACHLY_BRAIN_INSTANCE_ID` | none | Default Brain UUID. Optional, it is resolved automatically |
 | `CACHLY_API_URL` | `https://api.cachly.dev` | Override for a self-hosted backend |
 | `CACHLY_EMBED_PROVIDER` | automatic | Name an embedding provider yourself (see above) |
-| `CACHLY_ALLE_WERKZEUGE` | unset | Set to `1` to list all 124 tools instead of 27 |
+| `CACHLY_ALLE_WERKZEUGE` | unset | Set to `1` to list all 125 tools instead of 27 |
 | `CACHLY_PROFILE` | unset | `lean` lists 8 tools plus `cachly_tool`, `recall` lists the 3 read-only tools |
 | `CACHLY_UPDATE_CHECK` | on | Set to `false` to stop the version check. It asks `registry.npmjs.org` for the newest version number of this package, at most once a day, with a 2-second limit |
 | `CACHLY_NO_TELEMETRY` | unset | Set to `1` to disable usage pings. They carry up to 80 characters of `smart_recall` queries. Your API key travels only in the `Authorization` header; the API verifies it before it counts the event for your account |
