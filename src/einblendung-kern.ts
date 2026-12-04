@@ -47,9 +47,7 @@ import { Seltenheit, inhaltsWoerter, grobStamm, spreizeImTopf } from './rangfolg
 import { lektionsText } from './seltenheitsbestand.js';
 import { bestandAusDokumenten, keywordSearchMitBestand, type Wortbestand } from './search.js';
 import { SINN_TOPF, EINBLENDUNG_DECKUNG, EINBLENDUNG_ZEUGE } from './rangfolge-stellschrauben.js';
-import { istMarkiert } from './verdacht-marke.js';
-import { istPostfachThema } from './postfach-thema.js';
-import { istTeamweit } from './utils.js';
+import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 
 // Der Rahmen reist mit dem Kern in den Hook — eine Quelle fuer beide Wege.
 export { rahmeEin, entschaerfe, RAHMEN_ETIKETT, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
@@ -234,8 +232,7 @@ export class Einblendbestand<L extends EinblendLektion> {
     // im Team; bis 0.10.249 landeten sie in fremden Prompts. Der Hook weiss
     // nicht, wer fragt, darum die strenge Fassung (istTeamweit, utils.ts).
     // Post kommt ueber den 📬-Block, nie als Lektion (postfach-thema.ts, Welle B).
-    const lektionen = alle.filter((l) => !istMarkiert(l) && !istPostfachThema(l.topic)
-      && istTeamweit(l as { visibility?: string; group?: unknown }));
+    const lektionen = alle.filter((l) => darfEingeblendetWerden(l));
     this.lektionen = lektionen;
     this.topf = topf;
     // Derselbe Text wie im Messstand und in `Seltenheitsbestand`:

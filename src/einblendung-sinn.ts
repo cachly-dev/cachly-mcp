@@ -13,9 +13,7 @@
  */
 
 import { entpacke, kosinus } from './bedeutung.js';
-import { istMarkiert } from './verdacht-marke.js';
-import { istPostfachThema } from './postfach-thema.js';
-import { istTeamweit } from './utils.js';
+import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 import type { EinblendLektion } from './einblendung-kern.js';
 import {
   SINN_EINBLENDUNG_ABSTAND,
@@ -78,7 +76,7 @@ export function sinnTreffer<L extends EinblendLektion>(
   if (!Array.isArray(frage) || frage.length === 0 || plaetze <= 0) return [];
   const alle: SinnTreffer<L>[] = [];
   for (const l of lektionen) {
-    if (istMarkiert(l) || istPostfachThema(l.topic) || !istTeamweit(l as { visibility?: string; group?: unknown })) continue;
+    if (!darfEingeblendetWerden(l)) continue;
     const vek = vektoren[String(l.topic ?? '')];
     if (!vek) continue;
     let naehe = -2;
