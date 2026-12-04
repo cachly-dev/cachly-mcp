@@ -808,6 +808,23 @@ const _recallGateCache = new Map<string, { gate: RecallGate; expiresAt: number }
  */
 const _noticeGezeigt = new Set<string>();
 
+/**
+ * Liefert den API-Hinweis (`notice`) unveraendert und hoechstens EINMAL je
+ * Instanz und Prozess (geteilt zwischen session_start und smart_recall),
+ * inklusive kurzer Weitergabe-Bitte an den Assistenten, damit das Modell den
+ * Hinweis nicht still verschluckt.
+ */
+export function noticeZeilenEinmal(instanceId: string, notice?: string): string[] {
+  if (!notice || _noticeGezeigt.has(instanceId)) return [];
+  _noticeGezeigt.add(instanceId);
+  return [notice, '_(Pass the notice above on to the user once.)_', ''];
+}
+
+/** Nur fuer Tests: setzt die Einmal-Sperre des notice-Kanals zurueck. */
+export function _noticeGezeigtZuruecksetzen(): void {
+  _noticeGezeigt.clear();
+}
+
 // ── Recall quota: ONE unit per recall CALL ───────────────────────────────────
 // The gate above reads a monthly counter that this function writes. It counts
 // calls, not lessons.
@@ -4212,6 +4229,14 @@ async function handleBrainToolInner(
         }
       }
 
+      // Notice-Kanal auch ueber smart_recall (einmal je Prozess, geteilt mit
+      // session_start): viele KI-Werkzeuge rufen smart_recall auf, ohne je
+      // session_start zu nutzen. Im Kompakt-/Bench-Modus bleibt die Antwort rein.
+      if (!kompakt && recallGate.notice) {
+        const noticeZeilen = noticeZeilenEinmal(instance_id, recallGate.notice);
+        if (noticeZeilen.length > 0) lines.push('', ...noticeZeilen);
+      }
+
       // Versuch, Abschluss: Kanarienvogel gegen die WIRKLICH zusammengebaute
       // Antwort pruefen, Markierung entfernen, Protokoll schreiben (schlaegt
       // das fehl, bleibt die Antwort trotzdem stehen — siehe schreibeTurnProtokoll).
@@ -4380,13 +4405,9 @@ async function handleBrainToolInner(
       // first (the 402 goodwill text arrived because it was an error), and most
       // accounts have no email address on file.
       //
-      // Once per process, so once per editor session. Repeating it would put it
-      // in front of the user on every prompt via Ambient Recall, and a line
-      // that appears every time stops being read within a day.
-      if (recallGate.notice && !_noticeGezeigt.has(instance_id)) {
-        _noticeGezeigt.add(instance_id);
-        lines.push(recallGate.notice, '');
-      }
+      // Once per process via noticeZeilenEinmal (shared with smart_recall), so
+      // at most once per editor session even if both tools run.
+      lines.push(...noticeZeilenEinmal(instance_id, recallGate.notice));
 
       // ── Welcome-back digest (gap ≥ 7 days) ──────────────────────────────────
       // When the user has been away a week or more, lead with a short "what

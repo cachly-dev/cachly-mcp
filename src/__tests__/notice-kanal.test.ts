@@ -5,62 +5,52 @@
 // er reden sollte — dann ist er wertlos. Oder er redet bei jedem Prompt, und
 // dann ist er nach einem Tag unsichtbar geworden, weil niemand ihn mehr liest.
 //
-// Vorbild ist der Upgrade-Hinweis (GROW-002): der wurde einmal versehentlich
-// an smart_recall gehaengt und haette mit Ambient Recall bei jedem Prompt
-// gefeuert. Genau diese Falle wird hier festgenagelt.
-import { describe, it, expect } from 'vitest';
+// Stand 04.12.2026: Viele KI-Werkzeuge rufen smart_recall auf, ohne je
+// session_start zu nutzen. Beide teilen sich deshalb EIN Tor (noticeZeilenEinmal
+// + _noticeGezeigt), sodass der API-Hinweis hoechstens einmal je Instanz und
+// Prozess erscheint, unveraendert aus der API kommt und eine kurze Bitte zur
+// Weitergabe an den Nutzer traegt.
+import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { noticeZeilenEinmal, _noticeGezeigtZuruecksetzen } from '../handlers/brain.js';
 
 const quelle = readFileSync(new URL('../handlers/brain.ts', import.meta.url), 'utf8');
 
 describe('notice-Kanal: von der API bis in die Sitzung', () => {
+  beforeEach(() => _noticeGezeigtZuruecksetzen());
+
   it('liest das notice-Feld aus der API-Antwort', () => {
     expect(quelle).toMatch(/notice\?:\s*string/);
     expect(quelle).toMatch(/notice:\s*mem\?\.notice/);
   });
 
-  it('wird an GENAU EINER Stelle ausgegeben — nicht an zwei', () => {
-    // KORREKTUR der ersten Fassung dieses Tests: dort stand
-    // match(/recallGate\.notice/) === 1. Das ist die falsche Frage, denn im
-    // selben Block steht der Wert zweimal — einmal in der Bedingung, einmal in
-    // der Ausgabe. Gezaehlt werden muss die AUSGABE, nicht die Erwaehnung.
-    const ausgaben = (quelle.match(/lines\.push\(recallGate\.notice/g) ?? []).length;
-    expect(ausgaben).toBe(1);
-  });
-
-  it('merkt sich je Instanz, dass es schon gezeigt wurde', () => {
-    // Ohne diese Sperre erscheint der Hinweis bei jedem session_start — mit
-    // Ambient Recall also bei jedem Prompt.
+  it('nutzt genau eine gemeinsame Einmal-Sperre fuer session_start und smart_recall', () => {
     expect(quelle).toMatch(/_noticeGezeigt\s*=\s*new Set<string>\(\)/);
-    expect(quelle).toMatch(/_noticeGezeigt\.has\(instance_id\)/);
-    expect(quelle).toMatch(/_noticeGezeigt\.add\(instance_id\)/);
+    expect(quelle).toMatch(/_noticeGezeigt\.has\(instanceId\)/);
+    expect(quelle).toMatch(/_noticeGezeigt\.add\(instanceId\)/);
+    const aufrufe = (quelle.match(/noticeZeilenEinmal\(instance_id, recallGate\.notice\)/g) ?? []).length;
+    expect(aufrufe).toBe(2);
   });
 
-  it('haengt im SITZUNGSBRIEFING, nicht in smart_recall', () => {
-    // Verankert an einer Zeichenkette, die es nur im Briefing gibt. Die erste
-    // Fassung des Upgrade-Hinweis-Tests hat hier den falschen Anker erwischt
-    // und den Hinweis dadurch in smart_recall gezwungen.
-    // ANKER VERSCHOBEN 22.08.2026: Der alte Satz "(time not re-researching
-    // known fixes)" ist weg — die Zahl nennt jetzt ihre Grundlage. Der neue
-    // Anker erfuellt dieselbe Bedingung: er kommt NUR im Briefing vor, nicht
-    // im Pro-Lektion-Banner von smart_recall. Die Probe unten beweist das.
-    const anker = quelle.indexOf('Session Briefing**${providerLabel}');
-    const stelle = quelle.indexOf('recallGate.notice');
-    expect(anker).toBeGreaterThan(-1);
-    expect(stelle).toBeGreaterThan(-1);
-    expect(Math.abs(stelle - anker)).toBeLessThan(2000);
-  });
-
-  it('wird nur ausgegeben, wenn die API wirklich etwas geschickt hat', () => {
-    // Kein Ersatztext im Client. Was der Nutzer liest, kommt aus der API —
-    // sonst haetten wir zwei Quellen fuer denselben Satz.
-    expect(quelle).toMatch(/if \(recallGate\.notice && !_noticeGezeigt/);
+  it('wird nur ausgegeben, wenn die API wirklich etwas geschickt hat (kein Ersatztext im Client)', () => {
     expect(quelle).not.toMatch(/notice\s*\?\?\s*['"`]/);
+    expect(noticeZeilenEinmal('inst-1', undefined)).toEqual([]);
+    expect(noticeZeilenEinmal('inst-1', '')).toEqual([]);
   });
 
-  it('der Wert wird nirgends im Client umformuliert', () => {
-    // Er wird gepusht wie er kommt. Ein Client, der den Text umbaut, ist die
-    // zweite Wahrheit — dann steht in der API etwas anderes als beim Nutzer.
-    expect(quelle).toMatch(/lines\.push\(recallGate\.notice, ''\)/);
+  it('gibt den API-Text unveraendert und hoechstens einmal je Instanz aus', () => {
+    const text = '🔗 This Brain is a free trial, and its key lives only on this machine.';
+    const erste = noticeZeilenEinmal('inst-1', text);
+    expect(erste[0]).toBe(text);
+    expect(erste.join('\n')).toContain('Pass the notice above on to the user once.');
+    // Zweiter Aufruf fuer dieselbe Instanz (z. B. smart_recall nach session_start): still.
+    expect(noticeZeilenEinmal('inst-1', text)).toEqual([]);
+    // Andere Instanz bekommt ihn wieder genau einmal.
+    expect(noticeZeilenEinmal('inst-2', text)[0]).toBe(text);
+    expect(noticeZeilenEinmal('inst-2', text)).toEqual([]);
+  });
+
+  it('bleibt im Kompakt-/Bench-Modus von smart_recall aus', () => {
+    expect(quelle).toMatch(/if \(!kompakt && recallGate\.notice\)/);
   });
 });

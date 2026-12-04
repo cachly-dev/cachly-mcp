@@ -198,8 +198,10 @@ describe('sofortTestHinweis', () => {
     expect(sofortTestHinweis(TEST)).toContain('Solo tier until 2026-10-25');
   });
 
-  it('ohne Datum: 14 Tage, wie die Gegenstelle sie vergibt', () => {
-    expect(sofortTestHinweis({ apiKey: 'k', instanzId: 'i' })).toContain('14 days of Solo tier');
+  it('ohne Datum: Free-Tarif statt veraltetem 14-Tage-Solo-Versprechen', () => {
+    const hinweis = sofortTestHinweis({ apiKey: 'k', instanzId: 'i' });
+    expect(hinweis).toContain('free tier, 500 recalls/month');
+    expect(hinweis).not.toContain('14 days of Solo');
   });
 
   // Seit dem 11.10.2026 gibt es die Uebernahme (uebernahme.ts). Der Hinweis

@@ -112,16 +112,16 @@ export const CLAIM_BEFEHL = 'npx @cachly-dev/mcp-server@latest claim';
  * legt den neuen dort ab, wo der alte lag.
  */
 export function sofortTestHinweis(test: SofortTest): string {
-  const bis = test.tarifEndetAm && /^\d{4}-\d{2}-\d{2}/.test(test.tarifEndetAm)
-    ? `Solo tier until ${test.tarifEndetAm.slice(0, 10)}`
-    : '14 days of Solo tier';
+  const tarif = test.tarifEndetAm && /^\d{4}-\d{2}-\d{2}/.test(test.tarifEndetAm)
+    ? `Solo tier until ${test.tarifEndetAm.slice(0, 10)}, then free tier`
+    : 'free tier, 500 recalls/month';
   return [
     '',
     '',
     '---',
-    `ℹ️ **cachly:** no API key was found, so a test Brain was created on EU servers — no sign-up. `
-      + `Tell the user once: it keeps working without an account (${bis}, then the free tier, same key). `
-      + `To keep this Brain and its lessons in their own cachly account, they run \`${CLAIM_BEFEHL}\` `
+    `ℹ️ **cachly:** no API key was found, so a test Brain was created on EU servers (${tarif}). `
+      + `Tell the user once: until linked, the key to this test Brain lives only on this machine. `
+      + `To keep it in their own cachly account (dashboard + cross-machine sync), they run \`${CLAIM_BEFEHL}\` `
       + 'in a terminal and sign in — the Brain moves over and gets a new key.',
   ].join('\n');
 }
