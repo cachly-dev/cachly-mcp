@@ -2674,11 +2674,13 @@ const TOOLS = [
       'cache stampede, CORS preflight, and more). Makes the very first smart_recall return a useful hit ' +
       'instead of nothing — ideal right after setup or in a fresh repo with no git history to learn from. ' +
       'Starter lessons are tagged source:"starter", never override your own lessons, and are idempotent (won\'t double-seed). ' +
-      'Example: brain_seed_starter(instance_id="...") · brain_seed_starter(instance_id="...", topic_filter=["docker","redis"])',
+      'Optional stack loads a pack of 20 lessons for one stack instead, each a short summary of a merged open-source PR with its link (browse them at cachly.dev/starter-brains). ' +
+      'Example: brain_seed_starter(instance_id="...") · brain_seed_starter(instance_id="...", stack="python") · brain_seed_starter(instance_id="...", topic_filter=["docker","redis"])',
     inputSchema: {
       type: 'object',
       properties: {
         instance_id: { type: 'string', description: 'UUID of the Brain instance to seed.' },
+        stack: { type: 'string', enum: ['universal', 'typescript', 'python', 'go', 'rust', 'ai-data', 'devops'], description: 'Which starter pack to load. Default "universal" (the general lessons); the other values load 20 lessons from merged PRs in that stack.' },
         topic_filter: { type: 'array', items: { type: 'string' }, description: 'Only seed lessons whose topic or tags match one of these strings (e.g. ["docker", "auth"]). Omit to seed all.' },
         force: { type: 'boolean', description: 'Re-seed even if already seeded; also overwrites same-topic lessons. Default false.' },
         dry_run: { type: 'boolean', description: 'Preview which starter lessons would be seeded without writing.' },

@@ -174,3 +174,27 @@ export const STARTER_CORPUS: StarterLesson[] = [
 
 /** Stable count for changelog / docs. */
 export const STARTER_CORPUS_SIZE = STARTER_CORPUS.length;
+
+import {
+  STARTER_STACK_NAMES,
+  STARTER_STACKS,
+  type StarterStackName,
+} from './starter-stacks.js';
+
+export { STARTER_STACK_NAMES, STARTER_STACKS, type StarterStackName };
+
+/**
+ * Returns the universal starter corpus (default) or a stack-specific curated
+ * Open-Source Starter Brain (20 permissive-licensed PR lessons per stack).
+ * Returns `null` if an unknown stack name is explicitly requested.
+ */
+export function getStarterCorpus(stack?: string): readonly StarterLesson[] | null {
+  if (!stack || stack.trim() === '' || stack.trim().toLowerCase() === 'universal') {
+    return STARTER_CORPUS;
+  }
+  const key = stack.trim().toLowerCase() as StarterStackName;
+  if (key in STARTER_STACKS) {
+    return STARTER_STACKS[key];
+  }
+  return null;
+}

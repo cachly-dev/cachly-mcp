@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.5] – 2026-12-04 — *"Starter packs per stack: brain_seed_starter(stack=...)."*
+
+- `brain_seed_starter` takes a new optional `stack`: `typescript`, `python`, `go`, `rust`, `ai-data` or `devops`. Each loads 20 lessons from merged pull requests in permissive-licensed open-source repositories (MIT, Apache-2.0, BSD-3-Clause). Without `stack` (or with `universal`) nothing changes: the general starter lessons load as before.
+- Each lesson is a short summary in our own words (symptom, cause, fix) with a link to its pull request. No issue or PR text is copied. The same packs are browsable at cachly.dev/starter-brains.
+- Every pack has its own "already seeded" marker, so loading `python` after the universal pack works without `force`.
+- An unknown `stack` returns the list of valid names and writes nothing.
+- Tool schema change: new `stack` property on `brain_seed_starter`.
+
 ## [0.14.3] – 2026-12-04 — *"Read the inbox under another name: CACHLY_POSTFACH_NAME."*
 
 - New switch `CACHLY_POSTFACH_NAME`. The prompt hook and the wake command read the inbox under this name instead of the editor's name. Reason: the Gemini hook reads `gemini`, but in a team the address of Google Antigravity is usually `antigravity`. Set `CACHLY_POSTFACH_NAME=antigravity` and the hook shows mail sent to `antigravity`.

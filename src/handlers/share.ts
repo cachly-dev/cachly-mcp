@@ -1,7 +1,12 @@
 import { merkeVorfassung } from '../vorfassungen.js';
 import type { Redis } from 'ioredis';
 import { safeJsonParse } from '../utils.js';
-import { STARTER_CORPUS, STARTER_CORPUS_SIZE } from '../starter-corpus.js';
+import {
+  STARTER_CORPUS,
+  STARTER_CORPUS_SIZE,
+  STARTER_STACK_NAMES,
+  getStarterCorpus,
+} from '../starter-corpus.js';
 import { cachlyUrl } from '../cachly-url.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { schwaerze } from '../geheimnis-filter.js';
@@ -593,11 +598,13 @@ export async function handleShareTool(
     case 'brain_seed_starter': {
       const {
         instance_id,
+        stack,
         topic_filter,
         dry_run = false,
         force = false,
       } = args as {
         instance_id: string;
+        stack?: string;
         topic_filter?: string[];
         dry_run?: boolean;
         force?: boolean;
@@ -605,10 +612,23 @@ export async function handleShareTool(
 
       if (!instance_id) return '⚠️ `brain_seed_starter` requires `instance_id`.';
 
+      const baseCorpus = getStarterCorpus(stack);
+      if (!baseCorpus) {
+        return [
+          `🌱 **brain_seed_starter** — unknown stack \`${stack}\``,
+          ``,
+          `Available stacks: \`universal\` (default), ${STARTER_STACK_NAMES.map((s) => `\`${s}\``).join(', ')}`,
+        ].join('\n');
+      }
+
       const redis = await getConnection(instance_id);
 
-      // Idempotency guard: don't double-seed unless force=true.
-      const seededMarker = await redis.get(`cachly:brain:starter_seeded:${instance_id}`);
+      // Idempotency guard: don't double-seed the same pack unless force=true.
+      const markerSuffix = stack && stack.trim() && stack.trim().toLowerCase() !== 'universal'
+        ? `:${stack.trim().toLowerCase()}`
+        : '';
+      const markerKey = `cachly:brain:starter_seeded:${instance_id}${markerSuffix}`;
+      const seededMarker = await redis.get(markerKey);
       if (seededMarker && !force && !dry_run) {
         return [
           `🌱 **brain_seed_starter** — already seeded`,
@@ -621,15 +641,15 @@ export async function handleShareTool(
 
       const topicFilter = Array.isArray(topic_filter) && topic_filter.length > 0 ? topic_filter : undefined;
       const selected = topicFilter
-        ? STARTER_CORPUS.filter(l => topicFilter.some(f => l.topic.includes(f) || l.tags.some(t => t.includes(f))))
-        : STARTER_CORPUS;
+        ? baseCorpus.filter(l => topicFilter.some(f => l.topic.includes(f) || l.tags.some(t => t.includes(f))))
+        : baseCorpus;
 
       if (selected.length === 0) {
         return [
           `🌱 **brain_seed_starter** — no matching starter lessons`,
           ``,
           `No starter lessons match filter: ${topicFilter?.join(', ')}.`,
-          `Available topics: ${STARTER_CORPUS.map(l => `\`${l.topic}\``).join(', ')}`,
+          `Available topics: ${baseCorpus.map(l => `\`${l.topic}\``).join(', ')}`,
         ].join('\n');
       }
 
@@ -692,7 +712,7 @@ export async function handleShareTool(
       // Stamp born_at so time-to-first-recall starts counting from the seed moment.
       await redis.set(`cachly:stats:born_at:${instance_id}`, now, 'EX', 365 * 86400, 'NX').catch(() => {});
       // Mark seeded for idempotency.
-      await redis.set(`cachly:brain:starter_seeded:${instance_id}`, now, 'EX', 365 * 86400);
+      await redis.set(markerKey, now, 'EX', 365 * 86400);
 
       return [
         `🌱 **brain_seed_starter** — Brain seeded`,
