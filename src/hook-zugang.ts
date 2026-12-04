@@ -4,18 +4,21 @@
 // MCP-Servers noch dessen Konfiguration. Diese Datei sucht beides an allen
 // Stellen, an die cachly es ablegt, in fester Reihenfolge:
 //
-//   Schluessel: Plugin-Option -> CACHLY_JWT/CACHLY_API_KEY -> ~/.cachly/credentials.json
-//               -> .mcp.json im Projekt -> mcpServers.cachly.env in ~/.claude/mcp.json,
-//               Cursor, Windsurf (dort legt persistApiKeyToConfig ihn ab)
-//   Instanz:    Plugin-Option -> CACHLY_BRAIN_INSTANCE_ID -> ~/.cachly/credentials.json
-//               -> dieselben MCP-Konfigurationen (persistInstanceIdToConfig)
+//   1. Plugin-Option / explizite Umgebung (CACHLY_JWT, CACHLY_API_KEY, CACHLY_BRAIN_INSTANCE_ID)
+//   2. Projekt-.mcp.json (im Projektordner oder bis zu 3 Ebenen darueber, vor HOME):
+//      damit Projekt-Team-Brains (z. B. fuer `postfach warten` / SSE) Vorrang vor
+//      einem persoenlichen Standard-Brain in ~/.cachly/credentials.json haben.
+//   3. ~/.cachly/credentials.json (wenn .mcp.json nur die Instanz enthaelt, kommt
+//      der Schluessel sauber von hier — GROW-015).
+//   4. Globale Editor-Konfigurationen: Claude, Cursor, Windsurf, Antigravity (IDE & CLI),
+//      Gemini CLI und Codex CLI (~/.codex/config.toml).
 //
 // Ein nicht ersetzter Platzhalter wie `${user_config.api_key}` zaehlt als nichts.
 // Alles hier wirft nie: eine kaputte Datei ist eine leere Datei.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { readInstanceId, resolveApiKey } from './credentials.js';
 import { echterWert } from './zugang.js';
 
@@ -39,17 +42,64 @@ function lies(pfad: string): unknown {
   try { return JSON.parse(readFileSync(pfad, 'utf8')); } catch { return null; }
 }
 
-/** `mcpServers.cachly.env` aus den MCP-Konfigurationen des Nutzers, in fester Reihenfolge. */
-function mcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
-  return [
+function mcpEnvAusJson(datei: string): Record<string, unknown> {
+  const env = (lies(datei) as { mcpServers?: { cachly?: { env?: unknown } } } | null)?.mcpServers?.cachly?.env;
+  return env && typeof env === 'object' ? (env as Record<string, unknown>) : {};
+}
+
+/** Liest `[mcp_servers.cachly.env]` aus Codex CLI `~/.codex/config.toml`. Wirft nie. */
+function mcpEnvAusCodexToml(datei: string): Record<string, unknown> {
+  try {
+    const text = readFileSync(datei, 'utf8');
+    const out: Record<string, unknown> = {};
+    let imAbschnitt = false;
+    for (const roh of text.split(/\r?\n/)) {
+      const zeile = roh.trim();
+      if (!zeile || zeile.startsWith('#')) continue;
+      if (zeile.startsWith('[')) {
+        imAbschnitt = /^\[mcp_servers\.cachly\.env\]$/i.test(zeile);
+        continue;
+      }
+      if (!imAbschnitt) continue;
+      const m = /^([A-Za-z0-9_]+)\s*=\s*"([^"]*)"/.exec(zeile) ?? /^([A-Za-z0-9_]+)\s*=\s*'([^']*)'/.exec(zeile);
+      if (m) out[m[1]] = m[2];
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Projekt-`.mcp.json` im Projektordner oder bis zu 3 Elternordner darueber (nie oberhalb/in HOME). */
+function projektMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
+  const heimNorm = u.heim ? resolve(u.heim) : '';
+  const aus: Array<Record<string, unknown>> = [];
+  let ordner = u.projekt ? resolve(u.projekt) : '';
+  for (let tiefe = 0; tiefe < 4 && ordner; tiefe++) {
+    if (heimNorm && ordner === heimNorm) break;
+    const env = mcpEnvAusJson(join(ordner, '.mcp.json'));
+    if (Object.keys(env).length > 0) aus.push(env);
+    const darueber = dirname(ordner);
+    if (darueber === ordner) break;
+    ordner = darueber;
+  }
+  return aus;
+}
+
+/** Globale Editor-MCP-Konfigurationen des Nutzers, in fester Reihenfolge. */
+function globaleMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
+  const jsonDateien = [
     join(u.heim, '.claude', 'mcp.json'),
-    join(u.projekt, '.mcp.json'),
     join(u.heim, '.cursor', 'mcp.json'),
+    join(u.heim, '.gemini', 'antigravity', 'mcp_config.json'),
+    join(u.heim, '.gemini', 'antigravity-cli', 'mcp_config.json'),
+    join(u.heim, '.gemini', 'settings.json'),
     join(u.heim, '.codeium', 'windsurf', 'mcp_config.json'),
-  ].map((datei) => {
-    const env = (lies(datei) as { mcpServers?: { cachly?: { env?: unknown } } } | null)?.mcpServers?.cachly?.env;
-    return env && typeof env === 'object' ? (env as Record<string, unknown>) : {};
-  });
+  ];
+  return [
+    ...jsonDateien.map(mcpEnvAusJson),
+    mcpEnvAusCodexToml(join(u.heim, '.codex', 'config.toml')),
+  ];
 }
 
 function erster(...werte: unknown[]): string {
@@ -63,8 +113,11 @@ function erster(...werte: unknown[]): string {
 export function findeSchluessel(u: HookUmfeld): string {
   return erster(
     u.env.CLAUDE_PLUGIN_OPTION_API_KEY,
+    u.env.CACHLY_JWT,
+    u.env.CACHLY_API_KEY,
+    ...projektMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
     resolveApiKey({ env: u.env, home: u.heim, cwd: u.projekt }),
-    ...mcpUmgebungen(u).map((e) => e.CACHLY_JWT),
+    ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
   );
 }
 
@@ -72,8 +125,9 @@ export function findeInstanz(u: HookUmfeld): string {
   return erster(
     u.env.CLAUDE_PLUGIN_OPTION_INSTANCE_ID,
     u.env.CACHLY_BRAIN_INSTANCE_ID,
+    ...projektMcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
     readInstanceId({ home: u.heim }),
-    ...mcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
+    ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
   );
 }
 
