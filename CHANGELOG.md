@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.8] – 2026-12-05 — *"Sign in over SSH: the link and code, no browser attempt."*
+
+- Device sign-in no longer tries to open a browser when no one can see it: over SSH (`SSH_CONNECTION` or `SSH_TTY` set), in a container (`/.dockerenv`, `CODESPACES`, `REMOTE_CONTAINERS`, `GITPOD_WORKSPACE_ID`) or on Linux without a display (neither `DISPLAY` nor `WAYLAND_DISPLAY`). Before, it ran `xdg-open` there and failed with `ENOENT`; over SSH on a Mac, `open` could start a browser on the remote screen.
+- In these cases the sign-in prints the link and the code with one instruction: open the link on your own computer or phone and confirm the code. This holds for the first tool call without a key, for `setup`/`autopilot` and for `claim`.
+- The usage event `device_browser_failed` now carries the reason `ssh`, `container` or `keine-anzeige` in these cases instead of `ENOENT`.
+- Everywhere else nothing changes: the browser opens as before.
+- No tool schema change.
+
 ## [0.14.7] – 2026-12-04 — *"How to keep a test Brain, now also via smart_recall."*
 
 - The account notice from the API (for example how to move a test Brain into your own account) now also comes with `smart_recall`, not only with `session_start`. Many AI tools call `smart_recall` and never `session_start`. It still shows at most once per Brain and editor session, and never in compact mode. One short line asks the AI to pass it on to the user once.

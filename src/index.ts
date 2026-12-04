@@ -574,6 +574,14 @@ function openInBrowser(url: string, onResult?: (ok: boolean, err?: string) => vo
     if (e) fertig(false, (e as NodeJS.ErrnoException).code ?? e.message);
     else fertig(true);
   };
+  // SSH, Container, Linux ohne Anzeige: hier sieht niemand ein Fenster.
+  // Kein Startversuch; der Fehlerwert ist der Grund ('ssh', 'container',
+  // 'keine-anzeige'), die Aufrufer geben Link und Code aus (ohne-browser.ts).
+  const ohneBrowser = hierOhneBrowser();
+  if (ohneBrowser) {
+    fertig(false, ohneBrowser);
+    return;
+  }
   // Nur http(s)-Adressen: `start`, `open` und `xdg-open` starten sonst auch
   // Programme und Dateien. Fuer `cmd` (eine Shell) werden seine Sonderzeichen
   // entwertet. Siehe browser-adresse.ts.
@@ -1127,6 +1135,7 @@ export { buildClaudeMdBlock };
 import { uninstallBefehl, type UninstallUmgebung } from './uninstall.js';
 import { gitLesen } from './git-ohne-shell.js';
 import { browserAdresse, fuerCmd } from './browser-adresse.js';
+import { hierOhneBrowser, istOhneBrowserGrund, OHNE_BROWSER_NAME } from './ohne-browser.js';
 import {
   installAmbientHooks,
   installCursorHooks,
@@ -1419,6 +1428,11 @@ async function starteAnmeldung(name: string): Promise<string> {
     // Werkzeugs landet beim ASSISTENTEN, und ob der ihn dem Menschen zeigt,
     // entscheidet der Assistent. stderr landet im Protokoll des Editors und
     // ist die einzige Stelle, die niemand wegfassen kann.
+    //
+    // Ueber SSH, im Container und unter Linux ohne Anzeige wird gar kein
+    // Browser versucht (ohne-browser.ts, 05.12.2026). Dann sagen stderr und
+    // der Rueckgabetext ausdruecklich: am EIGENEN Rechner oeffnen.
+    const ohneBrowser = hierOhneBrowser();
     openInBrowser(flow.verifyUrl, (ok, err) => {
       if (ok) {
         // Karte trichteranm1: der Erfolg wird MITGEZAEHLT. Nur so laesst sich
@@ -1430,8 +1444,11 @@ async function starteAnmeldung(name: string): Promise<string> {
       }
       sendFunnelEvent('device_browser_failed', { reason: err ?? 'unknown', stelle: 'tool' });
       process.stderr.write(
-        `\ncachly: could not open a browser (${err ?? 'unknown'}).\n`
-        + `cachly: open this yourself to finish signing in:\n`
+        (istOhneBrowserGrund(err)
+          ? `\ncachly: no browser can open here (${OHNE_BROWSER_NAME[err]}).\n`
+            + `cachly: open this link on your own computer to finish signing in:\n`
+          : `\ncachly: could not open a browser (${err ?? 'unknown'}).\n`
+            + `cachly: open this yourself to finish signing in:\n`)
         + `cachly:   ${flow.verifyUrl}\n`
         + `cachly:   code ${flow.userCode}\n\n`,
       );
@@ -1457,8 +1474,16 @@ async function starteAnmeldung(name: string): Promise<string> {
       '',
       `Code: **${flow.userCode}**`,
       '',
-      'A browser may have opened automatically with the code pre-filled. If it',
-      'did not, the link above is the whole step.',
+      ...(ohneBrowser
+        ? [
+          `No browser can open on this machine (${OHNE_BROWSER_NAME[ohneBrowser]}).`,
+          'The user opens the link on their own computer or phone, signs in and',
+          'confirms the code. That is the whole step.',
+        ]
+        : [
+          'A browser may have opened automatically with the code pre-filled. If it',
+          'did not, the link above is the whole step.',
+        ]),
       '',
       'Once signed in, the Brain activates on its own — no further action, no',
       'restart. The next request arrives brain-powered.',
@@ -4743,11 +4768,14 @@ if (process.argv[2] === 'claim') {
   try {
     console.log('Step 1: Sign in to your cachly account\n');
     const code = await starteKeycloakAnmeldung(fetch, authBasis);
+    const ohneBrowser = hierOhneBrowser();
     console.log(`   Code: \x1b[1;33m${code.userCode}\x1b[0m`);
-    console.log('   Open this URL and confirm the code:');
+    console.log(ohneBrowser
+      ? `   No browser can open here (${OHNE_BROWSER_NAME[ohneBrowser]}). Open this URL on your own computer and confirm the code:`
+      : '   Open this URL and confirm the code:');
     console.log(`${code.adresse}\n`);
     openInBrowser(code.adresse, (ok, err) => {
-      if (!ok) console.log(`\n   ℹ️  No browser could be opened here (${err ?? 'unknown'}) — please open the URL yourself.`);
+      if (!ok && !istOhneBrowserGrund(err)) console.log(`\n   ℹ️  No browser could be opened here (${err ?? 'unknown'}) — please open the URL yourself.`);
     });
     process.stdout.write('   Waiting for sign-in');
     anmeldeToken = await warteAufKeycloakAnmeldung(fetch, code, { basis: authBasis, puls: () => process.stdout.write('.') });
@@ -4956,8 +4984,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
        * nichts dahinter. Dieselbe Form benutzt Claude Code, und aus demselben
        * Grund.
        */
+      // Ueber SSH, im Container und unter Linux ohne Anzeige wird kein
+      // Browser versucht (ohne-browser.ts); dann sagt die Anweisung gleich,
+      // dass der Link an den eigenen Rechner gehoert.
+      const ohneBrowser = hierOhneBrowser();
       console.log(`   Code: \x1b[1;33m${userCode}\x1b[0m`);
-      console.log('   Open this URL and confirm the code:');
+      console.log(ohneBrowser
+        ? `   No browser can open here (${OHNE_BROWSER_NAME[ohneBrowser]}). Open this URL on your own computer and confirm the code:`
+        : '   Open this URL and confirm the code:');
       console.log(`${verifyUri}\n`);
       openInBrowser(verifyUri, (ok, err) => {
         if (ok) {
@@ -4965,6 +4999,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
           return;
         }
         sendFunnelEvent('device_browser_failed', { reason: err ?? 'unknown', stelle: 'setup' });
+        if (istOhneBrowserGrund(err)) return; // die Anweisung steht schon oben
         console.log(`   ℹ️  No browser could be opened here (${err ?? 'unknown'}) — please open the URL yourself.\n`);
       });
 
