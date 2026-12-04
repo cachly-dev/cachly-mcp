@@ -11,7 +11,7 @@
       "source": "./",
       "displayName": "cachly",
       "description": "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted.",
-      "version": "0.14.6",
+      "version": "0.14.7",
       "author": {
         "name": "cachly",
         "url": "https://cachly.dev"

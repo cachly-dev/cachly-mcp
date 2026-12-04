@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.7] – 2026-12-04 — *"How to keep a test Brain, now also via smart_recall."*
+
+- The account notice from the API (for example how to move a test Brain into your own account) now also comes with `smart_recall`, not only with `session_start`. Many AI tools call `smart_recall` and never `session_start`. It still shows at most once per Brain and editor session, and never in compact mode. One short line asks the AI to pass it on to the user once.
+- The hint for a test Brain created without a key no longer promises "14 days of Solo". Without a trial end date it says: free tier, 500 recalls per month.
+- Corrected sentence: the Brain runs on EU servers; only its key is stored on this machine. The old text said the Brain itself "lives only on this machine".
+- The bundled hooks of the VS Code and IntelliJ plugins carry the same text; they get it with their next release.
+- No tool schema change.
+
 ## [0.14.5] – 2026-12-04 — *"Starter packs per stack: brain_seed_starter(stack=...)."*
 
 - `brain_seed_starter` takes a new optional `stack`: `typescript`, `python`, `go`, `rust`, `ai-data` or `devops`. Each loads 20 lessons from merged pull requests in permissive-licensed open-source repositories (MIT, Apache-2.0, BSD-3-Clause). Without `stack` (or with `universal`) nothing changes: the general starter lessons load as before.
