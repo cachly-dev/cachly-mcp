@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.12] – 2026-12-05 — *"A lesson you just stored shows up in the very next prompt."*
+
+- The prompt hook reads its lessons from a file on disk and refreshes that file only after a waiting time (60 s for small brains, 10 min for large ones), and then in the background. A lesson stored a moment ago could be missing from the next prompt, which then got a weaker lesson instead. Found on 05.12. with Codex: the right lesson was stored, the prompt showed another one; with a fresh file the right one ranked first.
+- Now the local MCP server adds every lesson it stores (`learn_from_attempts`, `lesson_verified`, auto-learn in `session_end`) to that file right away. Same topic replaces the old version. The file keeps its refresh time, so lessons from teammates still arrive with the next refresh. Ranking is unchanged. In remote mode (mcp.cachly.dev) nothing is written.
+- `doctor` now sees the hooks of the Claude Code plugin `cachly-brain`. Until now it said "Ambient Recall hooks are not installed in this project" although the plugin injected lessons. From the Claude settings it reads only `enabledPlugins`; project and local settings take precedence like in Claude Code.
+
 ## [0.14.11] – 2026-12-05 — *"doctor asks Codex whether cachly really runs."*
 
 - Codex loads the cachly MCP server and hooks from the project only after you trust the folder, and runs each hook only after you approve it in `/hooks`. `codex exec` never asks. Until then Codex runs without cachly, while `doctor` still showed "Hooks ✅ wired for codex".

@@ -8,7 +8,8 @@
 // unit-testable; the CLI shell in index.ts only wires and prints.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { AMBIENT_HOOK_VERSION } from './ambient-hooks.js';
 import { netBalance, type TurnRecord } from './ambient-recall.js';
 import { cachlyUrl } from './cachly-url.js';
@@ -191,6 +192,54 @@ export interface HookInspection {
    * Optional, damit aeltere Aufrufer und Tests ohne das Feld weiter passen.
    */
   editorHooks?: string[];
+  /**
+   * Ereignisse, die das Claude-Code-Plugin cachly-brain verdrahtet (05.12.2026).
+   * Leer, wenn es nicht installiert oder abgeschaltet ist.
+   */
+  pluginHooks?: string[];
+}
+
+const PLUGIN_SCHLUESSEL = 'cachly-brain@cachly';
+
+/** Ordner der Claude-Code-Einstellungen des Nutzers; CLAUDE_CONFIG_DIR wie in Claude Code. */
+export function claudeNutzerOrdner(): string {
+  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+}
+
+function liesJson(pfad: string): unknown {
+  try { return JSON.parse(readFileSync(pfad, 'utf-8')); } catch { return null; }
+}
+
+/**
+ * Welche Ereignisse das Claude-Code-Plugin cachly-brain verdrahtet.
+ *
+ * Warum (05.12.2026): Wer das Plugin nutzt, hat keine Hooks in
+ * .claude/settings.json. doctor meldete dann "not installed", obwohl die
+ * Einblendung lief. Aus den Einstellungen wird NUR enabledPlugins gelesen:
+ * dieselbe Datei kann Umgebungsvariablen mit Schluesseln tragen.
+ * Vorrang wie in Claude Code: lokal vor Projekt vor Nutzer.
+ */
+export function inspectPluginHooks(projectDir: string, claudeOrdner: string = claudeNutzerOrdner()): string[] {
+  const an = (pfad: string): boolean | undefined => {
+    const v = (liesJson(pfad) as { enabledPlugins?: Record<string, unknown> } | null)?.enabledPlugins?.[PLUGIN_SCHLUESSEL];
+    return typeof v === 'boolean' ? v : undefined;
+  };
+  const eingeschaltet = an(resolve(projectDir, '.claude/settings.local.json'))
+    ?? an(resolve(projectDir, '.claude/settings.json'))
+    ?? an(join(claudeOrdner, 'settings.json'));
+  if (!eingeschaltet) return [];
+  const installiert = (liesJson(join(claudeOrdner, 'plugins', 'installed_plugins.json')) as
+    { plugins?: Record<string, unknown> } | null)?.plugins?.[PLUGIN_SCHLUESSEL];
+  for (const e of Array.isArray(installiert) ? installiert as Array<{ installPath?: unknown; projectPath?: unknown }> : []) {
+    if (typeof e?.installPath !== 'string') continue;
+    // Ein Plugin, das nur fuer ein anderes Projekt installiert ist, zaehlt hier nicht.
+    if (typeof e.projectPath === 'string' && resolve(e.projectPath) !== resolve(projectDir)) continue;
+    const hooks = (liesJson(join(e.installPath, 'hooks', 'hooks.json')) as { hooks?: Record<string, unknown> } | null)?.hooks;
+    if (!hooks || typeof hooks !== 'object') continue;
+    const ereignisse = Object.entries(hooks).filter(([, g]) => JSON.stringify(g).includes('cachly-ambient')).map(([ev]) => ev);
+    if (ereignisse.length) return ereignisse;
+  }
+  return [];
 }
 
 /** Hook-Datei und Buendel je Editor ausser Claude Code (Pfade wie in ambient-hooks.ts). */
@@ -202,8 +251,11 @@ const EDITOR_HOOK_DATEIEN: ReadonlyArray<{ editor: string; konfig: string; buend
 ];
 
 /** Read-only look at .claude/ in projectDir — never throws. */
-export function inspectAmbientHooks(projectDir: string): HookInspection {
-  const out: HookInspection = { settingsExists: false, wiredEvents: [], scriptFiles: [], editorHooks: [] };
+export function inspectAmbientHooks(projectDir: string, claudeOrdner: string = claudeNutzerOrdner()): HookInspection {
+  const out: HookInspection = {
+    settingsExists: false, wiredEvents: [], scriptFiles: [], editorHooks: [],
+    pluginHooks: inspectPluginHooks(projectDir, claudeOrdner),
+  };
   // cli-2 (03.11.2026): init --editor cursor|copilot|codex|gemini schreibt die Hooks
   // in eigene Dateien. doctor sah nur .claude/settings.json und warnte zu Unrecht.
   for (const e of EDITOR_HOOK_DATEIEN) {
@@ -262,8 +314,10 @@ const AMBIENT_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'
 export function checkHooks(inspection: HookInspection): DoctorCheck {
   if (!inspection.settingsExists || inspection.wiredEvents.length === 0) {
     const andere = inspection.editorHooks ?? [];
-    if (andere.length > 0) {
-      return { name: 'Hooks', status: 'ok', detail: `Ambient Recall hooks wired for ${andere.join(', ')}` };
+    const plugin = inspection.pluginHooks ?? [];
+    if (andere.length > 0 || plugin.length > 0) {
+      const wo = [...(plugin.length ? [`Claude Code via the cachly-brain plugin (${plugin.join(', ')})`] : []), ...andere];
+      return { name: 'Hooks', status: 'ok', detail: `Ambient Recall hooks wired for ${wo.join(', ')}` };
     }
     return {
       name: 'Hooks',

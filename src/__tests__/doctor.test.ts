@@ -9,6 +9,7 @@ import {
   checkAuthAccepted,
   checkInstance,
   inspectAmbientHooks,
+  inspectPluginHooks,
   checkHooks,
   checkLedger,
   renderDoctorReport,
@@ -85,7 +86,8 @@ describe('hook inspection (real filesystem)', () => {
 
   it('reports not-installed for a bare project (warn + init hint)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'doc-'));
-    const c = checkHooks(inspectAmbientHooks(dir));
+    // Eigener, leerer Claude-Ordner: ein installiertes Plugin auf dem Rechner zaehlt hier nicht.
+    const c = checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude')));
     expect(c.status).toBe('warn');
     expect(c.hint).toContain('init');
   });
@@ -95,7 +97,7 @@ describe('hook inspection (real filesystem)', () => {
     const script = join(dir, '.claude/hooks/cachly-ambient-session-start.mjs');
     writeSettings(dir, `node "$CLAUDE_PROJECT_DIR/.claude/hooks/cachly-ambient-session-start.mjs"`);
     writeFileSync(script, `// cachly Ambient Recall — SessionStart ${AMBIENT_HOOK_VERSION}\n`);
-    const c = checkHooks(inspectAmbientHooks(dir));
+    const c = checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude')));
     expect(c.status).toBe('ok');
     expect(c.detail).toContain(AMBIENT_HOOK_VERSION);
   });
@@ -105,14 +107,14 @@ describe('hook inspection (real filesystem)', () => {
     const script = join(dir, '.claude/hooks/cachly-ambient-session-start.mjs');
     writeSettings(dir, 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/cachly-ambient-session-start.mjs"');
     writeFileSync(script, `// cachly Ambient Recall — SessionStart ${AMBIENT_HOOK_VERSION}\n`);
-    const c = checkHooks(inspectAmbientHooks(dir));
+    const c = checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude')));
     expect(c.status).toBe('ok');
   });
 
   it('fail when settings wire a script that does not exist on disk', () => {
     const dir = mkdtempSync(join(tmpdir(), 'doc-'));
     writeSettings(dir, `node "${join(dir, '.claude/hooks/cachly-ambient-session-start.mjs')}"`);
-    const c = checkHooks(inspectAmbientHooks(dir));
+    const c = checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude')));
     expect(c.status).toBe('fail');
     expect(c.hint).toContain('init');
   });
@@ -122,7 +124,7 @@ describe('hook inspection (real filesystem)', () => {
     const script = join(dir, '.claude/hooks/cachly-ambient-session-start.sh');
     writeSettings(dir, script); // v2 wired the bare script path
     writeFileSync(script, '#!/bin/sh\n# cachly Ambient Recall — SessionStart v2\n');
-    const c = checkHooks(inspectAmbientHooks(dir));
+    const c = checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude')));
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('older version');
   });
@@ -131,7 +133,7 @@ describe('hook inspection (real filesystem)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'doc-'));
     mkdirSync(join(dir, '.claude'), { recursive: true });
     writeFileSync(join(dir, '.claude/settings.json'), '{not json');
-    expect(checkHooks(inspectAmbientHooks(dir)).status).toBe('warn');
+    expect(checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude'))).status).toBe('warn');
   });
 });
 
@@ -192,5 +194,62 @@ describe('checkVectorCoverage (Karte hcg8neyut0kd)', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('not measured');
     expect(c.detail).not.toContain('0%');
+  });
+});
+
+describe('Plugin-Hooks (05.12.2026): doctor sah das Plugin cachly-brain nicht', () => {
+  /** Ein Claude-Ordner mit installiertem Plugin. Rueckgabe: [Projekt, Claude-Ordner]. */
+  const aufbau = ({ an = true, projectPath }: { an?: boolean; projectPath?: string } = {}): [string, string] => {
+    const wurzel = mkdtempSync(join(tmpdir(), 'doc-plugin-'));
+    const projekt = join(wurzel, 'projekt');
+    const claude = join(wurzel, 'claude');
+    const plugin = join(claude, 'plugins', 'cache', 'cachly', 'cachly-brain', '0.10.283');
+    mkdirSync(join(plugin, 'hooks'), { recursive: true });
+    mkdirSync(projekt, { recursive: true });
+    const befehl = (ev: string) => [{ hooks: [{ type: 'command', command: `node "\${CLAUDE_PLUGIN_ROOT}/hooks/cachly-ambient-einblendung.mjs" ${ev} --plugin` }] }];
+    writeFileSync(join(plugin, 'hooks', 'hooks.json'), JSON.stringify({
+      hooks: { SessionStart: befehl('SessionStart'), UserPromptSubmit: befehl('UserPromptSubmit'), Stop: befehl('Stop') },
+    }));
+    writeFileSync(join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({
+      version: 2,
+      plugins: { 'cachly-brain@cachly': [{ scope: projectPath ? 'project' : 'user', installPath: plugin, ...(projectPath ? { projectPath } : {}) }] },
+    }));
+    // env mit Schluessel daneben: gelesen wird nur enabledPlugins.
+    writeFileSync(join(claude, 'settings.json'), JSON.stringify({ env: { GEHEIM: 'x' }, enabledPlugins: { 'cachly-brain@cachly': an } }));
+    return [projekt, claude];
+  };
+
+  it('FINDE: Plugin eingeschaltet, keine Projekt-Hooks -> ok statt "not installed"', () => {
+    const [projekt, claude] = aufbau();
+    expect(inspectPluginHooks(projekt, claude)).toEqual(['SessionStart', 'UserPromptSubmit', 'Stop']);
+    const c = checkHooks(inspectAmbientHooks(projekt, claude));
+    expect(c.status).toBe('ok');
+    expect(c.detail).toContain('cachly-brain plugin');
+    expect(c.detail).not.toContain('GEHEIM');
+  });
+
+  it('Plugin abgeschaltet -> weiter die Warnung mit init-Hinweis', () => {
+    const [projekt, claude] = aufbau({ an: false });
+    expect(inspectPluginHooks(projekt, claude)).toEqual([]);
+    expect(checkHooks(inspectAmbientHooks(projekt, claude)).status).toBe('warn');
+  });
+
+  it('das Projekt schaltet das Plugin ab: settings.local.json geht vor', () => {
+    const [projekt, claude] = aufbau();
+    mkdirSync(join(projekt, '.claude'), { recursive: true });
+    writeFileSync(join(projekt, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'cachly-brain@cachly': false } }));
+    expect(inspectPluginHooks(projekt, claude)).toEqual([]);
+  });
+
+  it('nur fuer ein anderes Projekt installiert -> zaehlt nicht', () => {
+    const [projekt, claude] = aufbau({ projectPath: join(tmpdir(), 'ganz-woanders') });
+    expect(inspectPluginHooks(projekt, claude)).toEqual([]);
+  });
+
+  it('eingeschaltet, aber nicht installiert -> zaehlt nicht', () => {
+    const wurzel = mkdtempSync(join(tmpdir(), 'doc-plugin-'));
+    mkdirSync(join(wurzel, 'claude'), { recursive: true });
+    writeFileSync(join(wurzel, 'claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'cachly-brain@cachly': true } }));
+    expect(inspectPluginHooks(wurzel, join(wurzel, 'claude'))).toEqual([]);
   });
 });

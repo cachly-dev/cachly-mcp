@@ -56,11 +56,11 @@ describe('cli-2: doctor erkennt die Hooks anderer Editoren', () => {
   it('Codex-Hooks gelten als verdrahtet, ohne .claude/settings.json', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cachly-doctor-'));
     try {
-      expect(checkHooks(inspectAmbientHooks(dir)).status).toBe('warn');
+      expect(checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude'))).status).toBe('warn');
       mkdirSync(join(dir, '.codex', 'hooks'), { recursive: true });
       writeFileSync(join(dir, '.codex', 'hooks.json'), '{"hooks":{"x":"cachly-ambient-codex.mjs"}}');
       writeFileSync(join(dir, '.codex', 'hooks', 'cachly-ambient-einblendung.mjs'), '//');
-      const c = checkHooks(inspectAmbientHooks(dir));
+      const c = checkHooks(inspectAmbientHooks(dir, join(dir, 'kein-claude')));
       expect(c.status).toBe('ok');
       expect(c.detail).toContain('codex');
     } finally { rmSync(dir, { recursive: true, force: true }); }

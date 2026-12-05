@@ -3,6 +3,8 @@ import { altersMarke, leseKlartextSchicht, loescheKlartextSchicht } from '../les
 import { gitLesen, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
 import { createRequire } from 'node:module';
 import { istMehrmandant } from '../remote-zugang.js';
+import { trageInBestandEin } from '../bestand-datei.js';
+import type { EinblendLektion } from '../einblendung-kern.js';
 import type { Redis } from 'ioredis';
 import { calculateConfidence, confidenceBadge, STRUCTURED_TEMPLATES,
          CONFIDENCE_WARN_VALUE } from '../confidence.js';
@@ -1731,6 +1733,7 @@ async function handleBrainToolInner(
       // Die ALTE Seite der Ersetzung markieren — erst wenn die neue wirklich
       // im Bestand liegt. Der Abruf verdraengt sie dann und nennt die
       // Nachfolgerin; recall_best_solution zeigt ein lautes Banner.
+      let ersetztAltNeu: Record<string, unknown> | undefined;
       if (ersetztAltRaw && bestGeschrieben) {
         try {
           const alt = JSON.parse(ersetztAltRaw) as Record<string, unknown>;
@@ -1745,6 +1748,7 @@ async function handleBrainToolInner(
           // das Feld leer und der Abruf sagt 'Grund nicht erfasst'.
           if (warumZeile) alt.ersetzt_grund = warumZeile.slice(0, 200);
           await redis.set(`cachly:lesson:best:${ersetztZiel}`, JSON.stringify(alt));
+          ersetztAltNeu = alt;
         } catch { /* kaputtes JSON repariert brain_doctor, nicht dieser Pfad */ }
       }
 
@@ -1755,6 +1759,14 @@ async function handleBrainToolInner(
       // ein Gedaechtnis sich beweisen muss. Der Index wird beim naechsten
       // Recall neu gebaut, nicht hier: Lernen soll nicht auf das Bauen warten.
       if (bestGeschrieben) await meldeBestandsAenderung(redis);
+
+      // Auch der Prompt-Hook kennt sie noch nicht: er liest den Bestand von der
+      // Platte und frischt ihn erst nach seiner Frist auf, bei grossen Brains
+      // nach 10 min (bestand-datei.ts, Probe mit Codex 05.12.2026). Nur lokal:
+      // im Fernbetrieb laege die Datei auf dem Server, nicht beim Hook.
+      if (bestGeschrieben && !istMehrmandant()) {
+        trageInBestandEin(instance_id, [lessonObj as EinblendLektion, ...(ersetztAltNeu ? [ersetztAltNeu as EinblendLektion] : [])]);
+      }
 
       // ── Vektor fuer den Bedeutungsabgleich ─────────────────────────────────
       //
@@ -2281,8 +2293,10 @@ async function handleBrainToolInner(
       }
       const lektion = safeJsonParse<Record<string, unknown>>(roh, {});
       const neu = wendeAn(lektion, eintrag);
-      await redis.set(schluessel, JSON.stringify(tor.verdacht.length ? { ...neu, tags: markiert(neu.tags, tor.verdacht) } : neu));
+      const geprueftNeu = tor.verdacht.length ? { ...neu, tags: markiert(neu.tags, tor.verdacht) } : neu;
+      await redis.set(schluessel, JSON.stringify(geprueftNeu));
       await meldeBestandsAenderung(redis);
+      if (!istMehrmandant()) trageInBestandEin(instance_id, [geprueftNeu as EinblendLektion]);
 
       if (!eintrag.haelt && eintrag.ursache === 'umgebung') {
         return [
@@ -5677,6 +5691,8 @@ async function handleBrainToolInner(
 
         await redis.set(key, lessonStr);
         if (schutzBeob) await vormerken(redis, topic);
+        // Prompt-Hook: wie bei learn_from_attempts (bestand-datei.ts).
+        if (!istMehrmandant()) trageInBestandEin(instance_id, [lesson as EinblendLektion]);
 
         // Make auto-learned lessons FIRST-CLASS, not just a bare best-key pointer:
         // append to the topic history (audit + consolidation source) and register

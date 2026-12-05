@@ -41,10 +41,10 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync, statSync, appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 import { Einblendbestand, torWoerter, type EinblendLektion } from './einblendung-kern.js';
+import { bestandPfad, kurzHash, leseBestand } from './bestand-datei.js';
 import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 import { istBlossesThema } from './blosses-thema.js';
@@ -87,6 +87,9 @@ export { belohnungMelden, lernenAuffrischen, lernEinstellungen, ARME } from './l
 export { holePostfach } from './postfach.js';
 
 /** Zugangsdaten der Einblendung. */
+/** Wo der Bestand liegt: steht seit 05.12.2026 in bestand-datei.ts, der Server schreibt ihn auch. */
+export { bestandPfad };
+
 export interface EinblendConfig {
   apiUrl: string;
   jwt: string;
@@ -202,15 +205,6 @@ export function resolveConfig(startDir: string = process.cwd()): EinblendConfig 
     dir = parent;
   }
   return cfg;
-}
-
-function kurzHash(instanceId: string): string {
-  return createHash('sha1').update(instanceId).digest('hex').slice(0, 12);
-}
-
-/** Wo der Bestand einer Instanz auf der Platte liegt. Beide Wege teilen ihn. */
-export function bestandPfad(instanceId: string): string {
-  return join(tmpdir(), `cachly-ambient-bestand-${kurzHash(instanceId)}.json`);
 }
 
 /**
@@ -402,17 +396,6 @@ export function schreibeVorabBestand(instanceId: string, lektionen: EinblendLekt
   if ((leseBestand(pfad)?.lessons.length ?? 0) > 0) return false;
   schreibeBestand(pfad, lektionen, 'vorab');
   return true;
-}
-
-function leseBestand(pfad: string): { at: number; seit: number; lessons: EinblendLektion[]; vorab?: EinblendLektion[] } | null {
-  try {
-    const c = JSON.parse(readFileSync(pfad, 'utf8'));
-    if (Array.isArray(c?.lessons)) {
-      const at = Number(c.at) || 0;
-      return { at, seit: Number(c.seit) || at, lessons: c.lessons, ...(Array.isArray(c.vorab) ? { vorab: c.vorab } : {}) };
-    }
-  } catch { /* kaputte Datei = kein Bestand */ }
-  return null;
 }
 
 /**
