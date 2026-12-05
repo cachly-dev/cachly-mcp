@@ -7,6 +7,15 @@
 
 ---
 
+## [0.14.14] – 2026-12-05 — *"Confirming a lesson no longer rewrites it."*
+
+- When someone else stores the same lesson again without a new fact, it now counts as a confirmation. Text, outcome and author stay; `verified_at` and the audit trail record who confirmed it. Found on 05.12. with Cursor: the agent called `learn_from_attempts` on an existing incident lesson in every run to "confirm" it. The `grund` rule did not stop it (first "Update rejected", then the agent added a reason). In 5 runs the lesson was overwritten 4 times, and a short refusal note by another author replaced the incident lesson.
+- A fact is a number, a path or file name, or an identifier with `_` or camelCase. Words and dates do not count. "Someone else" means a different author; if one of the two versions has no author, the agent decides; if neither is known, the update works as before.
+- The same author can still rewrite their own lesson, for example to move the decisive number to the front. Another author with a new fact still updates as before (with `grund`).
+- Another author who changes the outcome (for example `success` to `failure`) without a new fact is rejected with a pointer to `lesson_verified`.
+- Measured on our own Brain before the change: of 475 updates with changed text in the last 90 days, the rule would have stopped none. 348 were by the same author, 124 had no known author, and 3 came from another author with a new fact.
+- No tool schema change.
+
 ## [0.14.13] – 2026-12-05 — *"The Brain you set is the Brain you get."*
 
 - A Brain set in `CACHLY_BRAIN_INSTANCE_ID` is no longer swapped for another one without a word. Found on 05.12. with Cursor: `.cursor/mcp.json` named a team Brain, `CACHLY_JWT` was missing, so the server took the key from `~/.cachly/credentials.json`, which belongs to another account. The API answered 404 for the team Brain. The server read that as "trial Brain deleted", switched to the private trial Brain of that key, read and wrote there, and told the model to replace the team Brain id.

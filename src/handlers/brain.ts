@@ -11,6 +11,7 @@ import { calculateConfidence, confidenceBadge, STRUCTURED_TEMPLATES,
 import { kurzfassenHinweis } from '../antwort-hinweis.js';
 import { inSaetze } from '../saetze.js';
 import { pruefeMeldung, wendeAn, type Pruefmeldung } from '../pruefung-melden.js';
+import { updateArt } from '../bestaetigung.js';
 import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
          ckgUpsertServiceNode } from '../ckg.js';
@@ -1425,6 +1426,47 @@ async function handleBrainToolInner(
       // so (Schwarm 03.11.2026, ki-09). Das Beispiel nannte bis 0.10.225 eine
       // Adresse aus unserem eigenen Netz.
       const warumZeile = String(grund || (geprueft as { reason?: unknown }).reason || '').trim();
+      // ── Bestaetigung statt Ueberschreiben (Befund E, 05.12.2026) ─────────
+      // Ein anderer Schreiber ohne neue Tatsache ueberschreibt nicht mehr:
+      // Text, Ergebnis und Urheber bleiben (bestaetigung.ts). Geprueft VOR der
+      // Grund-Pflicht: sonst lernt das Modell aus "Update rejected" nur, einen
+      // Grund nachzureichen, und ueberschreibt beim zweiten Aufruf.
+      if (existingRaw) {
+        const vorhanden = safeJsonParse<Record<string, unknown>>(existingRaw, {});
+        const urteil = updateArt(vorhanden, {
+          what_worked, what_failed, context: ctx, file_paths, commands, outcome,
+          author: autorFeld, source: ermittleQuelle(),
+        });
+        const wer = quelleZeile(vorhanden.author as string | undefined, vorhanden.source as LektionsQuelle | undefined)
+          .replace('👤 **Source:** ', '');
+        if (urteil.art === 'ergebniswechsel-ohne-tatsache') {
+          return [
+            `✋ **Outcome change rejected:** \`${topic}\` is stored as \`${String(vorhanden.outcome)}\` (${wer}). You report \`${outcome}\`, but your version adds no new fact: no number, file, command or error message that the stored one lacks.`,
+            ``,
+            `A different outcome needs what you saw. Add it to what_worked or what_failed and store again.`,
+            `If you only checked the lesson again: lesson_verified(topic="${topic}", haelt=true) — or haelt=false with befund="what you saw instead".`,
+          ].join('\n');
+        }
+        if (urteil.art === 'bestaetigung') {
+          const neu = wendeAn(vorhanden, { topic, haelt: true, ts });
+          const spur = Array.isArray(vorhanden.audit_trail) ? [...vorhanden.audit_trail] : [];
+          spur.push({
+            ts, action: 'confirmed',
+            ...(warumZeile ? { grund: warumZeile.slice(0, 300) } : {}),
+            by: quelleZeile(autorFeld, ermittleQuelle()).replace('👤 **Source:** ', ''),
+          });
+          neu.audit_trail = spur.slice(-20);
+          await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(neu));
+          await meldeBestandsAenderung(redis);
+          if (!istMehrmandant()) trageInBestandEin(instance_id, [neu as EinblendLektion]);
+          return [
+            `✅ **Confirmed, not replaced:** \`${topic}\` already holds this lesson (${wer}), and your version adds no new fact (number, file, command or error message).`,
+            `Counted as a confirmation: text, outcome and author stay; verified_at is now ${ts.slice(0, 10)}.`,
+            ``,
+            `To change the lesson, store it again with what is new or different: the number, file, command or error message the stored version lacks.`,
+          ].join('\n');
+        }
+      }
       if (existingRaw && !warumZeile) {
         return [
           `✋ **Update rejected:** \`${topic}\` already exists — an update needs the field \`grund\` (the reason; \`reason\` works too).`,
