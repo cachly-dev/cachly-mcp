@@ -31,6 +31,8 @@ const einstieg = join(hier, '..', 'index.ts');
 // Der ESM-Lader von tsx (package.json exports "." -> ./dist/loader.mjs).
 const tsxLader = pathToFileURL(join(dirname(createRequire(import.meta.url).resolve('tsx/package.json')), 'dist', 'loader.mjs')).href;
 
+const ZEITFENSTER_MS = 20_000;
+
 async function starteUndBrich(mitStdinEnde: boolean): Promise<{ lebt: boolean; ms: number }> {
   const heim = mkdtempSync(join(tmpdir(), 'cachly-waise-'));
   const env: Record<string, string> = {
@@ -71,7 +73,10 @@ async function starteUndBrich(mitStdinEnde: boolean): Promise<{ lebt: boolean; m
       // stdin bleibt offen; eine Anfrage, deren Antwort ins Leere geht.
       kind.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })}\n`);
     }
-    await Promise.race([ende, new Promise((r) => setTimeout(r, 8_000))]);
+    // 20 s statt 8 s: allein endet der Server nach rund 1,4 s (Start eingerechnet),
+    // unter Volllast (315 Testdateien parallel, Windows, 05.12.2026) lief er 8,0 s.
+    // Der Befund war "endet nie" (2 Minuten, ein voller Kern): dagegen bleibt die Probe rot.
+    await Promise.race([ende, new Promise((r) => setTimeout(r, ZEITFENSTER_MS))]);
     return { lebt: kind.exitCode === null && kind.signalCode === null, ms: Date.now() - t0 };
   } finally {
     if (kind.exitCode === null && kind.signalCode === null) {
@@ -85,7 +90,7 @@ async function starteUndBrich(mitStdinEnde: boolean): Promise<{ lebt: boolean; m
 }
 
 describe('Server als Waise (Pipes gebrochen)', () => {
-  it('FINDE: stdin endet, stdout und stderr gebrochen -> Server endet in unter 8 s', async () => {
+  it('FINDE: stdin endet, stdout und stderr gebrochen -> Server endet in unter 20 s', async () => {
     const r = await starteUndBrich(true);
     expect(r.lebt, `Server lief ${r.ms} ms nach dem Bruch noch`).toBe(false);
   }, 90_000);

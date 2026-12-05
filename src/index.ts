@@ -4411,7 +4411,10 @@ if (process.argv[2] === 'init') {
     ? `   Start \`grok\` in this folder — the \`cachly\` MCP tools will appear (check with \`grok mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
     : editor === 'antigravity'
     ? `   Start \`agy\` (or Antigravity) in this folder — the \`cachly\` MCP tools will appear. The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
-    : editor === 'codex' || editor === 'gemini'
+    : editor === 'codex'
+    ? `   Start \`codex\` in this folder and trust it when asked, then type /hooks and approve the cachly hooks.\n` +
+      `   \`codex exec\` never asks — do this once in an interactive session first. Check with \`npx @cachly-dev/mcp-server@latest doctor\`.`
+    : editor === 'gemini'
     ? `   Start ${editor} in this folder and trust it when asked — the \`cachly\` MCP tools will appear.`
     : `   Restart your editor — the \`cachly\` MCP tools will appear.`);
   console.log(`   Re-run \`init\` anytime — it's idempotent (only writes what changed).`);
@@ -5769,6 +5772,11 @@ if (process.argv[2] === 'doctor') {
     checkHooks(inspectAmbientHooks(process.cwd())),
     checkLedger(await readLedger(), defaultLedgerPath()),
   ];
+  // 05.12.2026: "Hooks ✅ wired for codex" hiess nicht, dass Codex sie ausfuehrt.
+  // Ohne Ordner- und Hook-Freigabe laeuft Codex still ohne cachly (codex-freigabe.ts).
+  const { frageCodex, checkCodexFreigabe } = await import('./codex-freigabe.js');
+  const codexZeile = checkCodexFreigabe(await frageCodex(process.cwd()));
+  if (codexZeile) checks.splice(checks.length - 1, 0, codexZeile);
   console.log(renderDoctorReport(checks));
   process.exit(doctorExitCode(checks));
 }

@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.11] – 2026-12-05 — *"doctor asks Codex whether cachly really runs."*
+
+- Codex loads the cachly MCP server and hooks from the project only after you trust the folder, and runs each hook only after you approve it in `/hooks`. `codex exec` never asks. Until then Codex runs without cachly, while `doctor` still showed "Hooks ✅ wired for codex".
+- `doctor` now asks Codex itself, but only in a project set up for Codex. It reads `codex mcp list --json` and the hook approvals from `codex app-server` (`hooks/list`), and prints one line: folder not trusted, `N of M` cachly hooks approved, or `trusted in this folder: MCP server on, 2/2 hooks approved`. If Codex cannot be asked, the line is a warning with the reason, never green. Checked against Codex 0.163 in three states (folder not trusted, 1 of 2 hooks approved, all approved). `doctor` only reads; it never approves anything for you.
+- Codex starts without a shell: `codex.exe` from PATH, or `node …/@openai/codex/bin/codex.js` next to the npm `codex.cmd`.
+- `init --editor codex` now says to approve the hooks in `/hooks` and that `codex exec` needs one interactive start first.
+- No tool schema change.
+
 ## [0.14.10] – 2026-12-05 — *"Auto-learned lessons keep the whole address."*
 
 - `session_end` learns lessons from the summary sentence by sentence. It used to split at every dot, so `Added embedder (node-4, 10.66.0.7:9100)` was stored as `Added embedder (node-4, 10`. In a 48-run handoff test, 9 of 39 auto-learned lessons ended inside an IP address or a file name (`transcribe.js`, `dev-db.json`). A sentence now ends only at `.`, `!` or `?` followed by a space, or at a line break. Dots inside addresses, file names, versions and decimals stay. Common abbreviations (`e.g.`, `etc.`, `z.B.`, `bzw.`) do not end a sentence.
