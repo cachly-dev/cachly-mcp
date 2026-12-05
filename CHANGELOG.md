@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.13] – 2026-12-05 — *"The Brain you set is the Brain you get."*
+
+- A Brain set in `CACHLY_BRAIN_INSTANCE_ID` is no longer swapped for another one without a word. Found on 05.12. with Cursor: `.cursor/mcp.json` named a team Brain, `CACHLY_JWT` was missing, so the server took the key from `~/.cachly/credentials.json`, which belongs to another account. The API answered 404 for the team Brain. The server read that as "trial Brain deleted", switched to the private trial Brain of that key, read and wrote there, and told the model to replace the team Brain id.
+- A 404 without the reason `leer_abgeraeumt` cannot tell "deleted" from "belongs to another account". The server now switches only if the API confirms that this account's empty trial Brain was removed, or if Brain id and key come as a pair from `~/.cachly/credentials.json`. Otherwise every tool answers with what is wrong (which id, which key, where each came from) and what to do. It does not call `/instances/auto` then, so no Brain is created.
+- `init` and `setup` keep the rest of an existing cachly entry's `env`. Until now they replaced it, so `"CACHLY_JWT": "${env:CACHLY_JWT}"` and `"CACHLY_API_URL": "${env:CACHLY_API_URL}"` disappeared from `.cursor/mcp.json` (also `.mcp.json`, `.vscode/mcp.json`, Zed, Continue). Only a key written out in plain text is still removed from the project file and moved to `~/.cachly/credentials.json`, as before.
+- A reference such as `${env:CACHLY_JWT}` is no longer saved as your key. Until now `init` stored that text in `~/.cachly/credentials.json` in place of the real key.
+- No tool schema change.
+
 ## [0.14.12] – 2026-12-05 — *"A lesson you just stored shows up in the very next prompt."*
 
 - The prompt hook reads its lessons from a file on disk and refreshes that file only after a waiting time (60 s for small brains, 10 min for large ones), and then in the background. A lesson stored a moment ago could be missing from the next prompt, which then got a weaker lesson instead. Found on 05.12. with Codex: the right lesson was stored, the prompt showed another one; with a fresh file the right one ranked first.

@@ -5,7 +5,37 @@ import { join } from 'node:path';
 import {
   istSofortTestSchluessel, leseAutoAntwort, legeEinmalAn, nimmHinweisEinmal, hinweisErsetzt,
   meldungRegistriert, meldungAnlegenFehlt, grundAusFehler, grundWeg, GRUND_LEER_ABGERAEUMT, ist404, istBekanntWeg, merkeWeg, ersetzeInstanceId, _brainWegZuruecksetzen,
+  darfAusweichen, meldungNichtErreichbar,
 } from './brain-weg.js';
+
+// Fehler A (Cursor-Messung 05.12.2026): Team-Kennung in der Umgebung, Schluessel eines
+// anderen Kontos aus dem Heimordner, 404 ohne Grund -> der Server wich still auf das
+// private Probe-Brain aus.
+describe('ausweichen nur mit Beleg (Fehler A)', () => {
+  it('Kennung aus der Umgebung: ohne Grund nie, mit leer_abgeraeumt ja', () => {
+    expect(darfAusweichen('umgebung', true)).toBe(false);
+    expect(darfAusweichen('umgebung', false)).toBe(false);
+    expect(darfAusweichen('umgebung', false, 'sonstwas')).toBe(false);
+    expect(darfAusweichen('umgebung', false, GRUND_LEER_ABGERAEUMT)).toBe(true);
+  });
+  it('Kennung aus der Datei: nur als Paar mit dem Schluessel derselben Datei', () => {
+    expect(darfAusweichen('datei', true)).toBe(true);
+    expect(darfAusweichen('datei', false)).toBe(false);
+    expect(darfAusweichen('datei', false, GRUND_LEER_ABGERAEUMT)).toBe(true);
+  });
+  it('Kennung vom Konto selbst (Liste): wie bisher', () => {
+    expect(darfAusweichen('prozess', false)).toBe(true);
+  });
+  it('Meldung: nennt Kennung, Schluesselquelle, kein Ausweichen und den naechsten Schritt', () => {
+    const t = meldungNichtErreichbar('team-id', 'umgebung', 'datei');
+    expect(t).toContain('The Brain team-id set in CACHLY_BRAIN_INSTANCE_ID is not reachable with the key saved in ~/.cachly/credentials.json');
+    expect(t).toContain('cachly did not switch to another Brain');
+    expect(t).toContain('CACHLY_JWT is not set for this server');
+    expect(t).toContain('npx @cachly-dev/mcp-server@latest setup');
+    expect(t).not.toMatch(/set it to|pin/i);
+    expect(meldungNichtErreichbar('x', 'datei', 'umgebung')).toContain('saved in ~/.cachly/credentials.json is not reachable with the key in CACHLY_JWT');
+  });
+});
 import { markiereApiFehler } from './rolle.js';
 
 /*

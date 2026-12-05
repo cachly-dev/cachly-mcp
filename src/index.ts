@@ -1160,6 +1160,7 @@ import {
 import {
   istSofortTestSchluessel, ersetzeInstanceId, istBekanntWeg, merkeWeg, nimmHinweisEinmal, legeEinmalAn, ist404,
   hinweisErsetzt, meldungRegistriert, meldungAnlegenFehlt, grundAusFehler, grundWeg, type Herkunft,
+  darfAusweichen, meldungNichtErreichbar, type SchluesselHerkunft,
 } from './brain-weg.js';
 import { ladeLaufendeAnmeldung, merkeAnmeldung, vergissAnmeldung } from './laufende-anmeldung.js';
 import {
@@ -1554,6 +1555,13 @@ async function holeLoeschGrund(id: string): Promise<string | undefined> {
 }
 let _wartenderHinweis = '';
 
+/** Woher der Schluessel dieses Prozesses kam (fuer meldungNichtErreichbar). */
+function schluesselHerkunft(): SchluesselHerkunft {
+  if (JWT && (echterWert(process.env.CACHLY_JWT) === JWT || echterWert(process.env.CACHLY_API_KEY) === JWT)) return 'umgebung';
+  if (JWT && readSavedApiKey() === JWT) return 'datei';
+  return 'projekt';
+}
+
 async function pruefeBrainDa(args: Record<string, unknown>): Promise<{ args: Record<string, unknown>; hinweis: string }> {
   const gleich = { args, hinweis: '' };
   if (istMehrmandant() || !JWT) return gleich;
@@ -1575,10 +1583,16 @@ async function pruefeBrainDa(args: Record<string, unknown>): Promise<{ args: Rec
   }
   const grund = grundWeg(id);
   if (!istSofortTestSchluessel(JWT)) throw new McpError(ErrorCode.InvalidRequest, meldungRegistriert(id));
-  const erg = await legeEinmalAn(() => apiFetch<unknown>('/api/v1/instances/auto', { method: 'POST', body: '{}' }));
-  if (!erg.ok) throw new McpError(ErrorCode.InvalidRequest, meldungAnlegenFehlt(id, erg, grund));
   const herkunft: Herkunft = echterWert(process.env.CACHLY_BRAIN_INSTANCE_ID) === id ? 'umgebung'
     : readInstanceId() === id ? 'datei' : 'prozess';
+  // Fehler A (05.12.2026): ein festgelegtes Brain nie still gegen ein anderes
+  // tauschen. Vor /auto pruefen: /auto legt sonst womoeglich ein Brain an.
+  if (!darfAusweichen(herkunft, readSavedApiKey() === JWT, grund)) {
+    throw new McpError(ErrorCode.InvalidRequest,
+      meldungNichtErreichbar(id, herkunft === 'umgebung' ? 'umgebung' : 'datei', schluesselHerkunft()));
+  }
+  const erg = await legeEinmalAn(() => apiFetch<unknown>('/api/v1/instances/auto', { method: 'POST', body: '{}' }));
+  if (!erg.ok) throw new McpError(ErrorCode.InvalidRequest, meldungAnlegenFehlt(id, erg, grund));
   // Nur dort ablegen, wo die alte Kennung stand — und nur dort.
   if (herkunft === 'datei') ersetzeInstanceId(id, erg.id, { apiKey: JWT });
   _defaultInstanceId = erg.id;
@@ -2756,7 +2770,46 @@ function nutztVsCodeFormat(editor: string): boolean {
  */
 function uebernimmProjektSchluessel(key: string, credOpts: CredentialsHomeOptions): void {
   if (istTestSchluessel(key)) return;
+  // "${env:CACHLY_JWT}" ist kein Schluessel, sondern ein Verweis des Editors.
+  // Gespeichert haette er den echten Schluessel in credentials.json ersetzt.
+  if (istVariablenVerweis(key)) return;
   saveApiKey(key, credOpts);
+}
+
+/**
+ * Ein Wert, den der Editor beim Start einsetzt: `${env:NAME}` (Cursor, VS Code),
+ * `${NAME}` / `${NAME:-x}` (Claude Code), `${input:id}` (VS Code), `$NAME`.
+ */
+export function istVariablenVerweis(wert: unknown): boolean {
+  if (typeof wert !== 'string') return false;
+  return /\$\{[^}]+\}/.test(wert) || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(wert.trim());
+}
+
+/** Felder, in denen ein Schluessel im Klartext stehen kann (GROW-033). */
+const SCHLUESSEL_FELDER = new Set(['CACHLY_JWT', 'CACHLY_API_KEY']);
+
+/**
+ * Fuehrt den env-Block eines vorhandenen cachly-Eintrags mit dem neuen zusammen.
+ *
+ * Fehler B (05.12.2026): init ersetzte den ganzen Eintrag. Aus einer
+ * .cursor/mcp.json verschwanden "CACHLY_JWT": "${env:CACHLY_JWT}" und
+ * "CACHLY_API_URL": "${env:CACHLY_API_URL}". Ohne CACHLY_JWT nahm der Server
+ * den Schluessel aus dem Heimordner, also den eines anderen Kontos (Fehler A).
+ *
+ * Regel: Alles bleibt, ausser einem Schluessel im Klartext (der wandert per
+ * uebernimmProjektSchluessel in den Heimordner, GROW-033). Die neuen Werte
+ * (Instanz, selbst gehostete Adresse) gewinnen.
+ */
+export function behalteEnv(alt: unknown, neu: Record<string, string>): Record<string, string> {
+  const bleibt: Record<string, string> = {};
+  if (alt && typeof alt === 'object' && !Array.isArray(alt)) {
+    for (const [k, v] of Object.entries(alt as Record<string, unknown>)) {
+      if (typeof v !== 'string') continue;
+      if (SCHLUESSEL_FELDER.has(k) && !istVariablenVerweis(v)) continue;
+      bleibt[k] = v;
+    }
+  }
+  return { ...bleibt, ...neu };
 }
 
 export async function mergeMcpConfig(
@@ -2797,11 +2850,13 @@ export async function mergeMcpConfig(
       if (env['CACHLY_JWT']) { legacyKey = env['CACHLY_JWT']; break; }
     }
     if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-    const filtered = servers.filter((s) => {
+    const istCachly = (s: Record<string, unknown>) => {
       const env = (s['env'] ?? {}) as Record<string, string>;
-      return !env['CACHLY_JWT'] && !env['CACHLY_BRAIN_INSTANCE_ID'];
-    });
-    filtered.push({ transport: { type: 'stdio', command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] }, env: cachlyEntry.env });
+      return Boolean(env['CACHLY_JWT'] || env['CACHLY_BRAIN_INSTANCE_ID']);
+    };
+    const altEnv = servers.find(istCachly)?.['env'];
+    const filtered = servers.filter((s) => !istCachly(s));
+    filtered.push({ transport: { type: 'stdio', command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] }, env: behalteEnv(altEnv, cachlyEntry.env) });
     existing['experimental'] = { ...exp, modelContextProtocolServers: filtered };
     return JSON.stringify(existing, null, 2);
   }
@@ -2812,7 +2867,7 @@ export async function mergeMcpConfig(
     const previousCachly = cs['cachly'] as { command?: { env?: Record<string, string> } } | undefined;
     const legacyKey = previousCachly?.command?.env?.['CACHLY_JWT'];
     if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-    cs['cachly'] = { command: { path: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'], env: cachlyEntry.env }, settings: {} };
+    cs['cachly'] = { command: { path: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'], env: behalteEnv(previousCachly?.command?.env, cachlyEntry.env) }, settings: {} };
     existing['context_servers'] = cs;
     return JSON.stringify(existing, null, 2);
   }
@@ -2835,9 +2890,10 @@ export async function mergeMcpConfig(
     if (bisherSchluessel) uebernimmProjektSchluessel(bisherSchluessel, credOpts);
     // Die VS-Code-Erweiterung legt den Schluessel per `envFile` daneben
     // (~/.cachly/vscode-mcp.env). Der Verweis bleibt erhalten.
+    const vsEintrag = { ...cachlyEntry, env: behalteEnv(bisher?.env ?? altCachly?.env, cachlyEntry.env) };
     vsServer['cachly'] = bisher?.envFile
-      ? { type: 'stdio', ...cachlyEntry, envFile: bisher.envFile }
-      : { type: 'stdio', ...cachlyEntry };
+      ? { type: 'stdio', ...vsEintrag, envFile: bisher.envFile }
+      : { type: 'stdio', ...vsEintrag };
     existing['servers'] = vsServer;
     return JSON.stringify(existing, null, 2);
   }
@@ -2847,7 +2903,7 @@ export async function mergeMcpConfig(
   const previousCachly = servers['cachly'] as { env?: Record<string, string> } | undefined;
   const legacyKey = previousCachly?.env?.['CACHLY_JWT'];
   if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-  servers['cachly'] = cachlyEntry;
+  servers['cachly'] = { ...cachlyEntry, env: behalteEnv(previousCachly?.env, cachlyEntry.env) };
   existing['mcpServers'] = servers;
   return JSON.stringify(existing, null, 2);
 }

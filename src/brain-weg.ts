@@ -49,6 +49,38 @@ export const SETUP_BEFEHL = 'npx @cachly-dev/mcp-server@latest setup';
 /** Woher die alte Kennung kam. */
 export type Herkunft = 'umgebung' | 'datei' | 'prozess';
 
+/** Woher der Schluessel kam, mit dem der Server fragt. */
+export type SchluesselHerkunft = 'umgebung' | 'datei' | 'projekt';
+
+/**
+ * Darf der Server auf ein anderes Brain des Kontos ausweichen?
+ *
+ * Befund 05.12.2026 (Cursor-Messung): In .cursor/mcp.json stand die Kennung
+ * eines Team-Brains, CACHLY_JWT fehlte. Der Server nahm den Schluessel aus
+ * ~/.cachly/credentials.json, also den eines ANDEREN Kontos. Die API
+ * antwortete 404, weil das Brain diesem Konto nicht gehoert. Der Server hielt
+ * das fuer "Probe-Brain geloescht", wich auf das private Probe-Brain aus und
+ * riet dem Modell, die Team-Kennung zu ersetzen. Lesen und Schreiben liefen
+ * still ins falsche Brain.
+ *
+ * Ein 404 ohne `grund` unterscheidet "fremd" nicht von "anders geloescht"
+ * (GeloeschtGrund in der API liefert fuer beides ""). Darum gilt:
+ *
+ *   grund = leer_abgeraeumt     ausweichen: die API belegt, dass DIESES Konto
+ *                               sein leeres Probe-Brain verloren hat.
+ *   Kennung aus der Umgebung    nicht ausweichen: jemand hat genau dieses
+ *                               Brain festgelegt.
+ *   Kennung aus der Datei       nur ausweichen, wenn der Schluessel aus
+ *                               derselben Datei stammt (ein Paar).
+ *   sonst (vom Konto selbst)    ausweichen wie bisher.
+ */
+export function darfAusweichen(herkunft: Herkunft, paarAusDatei: boolean, grund?: string): boolean {
+  if (grund === GRUND_LEER_ABGERAEUMT) return true;
+  if (herkunft === 'umgebung') return false;
+  if (herkunft === 'datei') return paarAusDatei;
+  return true;
+}
+
 export interface NeuesBrain {
   id: string;
   name?: string;
@@ -169,6 +201,26 @@ cachly: ${kopf}${fuss}`;
 export function meldungRegistriert(id: string): string {
   return `The Brain ${id} no longer exists in your account. `
     + `Pick another one at ${cachlyUrl('/instances', 'instance-error')} or run setup again (${SETUP_BEFEHL}).`;
+}
+
+/**
+ * Die festgelegte Kennung antwortet 404, und ausweichen ist nicht erlaubt
+ * (darfAusweichen). Die Meldung nennt, woher Kennung und Schluessel kamen:
+ * meist fehlt CACHLY_JWT, und der Schluessel im Heimordner gehoert zu einem
+ * anderen Konto.
+ */
+export function meldungNichtErreichbar(id: string, kennung: 'umgebung' | 'datei', schluessel: SchluesselHerkunft): string {
+  const wo = kennung === 'umgebung' ? 'set in CACHLY_BRAIN_INSTANCE_ID' : 'saved in ~/.cachly/credentials.json';
+  const womit = schluessel === 'umgebung' ? 'the key in CACHLY_JWT'
+    : schluessel === 'datei' ? 'the key saved in ~/.cachly/credentials.json'
+      : 'the key from the project config';
+  const tipp = schluessel === 'datei' && kennung === 'umgebung'
+    ? 'CACHLY_JWT is not set for this server, so it used the key from your own sign-up. '
+      + `Put the key of the account that owns ${id} into CACHLY_JWT (for a team Brain: the team key)`
+    : `Use the key of the account that owns ${id} (for a team Brain: the team key)`;
+  return `The Brain ${id} ${wo} is not reachable with ${womit}: it belongs to another account, or it was deleted. `
+    + 'cachly did not switch to another Brain, so nothing was read from or written to one. '
+    + `${tipp}, or run setup again (${SETUP_BEFEHL}).`;
 }
 
 /** Sofort-Test-Schluessel, aber /instances/auto hat nicht geklappt. */

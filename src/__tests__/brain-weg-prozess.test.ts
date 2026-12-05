@@ -65,7 +65,14 @@ async function starteApi(v: Verhalten): Promise<{ url: string; anfragen: Anfrage
   return { url: `http://127.0.0.1:${port}`, anfragen, server };
 }
 
-interface Lauf { schluessel: string; instanzUmgebung?: string; dateiInstanz?: string; aufrufe?: number }
+interface Lauf {
+  schluessel: string;
+  instanzUmgebung?: string;
+  dateiInstanz?: string;
+  aufrufe?: number;
+  /** CACHLY_JWT NICHT setzen: der Server nimmt den Schluessel aus ~/.cachly/credentials.json. */
+  schluesselNurInDatei?: boolean;
+}
 
 /** Startet den Server, schickt `aufrufe` Werkzeugaufrufe nacheinander, liefert deren Texte. */
 async function rufe(apiUrl: string, heim: string, l: Lauf): Promise<string[]> {
@@ -79,10 +86,10 @@ async function rufe(apiUrl: string, heim: string, l: Lauf): Promise<string[]> {
   Object.assign(env, {
     PATH: '', HOME: heim, USERPROFILE: heim, APPDATA: heim,
     CACHLY_API_URL: apiUrl,
-    CACHLY_JWT: l.schluessel,
     CACHLY_AUTO_INDEX: 'false',
     CACHLY_STARTWISSEN: 'false',
   });
+  if (!l.schluesselNurInDatei) env.CACHLY_JWT = l.schluessel;
   if (l.instanzUmgebung) env.CACHLY_BRAIN_INSTANCE_ID = l.instanzUmgebung;
 
   const n = l.aufrufe ?? 1;
@@ -178,7 +185,8 @@ describe('Brain nicht mehr da (404): echter Prozess', () => {
   }, 120_000);
 
   it('/auto schlaegt fehl (403): Meldung mit naechstem Schritt, kein zweiter Versuch', async () => {
-    const g = await starteApi({ alt: 404, auto: { status: 403, body: { error: 'sign_in_required' } } });
+    // grund: seit Fehler A (05.12.2026) ruft eine Kennung aus der Umgebung /auto nur mit Beleg.
+    const g = await starteApi({ alt: 404, grund: 'leer_abgeraeumt', auto: { status: 403, body: { error: 'sign_in_required' } } });
     aufraeumen.push(() => g.server.close());
     const { heim } = neuerHeim();
 
@@ -190,18 +198,46 @@ describe('Brain nicht mehr da (404): echter Prozess', () => {
     expect(zweit).toContain('could not create a new one'); // dieselbe Auskunft, ohne neue Anfrage
   }, 120_000);
 
-  it('404 ohne Grund (anders geloescht): neutrale Meldung, kein "14 Tage", kein "nichts verloren"', async () => {
+  // Bis 0.14.12 legte dieser Fall still ein neues Brain an und arbeitete darin weiter.
+  // Ein 404 ohne Grund heisst aber auch "gehoert einem anderen Konto" (Fehler A).
+  it('404 ohne Grund, Kennung aus der Umgebung: kein /auto, kein Wechsel, klare Meldung', async () => {
     const g = await starteApi({ alt: 404, auto: { status: 201, body: { instance_id: NEU, status: 'provisioning', created: true } } });
     aufraeumen.push(() => g.server.close());
-    const { heim } = neuerHeim({ apiKey: TRIAL, instanceId: ALT });
+    const { heim, dateiPfad } = neuerHeim({ apiKey: TRIAL, instanceId: ALT });
+    const vorher = readFileSync(dateiPfad, 'utf8');
 
     const [erst] = await rufe(g.url, heim, { schluessel: TRIAL, instanzUmgebung: ALT });
 
-    expect(autoAufrufe(g.anfragen).length).toBe(1);
-    expect(erst).toContain(`Your trial Brain ${ALT} no longer exists. cachly created a new, empty Brain for you`);
-    expect(erst).toContain(NEU);
+    expect(autoAufrufe(g.anfragen).length).toBe(0);
+    expect(erst).toContain(`The Brain ${ALT} set in CACHLY_BRAIN_INSTANCE_ID is not reachable with the key in CACHLY_JWT`);
+    expect(erst).toContain('cachly did not switch to another Brain');
+    expect(erst).not.toContain(NEU);
     expect(erst).not.toContain('14 days');
-    expect(erst).not.toContain('Nothing was lost');
+    expect(readFileSync(dateiPfad, 'utf8')).toBe(vorher);
+  }, 120_000);
+
+  // Fehler A, genau wie gemessen: .cursor/mcp.json mit Team-Kennung, CACHLY_JWT fehlt,
+  // ~/.cachly/credentials.json traegt den Probe-Schluessel eines anderen Kontos. /auto
+  // haette dessen vorhandenes Brain genannt, und der Server haette darin gelesen und
+  // geschrieben, samt Rat, die Team-Kennung zu ersetzen.
+  it('Fehler A: Team-Kennung in der Umgebung, Schluessel aus dem Heimordner: kein Ausweichen auf das eigene Probe-Brain', async () => {
+    const g = await starteApi({ alt: 404, auto: { status: 200, body: { instance: { id: NEU, name: 'curious-dancing-octopus' }, created: false } } });
+    aufraeumen.push(() => g.server.close());
+    const { heim, dateiPfad } = neuerHeim({ apiKey: TRIAL, instanceId: NEU });
+    const vorher = readFileSync(dateiPfad, 'utf8');
+
+    const [erst, zweit] = await rufe(g.url, heim, { schluessel: TRIAL, schluesselNurInDatei: true, instanzUmgebung: ALT, aufrufe: 2 });
+
+    // Der Schluessel kam wirklich aus der Datei.
+    expect(g.anfragen.find((a) => a.pfad === `/api/v1/instances/${ALT}`)?.auth).toBe(`Bearer ${TRIAL}`);
+    expect(autoAufrufe(g.anfragen).length).toBe(0);
+    expect(erst).toContain(`The Brain ${ALT} set in CACHLY_BRAIN_INSTANCE_ID is not reachable with the key saved in ~/.cachly/credentials.json`);
+    expect(erst).toContain('CACHLY_JWT is not set for this server');
+    expect(erst).not.toContain('curious-dancing-octopus');
+    expect(erst).not.toMatch(/set it to/);
+    expect(zweit).toContain('is not reachable'); // auch beim zweiten Aufruf kein stiller Wechsel
+    expect(g.anfragen.some((a) => a.pfad.includes(NEU))).toBe(false);
+    expect(readFileSync(dateiPfad, 'utf8')).toBe(vorher);
   }, 120_000);
 
   it('401 auf die Instanz: altes Verhalten, keine Anlage, keine neue Meldung', async () => {
