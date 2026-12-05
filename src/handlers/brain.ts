@@ -11,7 +11,7 @@ import { calculateConfidence, confidenceBadge, STRUCTURED_TEMPLATES,
 import { kurzfassenHinweis } from '../antwort-hinweis.js';
 import { inSaetze } from '../saetze.js';
 import { pruefeMeldung, wendeAn, type Pruefmeldung } from '../pruefung-melden.js';
-import { updateArt } from '../bestaetigung.js';
+import { updateArt, mitNachtrag, mitAutor, nachtragBlock } from '../bestaetigung.js';
 import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
          ckgUpsertServiceNode } from '../ckg.js';
@@ -1426,11 +1426,12 @@ async function handleBrainToolInner(
       // so (Schwarm 03.11.2026, ki-09). Das Beispiel nannte bis 0.10.225 eine
       // Adresse aus unserem eigenen Netz.
       const warumZeile = String(grund || (geprueft as { reason?: unknown }).reason || '').trim();
-      // ── Bestaetigung statt Ueberschreiben (Befund E, 05.12.2026) ─────────
-      // Ein anderer Schreiber ohne neue Tatsache ueberschreibt nicht mehr:
-      // Text, Ergebnis und Urheber bleiben (bestaetigung.ts). Geprueft VOR der
-      // Grund-Pflicht: sonst lernt das Modell aus "Update rejected" nur, einen
-      // Grund nachzureichen, und ueberschreibt beim zweiten Aufruf.
+      // ── Ein anderer Schreiber ersetzt nie (Befund E, 05.12.2026) ─────────
+      // Text, Ergebnis und Urheber bleiben (bestaetigung.ts): gleiches
+      // Ergebnis ist eine Bestaetigung, mit neuer Tatsache dazu ein Nachtrag
+      // unter der Lektion; ein anderes Ergebnis wird abgewiesen. Geprueft VOR
+      // der Grund-Pflicht: sonst lernt das Modell aus "Update rejected" nur,
+      // einen Grund nachzureichen, und ueberschreibt beim zweiten Aufruf.
       if (existingRaw) {
         const vorhanden = safeJsonParse<Record<string, unknown>>(existingRaw, {});
         const urteil = updateArt(vorhanden, {
@@ -1439,31 +1440,60 @@ async function handleBrainToolInner(
         });
         const wer = quelleZeile(vorhanden.author as string | undefined, vorhanden.source as LektionsQuelle | undefined)
           .replace('👤 **Source:** ', '');
-        if (urteil.art === 'ergebniswechsel-ohne-tatsache') {
+        const gespeichert = String(vorhanden.outcome);
+        if (urteil.art === 'ergebniswechsel-fremd') {
           return [
-            `✋ **Outcome change rejected:** \`${topic}\` is stored as \`${String(vorhanden.outcome)}\` (${wer}). You report \`${outcome}\`, but your version adds no new fact: no number, file, command or error message that the stored one lacks.`,
+            `✋ **Outcome change rejected:** \`${topic}\` is stored as \`${gespeichert}\` by ${wer}. You report \`${outcome}\`. Another writer does not change a lesson's outcome. Nothing was written.`,
             ``,
-            `A different outcome needs what you saw. Add it to what_worked or what_failed and store again.`,
-            `If you only checked the lesson again: lesson_verified(topic="${topic}", haelt=true) — or haelt=false with befund="what you saw instead".`,
+            `- You checked it and it holds: lesson_verified(topic="${topic}", haelt=true, geprueft_mit="<the command you ran>").`,
+            `- It no longer holds: lesson_verified(topic="${topic}", haelt=false, befund="<what you saw instead>").`,
+            `- To add what you found: store again with outcome="${gespeichert}". It is kept as an addendum under the lesson, with your name.`,
+            `- To replace it: store a NEW topic with ersetzt="${topic}".`,
           ].join('\n');
         }
-        if (urteil.art === 'bestaetigung') {
+        if (urteil.art === 'bestaetigung' || urteil.art === 'nachtrag') {
           const neu = wendeAn(vorhanden, { topic, haelt: true, ts });
+          const durch = quelleZeile(autorFeld, ermittleQuelle()).replace('👤 **Source:** ', '');
           const spur = Array.isArray(vorhanden.audit_trail) ? [...vorhanden.audit_trail] : [];
           spur.push({
-            ts, action: 'confirmed',
+            ts, action: urteil.art === 'nachtrag' ? 'addendum' : 'confirmed',
             ...(warumZeile ? { grund: warumZeile.slice(0, 300) } : {}),
-            by: quelleZeile(autorFeld, ermittleQuelle()).replace('👤 **Source:** ', ''),
+            by: durch,
           });
           neu.audit_trail = spur.slice(-20);
+          const autoren = mitAutor(vorhanden, autorFeld, ermittleQuelle());
+          if (autoren.length > 1) neu.authors = autoren;
+          if (urteil.art === 'nachtrag') {
+            const liste = (x: unknown) => (Array.isArray(x) ? x.filter((e): e is string => typeof e === 'string' && e.trim() !== '') : []);
+            const dateien = liste(file_paths), befehle = liste(commands);
+            neu.nachtraege = mitNachtrag(vorhanden.nachtraege, {
+              ts, by: durch,
+              ...(autorFeld ? { author: autorFeld } : {}),
+              what_worked: String(what_worked ?? ''),
+              ...(what_failed ? { what_failed: String(what_failed) } : {}),
+              ...(ctx ? { context: String(ctx) } : {}),
+              ...(dateien.length ? { file_paths: dateien } : {}),
+              ...(befehle.length ? { commands: befehle } : {}),
+              ...(warumZeile ? { grund: warumZeile.slice(0, 300) } : {}),
+              neu: urteil.neu.slice(0, 20),
+            });
+          }
           await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(neu));
           await meldeBestandsAenderung(redis);
           if (!istMehrmandant()) trageInBestandEin(instance_id, [neu as EinblendLektion]);
+          if (urteil.art === 'nachtrag') {
+            return [
+              `➕ **Added as an addendum, not replaced:** \`${topic}\` is kept as ${wer} wrote it. Your version is stored under it, with your name. New in it: ${urteil.neu.slice(0, 8).join(', ')}.`,
+              `Counted as a confirmation too: text, outcome and author stay; verified_at is now ${ts.slice(0, 10)}.`,
+              ``,
+              `To replace the lesson instead, store a NEW topic with ersetzt="${topic}".`,
+            ].join('\n');
+          }
           return [
             `✅ **Confirmed, not replaced:** \`${topic}\` already holds this lesson (${wer}), and your version adds no new fact (number, file, command or error message).`,
             `Counted as a confirmation: text, outcome and author stay; verified_at is now ${ts.slice(0, 10)}.`,
             ``,
-            `To change the lesson, store it again with what is new or different: the number, file, command or error message the stored version lacks.`,
+            `To add something, store it again with what is new: the number, file, command or error message the stored version lacks. It is kept as an addendum under the lesson.`,
           ].join('\n');
         }
       }
@@ -1485,6 +1515,10 @@ async function handleBrainToolInner(
       // fuer eine oeffentliche Antwort.
       const contradictionWarning: string[] = [];
       let vorherLaeuftAb: string | null = null;
+      // Nachtraege und Mit-Autoren anderer Schreiber ueberleben die Fassung
+      // des Urhebers (Befund E): sie sind nicht seine, er ersetzt nur seine.
+      let vorherNachtraege: unknown[] | undefined;
+      let vorherAutoren: string[] | undefined;
       if (existingRaw) {
         try {
           const prev = JSON.parse(existingRaw) as {
@@ -1494,8 +1528,12 @@ async function handleBrainToolInner(
             gilt_fuer?: unknown;
             laeuft_ab?: unknown;
             search_questions?: unknown;
+            nachtraege?: unknown;
+            authors?: unknown;
             audit_trail?: Array<{ ts: string; action: string; prev_outcome?: string; grund?: string }>;
           };
+          if (Array.isArray(prev.nachtraege) && prev.nachtraege.length > 0) vorherNachtraege = prev.nachtraege;
+          if (Array.isArray(prev.authors) && prev.authors.length > 1) vorherAutoren = prev.authors.filter((a): a is string => typeof a === 'string');
           giltFuer = loeseGiltFuerAuf(giltFuerEingabe, prev.gilt_fuer);
           if (suchfragen === undefined) suchfragen = suchfragenAus(prev.search_questions);
           recallCount = prev.recall_count ?? 0;
@@ -1626,6 +1664,8 @@ async function handleBrainToolInner(
         ...(laeuftAb ? { laeuft_ab: laeuftAb } : {}),
         ...(giltFuer.angaben.length ? { gilt_fuer: giltFuer.angaben } : {}),
         ...(suchfragen?.length ? { search_questions: suchfragen } : {}),
+        ...(vorherNachtraege ? { nachtraege: vorherNachtraege } : {}),
+        ...(vorherAutoren ? { authors: mitAutor({ authors: vorherAutoren }, autorFeld, ermittleQuelle()) } : {}),
         ts,
         verified_at: outcome === 'success' || outcome === 'partial' ? ts : undefined,
         confidence: 1.0,
@@ -2722,6 +2762,7 @@ async function handleBrainToolInner(
           (lesson.file_paths ?? []).length > 0 ? `**Files:** ${(lesson.file_paths ?? []).map((f: string) => `\`${f}\``).join(', ')}` : '',
           (lesson.commands ?? []).length > 0 ? `**Commands:** ${(lesson.commands ?? []).map((c: string) => `\`${c}\``).join(', ')}` : '',
           (lesson.tags ?? []).length > 0 ? `**Tags:** ${(lesson.tags ?? []).map((t: string) => `#${t}`).join(' ')}` : '',
+          nachtragBlock((lesson as { nachtraege?: unknown }).nachtraege),
           auditSummary,
         ].filter(l => l !== '').join('\n');
       }

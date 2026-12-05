@@ -7,6 +7,18 @@
 
 ---
 
+## [0.14.15] – 2026-12-05 — *"Another writer adds to a lesson. Only its author rewrites it."*
+
+- 0.14.14 did not hold in the next Cursor run. Another writer could still replace a lesson as soon as their version carried one fact the stored one lacked. Cursor wrote "Kept max at 20 (4x20=80 of 100)": the 80 is only a calculation, but it counted as new. With it, the outcome change from `partial` to `success` went through too, and the original's caveats ("not verified against telemetry") were gone. A model that retells a lesson almost always adds some detail, so the fact check cannot be made tight.
+- Now another writer never replaces a lesson and never changes its outcome:
+  - Same outcome, no new fact: a confirmation, as in 0.14.14.
+  - Same outcome with a new fact: an addendum. The lesson stays as its author wrote it. The other writer's version is stored under it (`nachtraege`, at most 5) with their name, date and the new facts. `recall_best_solution` shows it below the lesson. Sending the same version again only confirms.
+  - Different outcome: rejected, nothing written. The answer names the ways: `lesson_verified` (holds / no longer holds), the stored outcome for an addendum, or a new topic with `ersetzt`.
+- A confirmation or addendum adds the writer to `authors`, so recall shows "Team-verified" once two people stand behind a lesson. Addenda and co-authors stay when the author later rewrites the lesson.
+- An AI name in `author` ("claude", "claude-code", "cursor", "codex" and similar, or the writer's own agent name) no longer counts as a person. Measured on our own Brain: all 3 "other writer" changes of the last 90 days were the same person, once stored as "heinrich" and once as "claude". With this, the new rule touches 0 of 2,509 version pairs there.
+- Not covered: lessons written through the cachly API (`POST /instances/:id/learn`, used for team members and the editor extensions) are still replaced as before.
+- No tool schema change.
+
 ## [0.14.14] – 2026-12-05 — *"Confirming a lesson no longer rewrites it."*
 
 - When someone else stores the same lesson again without a new fact, it now counts as a confirmation. Text, outcome and author stay; `verified_at` and the audit trail record who confirmed it. Found on 05.12. with Cursor: the agent called `learn_from_attempts` on an existing incident lesson in every run to "confirm" it. The `grund` rule did not stop it (first "Update rejected", then the agent added a reason). In 5 runs the lesson was overwritten 4 times, and a short refusal note by another author replaced the incident lesson.
