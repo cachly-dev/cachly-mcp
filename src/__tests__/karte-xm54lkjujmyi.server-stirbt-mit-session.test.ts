@@ -39,6 +39,27 @@ describe('beiStdinEnde', () => {
     expect(s.destroyed).toBe(true);
   });
 
+  it('FINDE (05.12.2026): stdout meldet gebrochene Pipe -> beende, auch wenn stdin offen bleibt', () => {
+    const ein = new PassThrough();
+    const aus = new PassThrough();
+    aus.on('error', () => { /* der globale Zuhoerer in index.ts */ });
+    const gruende: string[] = [];
+    beiStdinEnde(ein, (g) => gruende.push(g), aus);
+    aus.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+    aus.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+    expect(gruende).toEqual(['stdout-EPIPE']);
+  });
+
+  it('GEGENPROBE: ein anderer Schreibfehler auf stdout beendet nicht', () => {
+    const ein = new PassThrough();
+    const aus = new PassThrough();
+    aus.on('error', () => { /* der globale Zuhoerer in index.ts */ });
+    let beendet = 0;
+    beiStdinEnde(ein, () => beendet++, aus);
+    aus.emit('error', Object.assign(new Error('kaputt'), { code: 'ENOSPC' }));
+    expect(beendet).toBe(0);
+  });
+
   it('GEGENPROBE: solange stdin lebt und Daten traegt, wird NICHT beendet', () => {
     const s = new PassThrough();
     let beendet = 0;

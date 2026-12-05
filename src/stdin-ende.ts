@@ -26,15 +26,34 @@
 // invite, doctor …) lesen stdin nicht als Kanal; ein globaler Handler
 // wuerde `... configure < datei` mitten in der Arbeit beenden.
 
-import type { Readable } from 'node:stream';
+//
+// ── Nachtrag 05.12.2026: auch stdout ist die Session ────────────────────────
+//
+// Stirbt der Auftraggeber, brechen alle drei Pipes. Bleibt stdin dabei offen
+// (ein Zwischenprozess wie npx haelt es), kam bisher kein Ende an: Antworten
+// gingen ins Leere, der Server lief weiter. Ein Schreibfehler "Pipe gebrochen"
+// auf stdout heisst im stdio-Betrieb dasselbe wie stdin-Ende: niemand liest
+// mehr mit. Andere Schreibfehler beenden nichts.
+
+import type { Readable, Writable } from 'node:stream';
+
+/** Fehlercodes, mit denen Node eine Pipe meldet, deren Leser weg ist. */
+const PIPE_GEBROCHEN = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED']);
+
+/** true, wenn der Fehler eine gebrochene Pipe meldet (Leser bzw. Gegenstelle weg). */
+export function istPipeBruch(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && PIPE_GEBROCHEN.has(code);
+}
 
 /**
  * Ruft `beende(grund)` genau EINMAL, sobald der Stream endet, bricht oder
  * schliesst. Bei einem Fehler wird der Stream zusaetzlich zerstoert — das
  * stoppt die Leseschleife der gebrochenen Windows-Pipe sofort, noch bevor
- * der geordnete Abgang laeuft.
+ * der geordnete Abgang laeuft. Mit `ausgabe` (stdout) zaehlt auch eine dort
+ * gebrochene Pipe als Ende.
  */
-export function beiStdinEnde(stdin: Readable, beende: (grund: string) => void): void {
+export function beiStdinEnde(stdin: Readable, beende: (grund: string) => void, ausgabe?: Writable): void {
   let gemeldet = false;
   const einmal = (grund: string) => {
     if (gemeldet) return;
@@ -46,5 +65,8 @@ export function beiStdinEnde(stdin: Readable, beende: (grund: string) => void): 
   stdin.on('error', () => {
     stdin.destroy();
     einmal('stdin-error');
+  });
+  ausgabe?.on('error', (e: NodeJS.ErrnoException) => {
+    if (istPipeBruch(e)) einmal(`stdout-${e.code}`);
   });
 }

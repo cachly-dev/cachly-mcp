@@ -1180,7 +1180,7 @@ import {
   startvorratErlaubt, projektCommits,
 } from './startwissen.js';
 import { eigeneFassung, pruefeNeueFassung, holeNeueFassungHinweis } from './neue-fassung.js';
-import { beiStdinEnde } from './stdin-ende.js';
+import { beiStdinEnde, istPipeBruch } from './stdin-ende.js';
 import { merkeWerkzeugAufruf, starteBrandWachhund } from './brand-wachhund.js';
 import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
@@ -2554,29 +2554,51 @@ process.on('SIGINT', async () => {
   process.exit(0);
 });
 
+/**
+ * Schreibt nach stderr, aber nie in einen toten Kanal und nie mit Wurf.
+ * Grund siehe unten bei process.stderr.on('error'): ein Schreiben in die
+ * gebrochene Pipe aus dem Fehler-Zuhoerer heraus naehrte sich selbst.
+ */
+function schreibeStderr(text: string): void {
+  if (process.stderr.destroyed || !process.stderr.writable) return;
+  try { process.stderr.write(text); } catch { /* Kanal weg */ }
+}
+
 // Safety net: log unhandled rejections instead of crashing the MCP process.
 // The MCP server must stay alive even if a single tool call hits an unexpected error.
 process.on('unhandledRejection', (reason) => {
   const msg = reason instanceof Error ? reason.message : String(reason);
   // Write to stderr only (stdout is the JSON-RPC channel)
-  process.stderr.write(`[cachly-mcp] unhandledRejection: ${msg}\n`);
+  schreibeStderr(`[cachly-mcp] unhandledRejection: ${msg}\n`);
 });
 
 // Symmetric net for synchronous/async *exceptions* thrown outside a try/catch
 // (a timer or stream callback, the background device poller, ioredis internals).
 // Without this the process exits hard and the editor reports "Connection is
 // closed" mid-session. Log to stderr and stay alive — never exit here.
+// Eine gebrochene Pipe wird nicht protokolliert: das Protokoll ginge in eben
+// diese Pipe und erzeugte den naechsten Fehler (05.12.2026, siehe unten).
 process.on('uncaughtException', (err) => {
-  process.stderr.write(`[cachly-mcp] uncaughtException: ${(err as Error)?.stack ?? String(err)}\n`);
+  if (istPipeBruch(err)) return;
+  schreibeStderr(`[cachly-mcp] uncaughtException: ${(err as Error)?.stack ?? String(err)}\n`);
 });
 
 // The single most common stdio-MCP killer: the editor closes the read side of
 // our stdout pipe (window closed, server restart, client reconnect) and the
 // next JSON-RPC write throws EPIPE — an async stream error that would otherwise
-// crash the process. Swallow stream errors on both stdio ends so a client that
-// closes its pipe can never take the server down with it.
+// crash the process. Swallow stream errors on all three stdio ends so a client
+// that closes its pipe can never take the server down with it.
+//
+// stderr gehoert dazu (05.12.2026). Ohne Zuhoerer wurde ein EPIPE auf stderr
+// zur uncaughtException; deren Zuhoerer schrieb wieder nach stderr: rund ein
+// EPIPE je Millisekunde, ohne Ende, ueber process.nextTick. Promises und Timer
+// kamen nie mehr dran — der Abgang bei stdin-Ende erreichte sein exit nie, der
+// Brand-Wachhund (ein Timer) feuerte nie. Gemessen: jeder verwaiste Server
+// brannte einen Kern (0.14.8; 90 bis 110 CPU-s in rund 2 Minuten).
+// Test: src/__tests__/waise-pipebruch-prozess.test.ts
 process.stdout.on('error', () => {});
 process.stdin.on('error', () => {});
+process.stderr.on('error', () => {});
 
 // ── CLI helpers ───────────────────────────────────────────────────────────────
 
@@ -6215,14 +6237,16 @@ if (httpPort) {
     beobachteHookKonto();
     starteBrandWachhund();
     beiStdinEnde(process.stdin, (grund) => {
-      process.stderr.write(`[cachly-mcp] ${grund} — session over, server exits too
-`);
+      schreibeStderr(`[cachly-mcp] ${grund} — session over, server exits too\n`);
+      // Spaetestens nach 5 s ist Schluss, auch wenn session_end oder ein
+      // Redis-quit am Netz haengt: niemand wartet mehr auf diesen Prozess.
+      setTimeout(() => process.exit(0), 5_000).unref();
       void (async () => {
         await autoEndSession().catch(() => undefined);
         for (const client of alleVerbindungen()) await client.quit().catch(() => undefined);
         process.exit(0);
       })();
-    });
+    }, process.stdout);
   }
 }
 

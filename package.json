@@ -1,6 +1,6 @@
 {
   "name": "@cachly-dev/mcp-server",
-  "version": "0.14.8",
+  "version": "0.14.9",
   "mcpName": "io.github.cachly-dev/mcp-server",
   "description": "Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and fixes for every AI tool, for you, your team and your company.",
   "type": "module",
@@ -8,6 +8,8 @@
     "dist/index.js",
     "dist/src/**/*.js",
     "dist/packages/**/*.js",
+    "dist/vendor/*.js",
+    "dist/vendor/THIRD-PARTY-LICENSES.txt",
     "hooks/cachly-ambient-einblendung.mjs",
     "server.json",
     "glama.json"
@@ -33,7 +35,8 @@
     "plugin-hooks:write": "tsx scripts/plugin-hooks-schreiben.mjs",
     "verify-tool-counts": "node scripts/verify-tool-counts.mjs",
     "verify-capabilities": "node scripts/verify-capabilities.mjs",
-    "build": "tsc && node scripts/paket-schliessen.mjs && node scripts/bauabdruck.mjs",
+    "build": "tsc && node scripts/abhaengigkeiten-einbauen.mjs && node scripts/paket-schliessen.mjs && node scripts/bauabdruck.mjs",
+    "startprobe": "node scripts/paket-startprobe.mjs",
     "dev": "tsx src/index.ts",
     "start": "node dist/src/index.js",
     "test": "vitest run",
@@ -57,16 +60,14 @@
     "bench:entscheider-satz": "tsx src/bench/entscheider-trainingssatz.ts",
     "bench:tuersteher": "tsx src/bench/tuersteher-messen.ts"
   },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.10.0",
-    "ioredis": "^5.10.1"
-  },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
+    "@modelcontextprotocol/sdk": "^1.10.0",
     "@types/node": "^22",
     "esbuild": "^0.28.2",
     "eslint": "^9",
     "gpt-tokenizer": "^3.4.0",
+    "ioredis": "^5.10.1",
     "tsx": "^4.23.12",
     "typescript": "^5",
     "typescript-eslint": "^8",

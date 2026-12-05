@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.9] – 2026-12-05 — *"First start in seconds, and no server left behind."*
+
+- The first start through `npx -y @cachly-dev/mcp-server@latest` with an empty npm cache took 43.2 s (Windows 11, 0.14.8), because npx installed 99 packages (28 MB). Claude Code waits 30 s for an MCP server, Codex 10 s without a setting, so cachly was missing in the first session. The package now carries its two dependencies (`@modelcontextprotocol/sdk`, `ioredis`) inside `dist/vendor/` and has no `dependencies` left. npx installs 1 package. Measured on the same machine with the packed tarball: first start 5.8 to 6.2 s, the server itself answers `initialize` in 0.5 to 1.0 s (before: 2.0 to 2.7 s).
+- Licence texts of the bundled packages are in `dist/vendor/THIRD-PARTY-LICENSES.txt`.
+- When the editor or script that started the server dies, the server now exits within milliseconds. Before, it kept running and used a full CPU core: an `EPIPE` on stderr turned into an endless error loop that starved the exit path and the CPU watchdog. A broken stdout pipe also ends the session now, even if stdin stays open.
+- CI packs the package, installs it into an empty folder and fails if more than 1 package lands there or `initialize` takes longer than 10 s (`npm run startprobe`).
+- No tool schema change.
+
 ## [0.14.8] – 2026-12-05 — *"Sign in over SSH: the link and code, no browser attempt."*
 
 - Device sign-in no longer tries to open a browser when no one can see it: over SSH (`SSH_CONNECTION` or `SSH_TTY` set), in a container (`/.dockerenv`, `CODESPACES`, `REMOTE_CONTAINERS`, `GITPOD_WORKSPACE_ID`) or on Linux without a display (neither `DISPLAY` nor `WAYLAND_DISPLAY`). Before, it ran `xdg-open` there and failed with `ENOENT`; over SSH on a Mac, `open` could start a browser on the remote screen.
