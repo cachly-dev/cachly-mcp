@@ -7,6 +7,11 @@
 
 ---
 
+## [0.14.10] – 2026-12-05 — *"Auto-learned lessons keep the whole address."*
+
+- `session_end` learns lessons from the summary sentence by sentence. It used to split at every dot, so `Added embedder (node-4, 10.66.0.7:9100)` was stored as `Added embedder (node-4, 10`. In a 48-run handoff test, 9 of 39 auto-learned lessons ended inside an IP address or a file name (`transcribe.js`, `dev-db.json`). A sentence now ends only at `.`, `!` or `?` followed by a space, or at a line break. Dots inside addresses, file names, versions and decimals stay. Common abbreviations (`e.g.`, `etc.`, `z.B.`, `bzw.`) do not end a sentence.
+- No tool schema change.
+
 ## [0.14.9] – 2026-12-05 — *"First start in seconds, and no server left behind."*
 
 - The first start through `npx -y @cachly-dev/mcp-server@latest` with an empty npm cache took 43.2 s (Windows 11, 0.14.8), because npx installed 99 packages (28 MB). Claude Code waits 30 s for an MCP server, Codex 10 s without a setting, so cachly was missing in the first session. The package now carries its two dependencies (`@modelcontextprotocol/sdk`, `ioredis`) inside `dist/vendor/` and has no `dependencies` left. npx installs 1 package. Measured on the same machine with the packed tarball: first start 5.8 to 6.2 s, the server itself answers `initialize` in 0.5 to 1.0 s (before: 2.0 to 2.7 s).

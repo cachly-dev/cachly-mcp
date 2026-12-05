@@ -7,6 +7,7 @@ import type { Redis } from 'ioredis';
 import { calculateConfidence, confidenceBadge, STRUCTURED_TEMPLATES,
          CONFIDENCE_WARN_VALUE } from '../confidence.js';
 import { kurzfassenHinweis } from '../antwort-hinweis.js';
+import { inSaetze } from '../saetze.js';
 import { pruefeMeldung, wendeAn, type Pruefmeldung } from '../pruefung-melden.js';
 import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
@@ -5299,9 +5300,10 @@ async function handleBrainToolInner(
       try {
         // Extract key sentences from the summary that contain action verbs
         const actionVerbs = /\b(fixed|deployed|added|removed|refactored|migrated|updated|resolved|implemented|improved|optimized|configured|created|deleted|disabled|enabled|discovered|found|learned|debugged|patched|upgraded|installed|tested|built|rewrote|moved|renamed|split|merged|extracted)\b/i;
-        let sentences = summary
-          .split(/[.!\n]+/)
-          .map(s => s.trim())
+        // inSaetze statt split(/[.!\n]+/): die alte Teilung schnitt an jedem Punkt,
+        // auch in 10.66.0.7 oder transcribe.js (05.12.2026: 9 von 39 Auto-Lektionen
+        // im Uebergabe-Experiment endeten mitten in einer Adresse). saetze.ts
+        let sentences = inSaetze(summary)
           .filter(s => s.length > 20 && actionVerbs.test(s));
         // Nur wenn Lektionen entstehen: Personendaten in ihnen schwaerzen (Stufe der Org).
         const lektionsArten = sentences.length > 0 ? await sessionArten() : [];
