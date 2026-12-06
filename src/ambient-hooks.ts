@@ -989,3 +989,30 @@ export function buildPluginHooksJson(): string {
   return JSON.stringify({ hooks }, null, 2) + '\n';
 }
 
+
+// ── Editor-Hooks, die init nicht von selbst schreibt ─────────────────────────
+
+/**
+ * Editoren, in deren Projektordner schon ein Ordner liegt, deren cachly-Hooks
+ * aber fehlen — und die `init` nur mit `--editor <name>` schreibt.
+ *
+ * Warum (0.14.17): `init` ohne `--editor` meint Claude Code und schrieb nur dessen
+ * Hooks. Wer `.codex/` im Projekt hatte, fand danach keine `.codex/hooks.json`
+ * und erfuhr nicht, warum. Jetzt nennt init den Befehl.
+ */
+export function fehlendeEditorHooks(projectDir: string, editor: string): Array<{ editor: 'codex' | 'gemini' | 'cursor'; ordner: string }> {
+  const kandidaten = [
+    { editor: 'codex' as const, ordner: '.codex', datei: CODEX_HOOKS_DATEI },
+    { editor: 'gemini' as const, ordner: '.gemini', datei: GEMINI_SETTINGS_DATEI },
+    { editor: 'cursor' as const, ordner: '.cursor', datei: CURSOR_HOOKS_DATEI },
+  ];
+  return kandidaten.filter((k) => {
+    if (k.editor === editor) return false;
+    if (!existsSync(resolve(projectDir, k.ordner))) return false;
+    try {
+      return !readFileSync(resolve(projectDir, k.datei), 'utf-8').includes('cachly-ambient');
+    } catch {
+      return true;
+    }
+  }).map(({ editor: e, ordner }) => ({ editor: e, ordner }));
+}

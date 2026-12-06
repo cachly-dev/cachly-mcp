@@ -23,6 +23,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { GEMINI_SETTINGS_DATEI } from './ambient-hooks.js';
+import { mitZeilenende } from './zeilenende.js';
 
 export const CODEX_CONFIG_DATEI = '.codex/config.toml';
 /**
@@ -32,6 +33,9 @@ export const CODEX_CONFIG_DATEI = '.codex/config.toml';
  * gleichen Block wie fuer Codex.
  */
 export const GROK_CONFIG_DATEI = '.grok/config.toml';
+
+const istObjekt = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x);
 
 const SERVER_BEFEHL = 'npx';
 const SERVER_ARGS = ['-y', '@cachly-dev/mcp-server@latest'] as const;
@@ -44,6 +48,38 @@ export interface McpEintragErgebnis {
   status: McpEintragStatus;
   /** Bei 'skipped' und 'kept': warum die Datei unberuehrt blieb. */
   grund?: string;
+}
+
+// ── Vorhandener Startbefehl bleibt ───────────────────────────────────────────
+
+const SERVER_PAKET = '@cachly-dev/mcp-server';
+
+export interface Starter { command: string; args: string[] }
+
+const istPaketArg = (a: string): boolean => a === SERVER_PAKET || a.startsWith(SERVER_PAKET + '@');
+
+/**
+ * Der Startbefehl eines vorhandenen cachly-Eintrags, wenn er dasselbe Paket
+ * startet; sonst `standard`.
+ *
+ * Warum (0.14.17): init schrieb in jeden Eintrag `npx -y @cachly-dev/mcp-server@latest`
+ * und machte aus `cmd /c npx -y ...` (so verlangt es Claude Code unter Windows)
+ * ein nacktes `npx`. Codex und Gemini CLI verbinden unter Windows nur mit `npx`,
+ * Claude Code nur mit `cmd /c npx` — welcher Starter stimmt, weiss der Nutzer
+ * oder sein Editor, nicht init. Darum bleiben `command` und alles VOR dem
+ * Paketnamen stehen; nur die Paketangabe selbst kommt aus `standard`
+ * (`@latest`). Ein Eintrag, der ein anderes Programm startet (lokale
+ * Installation: `node dist/index.js`), wird wie bisher ersetzt.
+ */
+export function behalteStarter(vorhanden: unknown, standard: Starter): Starter {
+  if (!istObjekt(vorhanden)) return standard;
+  const { command, args } = vorhanden;
+  if (typeof command !== 'string' || !command.trim()) return standard;
+  if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) return standard;
+  const stelle = (args as string[]).findIndex(istPaketArg);
+  const paket = standard.args.find(istPaketArg);
+  if (stelle < 0 || !paket) return standard;
+  return { command, args: [...(args as string[]).slice(0, stelle), paket] };
 }
 
 // ── Codex: TOML ──────────────────────────────────────────────────────────────
@@ -117,7 +153,47 @@ export function ohneCodexMcpEintrag(text: string): { rest: string; entfernt: boo
   return { rest: t ? t + '\n' : '', entfernt };
 }
 
-/** Setzt den cachly-Block ans Ende; ein vorhandener wird ersetzt. Pure. */
+/** Ein TOML-Text in Anfuehrungszeichen (basic oder literal) als Wert, sonst null. */
+function tomlWert(t: string): string | null {
+  const m = /^\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*$/.exec(t);
+  if (!m) return null;
+  if (m[2] !== undefined) return m[2];
+  try { return JSON.parse(`"${m[1]}"`) as string; } catch { return null; }
+}
+
+/** `command` und `args` der Tabelle [mcp_servers.cachly] im Text, soweit lesbar. */
+export function codexStarterAus(text: string): { command?: string; args?: string[] } {
+  const zeilen: string[] = [];
+  let drin = false;
+  for (const zeile of text.replace(/\r\n/g, '\n').split('\n')) {
+    if (KOPFZEILE.test(zeile)) {
+      drin = /^\s*\[\s*mcp_servers\s*\.\s*(?:cachly|"cachly"|'cachly')\s*\]\s*(?:#.*)?$/.test(zeile);
+      continue;
+    }
+    if (drin) zeilen.push(zeile);
+  }
+  const block = zeilen.join('\n');
+  const c = /^\s*command\s*=\s*(.+?)\s*(?:#.*)?$/m.exec(block);
+  const a = /^\s*args\s*=\s*\[([^\]]*)\]/m.exec(block);
+  const command = c ? tomlWert(c[1]!) : null;
+  let args: string[] | undefined;
+  if (a) {
+    const teile = [...a[1]!.matchAll(/"(?:[^"\\]|\\.)*"|'[^']*'/g)].map((m) => tomlWert(m[0]));
+    if (teile.every((t): t is string => t !== null)) args = teile;
+  }
+  return { ...(command !== null ? { command } : {}), ...(args ? { args } : {}) };
+}
+
+/** Der Block mit dem Startbefehl aus `starter` statt dem Standard (die zwei Zeilen `command` und `args`). */
+function blockMitStarter(block: string, starter: Starter): string {
+  return block.split('\n').map((z) => {
+    if (z.startsWith('command = ')) return `command = ${tomlText(starter.command)}`;
+    if (z.startsWith('args = ')) return `args = [${starter.args.map(tomlText).join(', ')}]`;
+    return z;
+  }).join('\n');
+}
+
+/** Setzt den cachly-Block ans Ende; ein vorhandener wird ersetzt, sein Startbefehl bleibt. Pure. */
 export function setzeCodexMcpEintrag(
   text: string,
   env: Record<string, string>,
@@ -128,7 +204,12 @@ export function setzeCodexMcpEintrag(
   if (ANDERE_CACHLY_FORM.test(rest)) {
     return { grund: 'has a "cachly" server in a form cachly does not rewrite (inline table or dotted key)' };
   }
-  const neu = (rest ? rest + '\n' : '') + block + '\n';
+  const vorgabe = codexStarterAus(block);
+  const starter = behalteStarter(codexStarterAus(normal), {
+    command: vorgabe.command ?? SERVER_BEFEHL,
+    args: vorgabe.args ?? [...SERVER_ARGS],
+  });
+  const neu = (rest ? rest + '\n' : '') + blockMitStarter(block, starter) + '\n';
   return { text: neu, changed: neu !== normal };
 }
 
@@ -160,9 +241,6 @@ export async function installGrokMcp(
 }
 
 // ── Gemini CLI: JSON ─────────────────────────────────────────────────────────
-
-const istObjekt = (x: unknown): x is Record<string, unknown> =>
-  typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** JSON-Text mit sortierten Schluesseln: gleicher Inhalt, gleicher Text. */
 function kanonisch(x: unknown): string {
@@ -197,13 +275,15 @@ async function schreibeMcpServersJson(
     return { datei, status: 'skipped', grund: 'has a "mcpServers" field that is not an object' };
   }
   const vorhanden = (d.mcpServers as Record<string, unknown> | undefined)?.cachly;
+  // Der Startbefehl eines vorhandenen Eintrags bleibt (siehe behalteStarter).
+  eintrag = { ...eintrag, ...behalteStarter(vorhanden, { command: eintrag.command, args: eintrag.args }) };
   if (optionen.vorhandenenEintragBehalten && vorhanden !== undefined && kanonisch(vorhanden) !== kanonisch(eintrag)) {
     return { datei, status: 'kept', grund: 'already has a different "cachly" entry' };
   }
   const neu = { ...d, mcpServers: { ...(d.mcpServers ?? {}), cachly: eintrag } };
   if (JSON.stringify(neu) === JSON.stringify(d)) return { datei, status: 'unchanged' };
   await mkdir(dirname(pfad), { recursive: true });
-  await writeFile(pfad, JSON.stringify(neu, null, 2) + '\n', 'utf-8');
+  await writeFile(pfad, mitZeilenende(JSON.stringify(neu, null, 2)), 'utf-8');
   return { datei, status: roh ? 'updated' : 'written' };
 }
 

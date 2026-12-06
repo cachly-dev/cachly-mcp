@@ -32,6 +32,15 @@ export type CodexEreignis = 'SessionStart' | 'UserPromptSubmit';
 /** Die Ereignisse, die setup/autopilot in .codex/hooks.json verdrahtet. */
 export const CODEX_HOOK_EVENTS: readonly CodexEreignis[] = ['SessionStart', 'UserPromptSubmit'];
 
+/**
+ * Der eine Satz, der Codex-Nutzern sagt, was nach dem Einrichten noch fehlt
+ * (init-Schlussmeldung; 0.14.17). Codex fuehrt Projekt-Hooks erst aus, wenn der
+ * Mensch sie einmal in /hooks bestaetigt hat; bis dahin laeuft es still nur mit MCP.
+ * Die Zahl kommt aus CODEX_HOOK_EVENTS, damit sie mit neuen Ereignissen mitwaechst.
+ */
+export const CODEX_FREIGABE_HINWEIS =
+  `Open \`codex\`, type \`/hooks\` and trust the ${CODEX_HOOK_EVENTS.length} cachly hooks once. Until then Codex runs without them.`;
+
 /** Codex' Grenze je Hook-Ausgabe in Token (Doku, "Large hook output"). */
 export const CODEX_KONTEXT_GRENZE_TOKEN = 2500;
 

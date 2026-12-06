@@ -442,7 +442,7 @@ async function persistApiKeyToConfig(apiKey: string): Promise<void> {
         const entry = sc?.mcpServers?.['cachly'];
         if (entry?.env) {
           entry.env['CACHLY_JWT'] = apiKey;
-          await writeFile(p, JSON.stringify(sc, null, 2), 'utf-8');
+          await writeFile(p, mitZeilenende(JSON.stringify(sc, null, 2)), 'utf-8');
         }
       } catch { /* corrupt or unwriteable — skip */ }
     }));
@@ -477,7 +477,7 @@ async function persistInstanceIdToConfig(instanceId: string): Promise<void> {
         const entry = cfg?.mcpServers?.['cachly'];
         if (entry?.env) {
           entry.env['CACHLY_BRAIN_INSTANCE_ID'] = instanceId;
-          await writeFile(p, JSON.stringify(cfg, null, 2), 'utf-8');
+          await writeFile(p, mitZeilenende(JSON.stringify(cfg, null, 2)), 'utf-8');
         }
       } catch { /* corrupt or unwriteable — skip */ }
     }));
@@ -1146,6 +1146,7 @@ import {
   COPILOT_HOOKS_DATEI,
   CODEX_HOOKS_DATEI,
   GEMINI_SETTINGS_DATEI,
+  fehlendeEditorHooks,
   type EditorInstallResult,
 } from './ambient-hooks.js';
 import { cursorGewuenscht, hookZiel, ausGitHalten, JOIN_DATEIEN } from './join-dateien.js';
@@ -1153,6 +1154,9 @@ import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from 
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
+import { CODEX_FREIGABE_HINWEIS } from './codex-hook.js';
+import { behalteStarter } from './editor-mcp-eintrag.js';
+import { mitZeilenende } from './zeilenende.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
   resolveApiKey, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
@@ -2697,7 +2701,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
           env: buildServerEnv(apiKey, instanceId),
         }],
       },
-    }, null, 2);
+    }, null, 2) + '\n';
   }
   if (editor === 'zed') {
     return JSON.stringify({
@@ -2711,7 +2715,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
           settings: {},
         },
       },
-    }, null, 2);
+    }, null, 2) + '\n';
   }
   if (nutztVsCodeFormat(editor)) {
     return JSON.stringify({
@@ -2723,7 +2727,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
           env: buildServerEnv(apiKey, instanceId),
         },
       },
-    }, null, 2);
+    }, null, 2) + '\n';
   }
   return JSON.stringify({
     mcpServers: {
@@ -2733,7 +2737,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
         env: buildServerEnv(apiKey, instanceId),
       },
     },
-  }, null, 2);
+  }, null, 2) + '\n';
 }
 
 /**
@@ -2820,9 +2824,9 @@ export async function mergeMcpConfig(
   fsOps: { readFile: (p: string, enc: BufferEncoding) => Promise<string>; existsSync: (p: string) => boolean },
   credOpts: CredentialsHomeOptions = {},
 ): Promise<string> {
+  const standardStarter = { command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] };
   const cachlyEntry = {
-    command: 'npx',
-    args: ['-y', '@cachly-dev/mcp-server@latest'],
+    ...standardStarter,
     env: buildServerEnv(apiKey, instanceId),
   };
 
@@ -2856,20 +2860,22 @@ export async function mergeMcpConfig(
     };
     const altEnv = servers.find(istCachly)?.['env'];
     const filtered = servers.filter((s) => !istCachly(s));
-    filtered.push({ transport: { type: 'stdio', command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] }, env: behalteEnv(altEnv, cachlyEntry.env) });
+    const altTransport = servers.find(istCachly)?.['transport'];
+    filtered.push({ transport: { type: 'stdio', ...behalteStarter(altTransport, standardStarter) }, env: behalteEnv(altEnv, cachlyEntry.env) });
     existing['experimental'] = { ...exp, modelContextProtocolServers: filtered };
-    return JSON.stringify(existing, null, 2);
+    return mitZeilenende(JSON.stringify(existing, null, 2));
   }
 
   if (editor === 'zed') {
     // Merge only context_servers.cachly — preserve all other Zed settings
     const cs = (existing['context_servers'] ?? {}) as Record<string, unknown>;
-    const previousCachly = cs['cachly'] as { command?: { env?: Record<string, string> } } | undefined;
+    const previousCachly = cs['cachly'] as { command?: { path?: string; args?: string[]; env?: Record<string, string> } } | undefined;
     const legacyKey = previousCachly?.command?.env?.['CACHLY_JWT'];
     if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-    cs['cachly'] = { command: { path: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'], env: behalteEnv(previousCachly?.command?.env, cachlyEntry.env) }, settings: {} };
+    const zedStarter = behalteStarter({ command: previousCachly?.command?.path, args: previousCachly?.command?.args }, standardStarter);
+    cs['cachly'] = { command: { path: zedStarter.command, args: zedStarter.args, env: behalteEnv(previousCachly?.command?.env, cachlyEntry.env) }, settings: {} };
     existing['context_servers'] = cs;
-    return JSON.stringify(existing, null, 2);
+    return mitZeilenende(JSON.stringify(existing, null, 2));
   }
 
   if (nutztVsCodeFormat(editor)) {
@@ -2877,7 +2883,7 @@ export async function mergeMcpConfig(
     // `mcpServers` (bis 0.10.176 hier faelschlich geschrieben) wird uebernommen
     // und entfernt; fremde Eintraege unter `mcpServers` bleiben unangetastet.
     const alt = (existing['mcpServers'] ?? undefined) as Record<string, unknown> | undefined;
-    const altCachly = alt?.['cachly'] as { env?: Record<string, string> } | undefined;
+    const altCachly = alt?.['cachly'] as { command?: string; args?: string[]; env?: Record<string, string> } | undefined;
     const altSchluessel = altCachly?.env?.['CACHLY_JWT'];
     if (altSchluessel) uebernimmProjektSchluessel(altSchluessel, credOpts);
     if (alt && 'cachly' in alt) {
@@ -2885,27 +2891,27 @@ export async function mergeMcpConfig(
       if (Object.keys(alt).length === 0) delete existing['mcpServers'];
     }
     const vsServer = (existing['servers'] ?? {}) as Record<string, unknown>;
-    const bisher = vsServer['cachly'] as { env?: Record<string, string>; envFile?: string } | undefined;
+    const bisher = vsServer['cachly'] as { command?: string; args?: string[]; env?: Record<string, string>; envFile?: string } | undefined;
     const bisherSchluessel = bisher?.env?.['CACHLY_JWT'];
     if (bisherSchluessel) uebernimmProjektSchluessel(bisherSchluessel, credOpts);
     // Die VS-Code-Erweiterung legt den Schluessel per `envFile` daneben
     // (~/.cachly/vscode-mcp.env). Der Verweis bleibt erhalten.
-    const vsEintrag = { ...cachlyEntry, env: behalteEnv(bisher?.env ?? altCachly?.env, cachlyEntry.env) };
+    const vsEintrag = { ...cachlyEntry, ...behalteStarter(bisher ?? altCachly, standardStarter), env: behalteEnv(bisher?.env ?? altCachly?.env, cachlyEntry.env) };
     vsServer['cachly'] = bisher?.envFile
       ? { type: 'stdio', ...vsEintrag, envFile: bisher.envFile }
       : { type: 'stdio', ...vsEintrag };
     existing['servers'] = vsServer;
-    return JSON.stringify(existing, null, 2);
+    return mitZeilenende(JSON.stringify(existing, null, 2));
   }
 
   // Standard mcpServers format (Claude Code, Cursor, Windsurf)
   const servers = (existing['mcpServers'] ?? {}) as Record<string, unknown>;
-  const previousCachly = servers['cachly'] as { env?: Record<string, string> } | undefined;
+  const previousCachly = servers['cachly'] as { command?: string; args?: string[]; env?: Record<string, string> } | undefined;
   const legacyKey = previousCachly?.env?.['CACHLY_JWT'];
   if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-  servers['cachly'] = { ...cachlyEntry, env: behalteEnv(previousCachly?.env, cachlyEntry.env) };
+  servers['cachly'] = { ...cachlyEntry, ...behalteStarter(previousCachly, standardStarter), env: behalteEnv(previousCachly?.env, cachlyEntry.env) };
   existing['mcpServers'] = servers;
-  return JSON.stringify(existing, null, 2);
+  return mitZeilenende(JSON.stringify(existing, null, 2));
 }
 
 
@@ -3631,9 +3637,9 @@ if (process.argv[2] === 'join') {
       if (joinJwt && isGlobal && !env['CACHLY_JWT']) env['CACHLY_JWT'] = joinJwt;
       // Only persist a self-hosted backend URL; leave default-cloud configs clean.
       if (API_URL !== DEFAULT_API_URL) env['CACHLY_API_URL'] = API_URL;
-      servers['cachly'] = { ...existing, command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'], env };
+      servers['cachly'] = { ...existing, ...behalteStarter(existing, { command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] }), env };
       cfg['mcpServers'] = servers;
-      await wfJ(ePath, JSON.stringify(cfg, null, 2), 'utf-8');
+      await wfJ(ePath, mitZeilenende(JSON.stringify(cfg, null, 2)), 'utf-8');
       console.log(`  ✅ ${eLabel}`);
       written++;
     } catch (joinWriteErr) {
@@ -4460,6 +4466,11 @@ if (process.argv[2] === 'init') {
   if (editor === 'cursor' || editor === 'copilot' || editor === 'codex' || editor === 'gemini') {
     await installEditorHooks(editor, projectDir, instanceId, '');
   }
+  // init schreibt nur die Hooks des gewaehlten Editors. Liegt der Ordner eines anderen schon im
+  // Projekt, sagt es, wie man dessen Hooks bekommt (sonst fehlt z. B. .codex/hooks.json ohne Wort).
+  for (const f of fehlendeEditorHooks(projectDir, editor)) {
+    console.log(`ℹ️  ${f.ordner}/ is in this project, but it has no cachly hooks yet. To add them: npx @cachly-dev/mcp-server@latest init --editor ${f.editor}`);
+  }
 
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   console.log(`\n🧠 Cachly AI Brain configured for ${editor === 'claude' ? 'Claude Code' : editor}! (${initSecs}s)`);
@@ -4468,7 +4479,7 @@ if (process.argv[2] === 'init') {
     : editor === 'antigravity'
     ? `   Start \`agy\` (or Antigravity) in this folder — the \`cachly\` MCP tools will appear. The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
     : editor === 'codex'
-    ? `   Start \`codex\` in this folder and trust it when asked, then type /hooks and approve the cachly hooks.\n` +
+    ? `   Start \`codex\` in this folder and trust it when asked. ${CODEX_FREIGABE_HINWEIS}\n` +
       `   \`codex exec\` never asks — do this once in an interactive session first. Check with \`npx @cachly-dev/mcp-server@latest doctor\`.`
     : editor === 'gemini'
     ? `   Start ${editor} in this folder and trust it when asked — the \`cachly\` MCP tools will appear.`

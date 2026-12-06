@@ -134,7 +134,10 @@ function writeCredentialsFile(inhalt: CredentialsFile, opts: CredentialsHomeOpti
     const target = credentialsPath(opts);
     mkdirSync(dirname(target), { recursive: true });
     const tmp = `${target}.${process.pid}-${Date.now()}.tmp`;
-    writeFileSync(tmp, JSON.stringify(inhalt, null, 2), 'utf8');
+    // Zeilenende wie mitZeilenende (zeilenende.ts), aber ohne Import: diese Datei
+    // importiert nur node:*, weil scripts/__tests__/schluessel-nie-ins-projekt.test.mjs
+    // sie ungebaut mit --experimental-strip-types laedt (dort gibt es kein ./x.js).
+    writeFileSync(tmp, JSON.stringify(inhalt, null, 2) + '\n', 'utf8');
     try { chmodSync(tmp, 0o600); } catch { /* e.g. Windows — best-effort */ }
     renameSync(tmp, target);
   } catch { /* best-effort — a failed persist must not break the caller */ }
