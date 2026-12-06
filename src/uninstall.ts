@@ -10,6 +10,7 @@ import { BRAIN_WATCH_BLOCK_RE } from './brain-watch-hook.js';
 import {
   CLAUDE_HOOK_DIR, CLAUDE_SETTINGS_DATEI, CODEX_HOOKS_DATEI, CODEX_HOOK_DIR, COPILOT_HOOKS_DATEI, COPILOT_HOOK_DIR,
   CURSOR_HOOKS_DATEI, CURSOR_HOOK_DIR, GEMINI_HOOK_DIR, GEMINI_SETTINGS_DATEI,
+  ANTIGRAVITY_HOOKS_DATEI, ANTIGRAVITY_HOOK_DIR, ANTIGRAVITY_HOOK_NAME,
 } from './ambient-hooks.js';
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
@@ -457,6 +458,49 @@ function planeHookDatei(
   }
 }
 
+/**
+ * Nimmt den Schluessel `cachly` aus .agents/hooks.json (Antigravity: oberste
+ * Schluessel sind Hook-Namen). Fremde Hook-Namen bleiben. Bleibt `{}` uebrig,
+ * darf die Datei weg (`nachher: null`). Ein Schluessel `cachly`, der keinen
+ * cachly-Hook traegt, bleibt stehen.
+ */
+export function entferneAntigravityHooks(text: string): JsonErgebnis {
+  const wurzel = parseObjekt(text);
+  if (!wurzel) return { art: 'unlesbar' };
+  const meins = wurzel[ANTIGRAVITY_HOOK_NAME];
+  if (meins === undefined || !JSON.stringify(meins).includes(PROJEKT_HOOK_MARKE)) return { art: 'nichts' };
+  const anzahl = istObjekt(meins)
+    ? Object.values(meins).reduce<number>((n, l) => n + (Array.isArray(l) ? l.filter(istCachlyEintrag).length : 0), 0)
+    : 1;
+  delete wurzel[ANTIGRAVITY_HOOK_NAME];
+  return {
+    art: 'geaendert',
+    nachher: Object.keys(wurzel).length === 0 ? null : schreibeJson(wurzel, text),
+    entfernt: Array.from({ length: Math.max(anzahl, 1) }, () => 'ambient'),
+    instanz: '',
+  };
+}
+
+function planeAntigravityDatei(o: PlanEingabe, plan: Plan): void {
+  const rel = ANTIGRAVITY_HOOKS_DATEI;
+  const pfad = resolve(o.projekt, rel);
+  const text = liesDatei(pfad);
+  if (text === null) return;
+  const r = entferneAntigravityHooks(text);
+  if (r.art === 'unlesbar') {
+    if (text.includes(PROJEKT_HOOK_MARKE)) {
+      plan.vonHand.push({ stufe: 'projekt', text: `${rel}: cannot be read as plain JSON. Remove the "${ANTIGRAVITY_HOOK_NAME}" hook by hand.` });
+    }
+    return;
+  }
+  if (r.art === 'nichts') return;
+  if (r.nachher === null) {
+    plan.funde.push({ stufe: 'projekt', aktion: 'datei-loeschen', pfad, was: `the Antigravity hook "${ANTIGRAVITY_HOOK_NAME}", the only thing in the file`, vorher: text });
+  } else {
+    plan.funde.push({ stufe: 'projekt', aktion: 'eintrag-entfernen', pfad, was: `the Antigravity hook "${ANTIGRAVITY_HOOK_NAME}"; other hooks stay`, vorher: text, nachher: r.nachher });
+  }
+}
+
 function planeHookSkripte(o: PlanEingabe, plan: Plan, relOrdner: string): void {
   const ordner = resolve(o.projekt, relOrdner);
   let namen: string[];
@@ -474,7 +518,8 @@ function planeHooks(o: PlanEingabe, plan: Plan): void {
   planeHookDatei(o, plan, COPILOT_HOOKS_DATEI, klassifiziereAmbientHook, ['version']);
   planeHookDatei(o, plan, CODEX_HOOKS_DATEI, klassifiziereAmbientHook, []);
   planeGeminiDatei(o, plan);
-  for (const ordner of [CLAUDE_HOOK_DIR, CURSOR_HOOK_DIR, COPILOT_HOOK_DIR, CODEX_HOOK_DIR, GEMINI_HOOK_DIR]) planeHookSkripte(o, plan, ordner);
+  planeAntigravityDatei(o, plan);
+  for (const ordner of [CLAUDE_HOOK_DIR, CURSOR_HOOK_DIR, COPILOT_HOOK_DIR, CODEX_HOOK_DIR, GEMINI_HOOK_DIR, ANTIGRAVITY_HOOK_DIR]) planeHookSkripte(o, plan, ordner);
   planeCodexConfig(o, plan);
 }
 

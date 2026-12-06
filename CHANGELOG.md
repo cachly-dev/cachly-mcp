@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.20] – 2026-12-06 — *"Antigravity gets the briefing, the lessons and the mailbox, like Claude Code."*
+
+- `init --editor antigravity` (and `setup`, `autopilot` when Antigravity is found) now writes `.agents/hooks.json`. Antigravity (the `agy` CLI and the IDE) loads that file by itself. cachly sets only its own key `cachly` there, with `SessionStart` (briefing) and `PreInvocation` (lessons for the prompt, plus messages other AI tools left in the mailbox for `antigravity`). Other hook names in the file stay as they are. A file that is not valid JSON, or a `cachly` entry that is not an object, stays byte for byte as it is; `init` says why. `uninstall` removes only the `cachly` key and the two scripts in `.agents/hooks/`.
+- The hooks only add text (`injectSteps`). `PreToolUse` and `Stop` are not wired: the first needs a `decision`, the second has no way to add text.
+- Checked against Antigravity (probe of 06.12.2026): the hook process runs in `<project>/.agents`, not in the project root. cachly takes the root from the `cwd` it is given. `PreInvocation` fires once per model call, so each prompt is shown only once per conversation.
+- The hook reads key and Brain from Antigravity's own MCP file first (`.agents/mcp_config.json`, then `~/.gemini/config/mcp_config.json`) and only then from `~/.cachly/credentials.json`, so it reads the same Brain the MCP tools write to. The order for all other editors is unchanged. `~/.gemini/config/mcp_config.json` is now also read as a global MCP file.
+- `doctor` shows the Antigravity hooks. The docs page `/docs/claude-code-hooks` has a new section "In Antigravity".
+
 ## [0.14.19] – 2026-12-06 — *"Running init again keeps your settings in Codex, Grok, Gemini CLI and Antigravity too."*
 
 - `init` (and `setup`, `autopilot`) no longer replaces the whole `env` of an existing `cachly` entry in `.codex/config.toml`, `.grok/config.toml`, `.gemini/settings.json`, `.agents/mcp_config.json` and `~/.gemini/config/mcp_config.json`. Values such as `"CACHLY_JWT": "${env:CACHLY_JWT}"`, a self-hosted `CACHLY_API_URL` or a proxy variable stay. The new instance wins. Since 0.14.13 this was already true for `.mcp.json`, `.cursor/mcp.json`, VS Code, Zed and Continue; now one function (`behalteEnv`) serves every editor.

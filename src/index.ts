@@ -1142,10 +1142,12 @@ import {
   installCopilotHooks,
   installCodexHooks,
   installGeminiHooks,
+  installAntigravityHooks,
   AMBIENT_HOOK_VERSION,
   COPILOT_HOOKS_DATEI,
   CODEX_HOOKS_DATEI,
   GEMINI_SETTINGS_DATEI,
+  ANTIGRAVITY_HOOKS_DATEI,
   fehlendeEditorHooks,
   type EditorInstallResult,
 } from './ambient-hooks.js';
@@ -3410,6 +3412,7 @@ const EDITOR_HOOK_ZEILEN = {
   copilot: { datei: COPILOT_HOOKS_DATEI, name: 'VS Code / Copilot', wie: 'session briefing, per-prompt recall' },
   codex: { datei: CODEX_HOOKS_DATEI, name: 'Codex', wie: 'session briefing, per-prompt recall; trust it once in /hooks' },
   gemini: { datei: GEMINI_SETTINGS_DATEI, name: 'Gemini CLI', wie: 'session briefing, per-prompt recall' },
+  antigravity: { datei: ANTIGRAVITY_HOOKS_DATEI, name: 'Antigravity', wie: 'session briefing, per-prompt recall, mailbox; adds text only, blocks nothing' },
 } as const;
 
 if (process.argv[2] === 'join') {
@@ -4273,6 +4276,7 @@ async function installEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, proje
     copilot: installCopilotHooks,
     codex: installCodexHooks,
     gemini: installGeminiHooks,
+    antigravity: installAntigravityHooks,
   }[editor];
   reportEditorHooks(editor, await installer(projectDir, instanceId).catch(() => null), pad);
 }
@@ -4431,7 +4435,7 @@ if (process.argv[2] === 'init') {
   }
   // Cursor, VS Code / Copilot, Codex, Gemini CLI: same injection through each
   // editor's own hook file (cursor-hook.ts, copilot-hook.ts, codex-hook.ts, gemini-hook.ts).
-  if (editor === 'cursor' || editor === 'copilot' || editor === 'codex' || editor === 'gemini') {
+  if (editor === 'cursor' || editor === 'copilot' || editor === 'codex' || editor === 'gemini' || editor === 'antigravity') {
     await installEditorHooks(editor, projectDir, instanceId, '');
   }
   // init schreibt nur die Hooks des gewaehlten Editors. Liegt der Ordner eines anderen schon im
@@ -5497,6 +5501,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Google Antigravity (agy / IDE): MCP-Datei im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('antigravity')) {
     await installEditorMcp('antigravity', process.cwd(), buildServerEnv('', instance.id), ' ');
+    await installEditorHooks('antigravity', process.cwd(), instance.id, ' ');
     // Die IDE liest die Projektdatei nicht (02.12.2026): auch die globale Datei, aber nur wenn das Programm auf diesem Rechner ist.
     if (antigravityAufRechner) await installAntigravityGlobal(home, buildServerEnv('', instance.id), ' ');
   }

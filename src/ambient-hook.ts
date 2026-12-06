@@ -69,6 +69,13 @@ import {
 } from './copilot-hook.js';
 import { CODEX_FLAG, CODEX_STOP_ANTWORT, codexEreignis, codexHookAntwort, type CodexNutzlast } from './codex-hook.js';
 import { GEMINI_FLAG, geminiEreignis, geminiHookAntwort, type GeminiNutzlast } from './gemini-hook.js';
+import {
+  ANTIGRAVITY_FLAG,
+  antigravityEreignis,
+  antigravityHookAntwort,
+  antigravityWurzel,
+  type AntigravityNutzlast,
+} from './antigravity-hook.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -150,6 +157,7 @@ function editorLauf(a: HookAufruf, payload: unknown): Promise<string> | null {
   }
   if (a.args.includes(CODEX_FLAG)) return codexHookAntwort({ payload: payload as CodexNutzlast | null, args: a.args, claudeLauf });
   if (a.args.includes(GEMINI_FLAG)) return geminiHookAntwort({ payload: payload as GeminiNutzlast | null, args: a.args, claudeLauf });
+  if (a.args.includes(ANTIGRAVITY_FLAG)) return antigravityHookAntwort({ payload: payload as AntigravityNutzlast | null, args: a.args, claudeLauf });
   return null;
 }
 
@@ -159,6 +167,7 @@ export function editorVon(args: string[], payload: unknown): string {
   if (args.includes(COPILOT_FLAG)) return 'copilot';
   if (args.includes(CODEX_FLAG)) return 'codex';
   if (args.includes(GEMINI_FLAG)) return 'gemini';
+  if (args.includes(ANTIGRAVITY_FLAG)) return 'antigravity';
   if (istFremdeLaufzeit(payload)) return 'vscode';
   return 'claude';
 }
@@ -229,6 +238,12 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
   try {
     const payload = parseHookPayload(aufruf.raw);
     const a: HookAufruf = { ...aufruf, editor: aufruf.editor ?? editorVon(aufruf.args, payload) };
+    // Antigravity startet den Hook in `<projekt>/.agents`; die Wurzel steht in der Nutzlast.
+    // Sie gilt fuer den ganzen Lauf (Zugang, Projekt-Dateien), und Antigravitys eigene
+    // MCP-Konfiguration kommt vor ~/.cachly/credentials.json (hook-zugang.ts).
+    if (a.editor === 'antigravity') {
+      a.umfeld = { ...a.umfeld, antigravity: true, projekt: antigravityWurzel(payload as AntigravityNutzlast | null) };
+    }
     if (a.args.includes(CURSOR_FLAG) || istCursorNutzlast(payload)) {
       return await cursorLauf(a, payload as CursorNutzlast | null);
     }
@@ -388,6 +403,8 @@ export const HOOK_FRIST_MS: Record<string, number> = {
   userPromptSubmitted: 8_000,
   PostToolUse: 3_000,
   BeforeAgent: 8_000,
+  // Antigravity (ANTIGRAVITY_TIMEOUTS_S in ambient-hooks.ts: 10 s je Ereignis).
+  PreInvocation: 8_000,
 };
 
 /**
@@ -399,6 +416,7 @@ function leereAntwort(args: string[], payload: unknown): string {
   if (args.includes(CURSOR_FLAG)) return cursorLeer(cursorEreignis(payload as CursorNutzlast | null, args));
   if (args.includes(COPILOT_FLAG)) return copilotEreignis(payload as CopilotNutzlast | null, args) ? '{}' : '';
   if (args.includes(GEMINI_FLAG)) return geminiEreignis(payload as GeminiNutzlast | null, args) ? '{}' : '';
+  if (args.includes(ANTIGRAVITY_FLAG)) return antigravityEreignis(payload as AntigravityNutzlast | null, args) ? '{}' : '';
   // Codex liest bei Stop JSON; die anderen Ereignisse duerfen schweigen.
   if (args.includes(CODEX_FLAG) && codexEreignis(payload as CodexNutzlast | null, args) === 'Stop') return CODEX_STOP_ANTWORT;
   return '';
@@ -412,7 +430,9 @@ export async function hookHauptlauf(args: string[], selbst: string | undefined):
     const ereignis = payload?.hook_event_name
       ?? args.find((x) => EREIGNISSE.has(x) || Object.hasOwn(HOOK_FRIST_MS, x))
       ?? '';
-    const frist = Number(process.env.CACHLY_HOOK_FRIST_MS) || HOOK_FRIST_MS[ereignis] || HOOK_FRIST_MS.UserPromptSubmit;
+    const vorgabe = Number(process.env.CACHLY_HOOK_FRIST_MS) || HOOK_FRIST_MS[ereignis] || HOOK_FRIST_MS.UserPromptSubmit;
+    // Antigravity gibt jedem Ereignis 10 s (auch SessionStart): die Frist muss davor enden.
+    const frist = args.includes(ANTIGRAVITY_FLAG) ? Math.min(vorgabe, HOOK_FRIST_MS.PreInvocation) : vorgabe;
     const leer = leereAntwort(args, payload);
     const out = await Promise.race([
       hookAntwort({ args, raw, umfeld: hookUmfeld(), apiUrl: apiUrl(), selbst }),

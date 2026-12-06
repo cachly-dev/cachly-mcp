@@ -24,6 +24,7 @@ import { CURSOR_FLAG, type CursorEreignis } from './cursor-hook.js';
 import { COPILOT_FLAG, COPILOT_HOOK_EVENTS, type CopilotEreignis } from './copilot-hook.js';
 import { CODEX_FLAG, CODEX_HOOK_EVENTS, type CodexEreignis } from './codex-hook.js';
 import { GEMINI_FLAG, GEMINI_HOOK_EVENTS, type GeminiEreignis } from './gemini-hook.js';
+import { ANTIGRAVITY_FLAG, ANTIGRAVITY_HOOK_EVENTS, type AntigravityEreignis } from './antigravity-hook.js';
 import { istCachlyEintrag } from './hook-zugang.js';
 
 /**
@@ -657,6 +658,8 @@ interface HookDateien {
   skript: string;
   /** Konfigurationsdatei des Editors, relativ zum Projekt. */
   configDatei: string;
+  /** true: die Datei hat kein Feld `hooks` (Antigravity: oberste Schluessel sind Hook-Namen). */
+  ohneHooksFeld?: boolean;
   /** Fuehrt die cachly-Eintraege ein; bekommt den absoluten Pfad des Skripts. */
   merge: (vorhanden: Record<string, unknown>, scriptPath: string) => { datei: unknown; changed: boolean };
 }
@@ -691,7 +694,7 @@ async function installiereHookDateien(d: HookDateien): Promise<EditorInstallResu
     const ohneBom = roh.charCodeAt(0) === 0xfeff ? roh.slice(1) : roh;
     const p = leer ? {} : (JSON.parse(ohneBom) as unknown);
     if (!istObjekt(p)) throw new NichtZusammenfuehrbar('is not a JSON object');
-    if (p.hooks !== undefined && !istObjekt(p.hooks)) throw new NichtZusammenfuehrbar('has a "hooks" field that is not an object');
+    if (!d.ohneHooksFeld && p.hooks !== undefined && !istObjekt(p.hooks)) throw new NichtZusammenfuehrbar('has a "hooks" field that is not an object');
     zusammen = d.merge(p, scriptPath);
   } catch (e) {
     // Eine Datei des Nutzers, die wir nicht verlustfrei lesen, wird nicht ueberschrieben.
@@ -959,6 +962,83 @@ export async function installGeminiHooks(projectDir: string, instanceId: string)
     skript: buildGeminiHook({ instanceId }),
     configDatei: GEMINI_SETTINGS_DATEI,
     merge: (vorhanden) => mergeGeminiHooks(vorhanden as GeminiSettingsDatei),
+  });
+}
+
+// ── Google Antigravity (agy und IDE) ─────────────────────────────────────────
+//
+// Siehe antigravity-hook.ts (Probe vom 06.12.2026). Was setup/init schreibt:
+//   • .agents/hooks/cachly-ambient-einblendung.mjs   das Buendel
+//   • .agents/hooks/cachly-ambient-antigravity.mjs   traegt die Instanz, ruft das Buendel mit --antigravity
+//   • .agents/hooks.json                             nur der Schluessel `cachly`; fremde Hook-Namen bleiben
+// Der Hook-Prozess laeuft in `<projekt>/.agents`, nicht in der Projektwurzel:
+// darum steht der Befehl mit ABSOLUTEM Pfad (Vorwaertsschraegstriche; mit
+// Leerzeichen in Anfuehrungszeichen — erlaubt, weil der Befehl mit `node` beginnt).
+
+export const ANTIGRAVITY_HOOK_DIR = '.agents/hooks';
+export const ANTIGRAVITY_HOOKS_DATEI = '.agents/hooks.json';
+export const ANTIGRAVITY_SKRIPT = 'cachly-ambient-antigravity.mjs';
+/** Der Hook-Name (oberster Schluessel in hooks.json), unter dem cachly steht. */
+export const ANTIGRAVITY_HOOK_NAME = 'cachly';
+
+/** Zeitlimit je Ereignis in SEKUNDEN (Feld `timeout`). */
+export const ANTIGRAVITY_TIMEOUTS_S: Record<AntigravityEreignis, number> = {
+  SessionStart: 10,
+  PreInvocation: 10,
+};
+
+export interface AntigravityHookEintrag {
+  type: 'command';
+  command: string;
+  timeout: number;
+}
+export type AntigravityHooksDatei = Record<string, unknown>;
+
+/** Das kleine Skript fuer .agents/hooks/: Instanz dieses Projekts, dann `--antigravity`. */
+export function buildAntigravityHook(opts: AmbientHookOptions): string {
+  return buildEditorHook('Antigravity', ANTIGRAVITY_FLAG, ANTIGRAVITY_HOOK_EVENTS, opts);
+}
+
+/** Der Befehl: `node <absoluter Pfad> <Ereignis>`, Pfad mit Vorwaertsschraegstrichen. */
+export function antigravityBefehl(skriptPfad: string, e: AntigravityEreignis): string {
+  const pfad = skriptPfad.replace(/\\/g, '/');
+  return `node ${/\s/.test(pfad) ? `"${pfad}"` : pfad} ${e}`;
+}
+
+/** Der Wert unter dem Schluessel `cachly` in .agents/hooks.json. */
+export function buildAntigravityHooks(skriptPfad: string): Record<AntigravityEreignis, AntigravityHookEintrag[]> {
+  const eintrag = (e: AntigravityEreignis): AntigravityHookEintrag[] => [
+    { type: 'command', command: antigravityBefehl(skriptPfad, e), timeout: ANTIGRAVITY_TIMEOUTS_S[e] },
+  ];
+  return { SessionStart: eintrag('SessionStart'), PreInvocation: eintrag('PreInvocation') };
+}
+
+/**
+ * Setzt oder ersetzt den Schluessel `cachly`; alle anderen obersten Schluessel
+ * (Hook-Namen anderer Werkzeuge) bleiben unveraendert. Ist `cachly` kein
+ * Objekt, wirft es NichtZusammenfuehrbar — die Datei bleibt dann byte-gleich.
+ */
+export function mergeAntigravityHooks(
+  existing: AntigravityHooksDatei,
+  skriptPfad: string,
+): { datei: AntigravityHooksDatei; changed: boolean } {
+  if (existing[ANTIGRAVITY_HOOK_NAME] !== undefined && !istObjekt(existing[ANTIGRAVITY_HOOK_NAME])) {
+    throw new NichtZusammenfuehrbar(`has a "${ANTIGRAVITY_HOOK_NAME}" entry that is not an object`);
+  }
+  const datei = { ...existing, [ANTIGRAVITY_HOOK_NAME]: buildAntigravityHooks(skriptPfad) };
+  return { datei, changed: JSON.stringify(datei) !== JSON.stringify(existing) };
+}
+
+/** Installiert/erneuert den Antigravity-Hook in `projectDir`. Wirft nur bei Dateifehlern. */
+export async function installAntigravityHooks(projectDir: string, instanceId: string): Promise<EditorInstallResult> {
+  return installiereHookDateien({
+    projectDir,
+    hookDir: ANTIGRAVITY_HOOK_DIR,
+    skriptName: ANTIGRAVITY_SKRIPT,
+    skript: buildAntigravityHook({ instanceId }),
+    configDatei: ANTIGRAVITY_HOOKS_DATEI,
+    ohneHooksFeld: true,
+    merge: (vorhanden, scriptPath) => mergeAntigravityHooks(vorhanden, scriptPath),
   });
 }
 

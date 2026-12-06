@@ -13,6 +13,12 @@
 //   4. Globale Editor-Konfigurationen: Claude, Cursor, Windsurf, Antigravity (IDE & CLI),
 //      Gemini CLI und Codex CLI (~/.codex/config.toml).
 //
+// Nur fuer Antigravity-Hooks (`antigravity: true`) gilt vor 2. und 3.:
+//   1b. Antigravitys eigene MCP-Konfiguration: Projekt `.agents/mcp_config.json`,
+//       dann `~/.gemini/config/mcp_config.json`. Grund: ~/.cachly/credentials.json
+//       kann ein anderes Konto tragen als Antigravity; der Hook soll dasselbe
+//       Brain lesen, in das die MCP-Werkzeuge schreiben.
+//
 // Ein nicht ersetzter Platzhalter wie `${user_config.api_key}` zaehlt als nichts.
 // Alles hier wirft nie: eine kaputte Datei ist eine leere Datei.
 
@@ -28,6 +34,12 @@ export interface HookUmfeld {
   heim: string;
   /** Wurzel des Projekts, in dem die Sitzung laeuft. */
   projekt: string;
+  /**
+   * true, wenn der Hook fuer Google Antigravity laeuft. Dann kommen Schluessel und
+   * Instanz zuerst aus Antigravitys eigener MCP-Konfiguration (dasselbe Brain, in
+   * das dessen MCP-Werkzeuge schreiben), erst danach aus ~/.cachly/credentials.json.
+   */
+  antigravity?: boolean;
 }
 
 export function hookUmfeld(env: Record<string, string | undefined> = process.env): HookUmfeld {
@@ -93,6 +105,7 @@ function globaleMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
     join(u.heim, '.cursor', 'mcp.json'),
     join(u.heim, '.gemini', 'antigravity', 'mcp_config.json'),
     join(u.heim, '.gemini', 'antigravity-cli', 'mcp_config.json'),
+    join(u.heim, '.gemini', 'config', 'mcp_config.json'),
     join(u.heim, '.gemini', 'settings.json'),
     join(u.heim, '.codeium', 'windsurf', 'mcp_config.json'),
   ];
@@ -100,6 +113,15 @@ function globaleMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
     ...jsonDateien.map(mcpEnvAusJson),
     mcpEnvAusCodexToml(join(u.heim, '.codex', 'config.toml')),
   ];
+}
+
+/** Antigravitys eigene MCP-Konfiguration: Projekt, dann global. Nur fuer Antigravity-Hooks. */
+function antigravityUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
+  if (!u.antigravity) return [];
+  return [
+    join(u.projekt, '.agents', 'mcp_config.json'),
+    join(u.heim, '.gemini', 'config', 'mcp_config.json'),
+  ].map(mcpEnvAusJson);
 }
 
 function erster(...werte: unknown[]): string {
@@ -115,6 +137,7 @@ export function findeSchluessel(u: HookUmfeld): string {
     u.env.CLAUDE_PLUGIN_OPTION_API_KEY,
     u.env.CACHLY_JWT,
     u.env.CACHLY_API_KEY,
+    ...antigravityUmgebungen(u).map((e) => e.CACHLY_JWT),
     ...projektMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
     resolveApiKey({ env: u.env, home: u.heim, cwd: u.projekt }),
     ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
@@ -125,6 +148,7 @@ export function findeInstanz(u: HookUmfeld): string {
   return erster(
     u.env.CLAUDE_PLUGIN_OPTION_INSTANCE_ID,
     u.env.CACHLY_BRAIN_INSTANCE_ID,
+    ...antigravityUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
     ...projektMcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
     readInstanceId({ home: u.heim }),
     ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
