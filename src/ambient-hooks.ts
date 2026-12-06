@@ -830,7 +830,7 @@ export async function installCopilotHooks(projectDir: string, instanceId: string
 // Warum (11.10.2026): siehe codex-hook.ts. Was setup/autopilot/init schreibt:
 //   • .codex/hooks/cachly-ambient-einblendung.mjs  das Buendel
 //   • .codex/hooks/cachly-ambient-codex.mjs        traegt die Instanz, ruft das Buendel mit --codex
-//   • .codex/hooks.json                            zwei Gruppen, fremde bleiben stehen
+//   • .codex/hooks.json                            vier Gruppen (SessionStart, UserPromptSubmit, PreToolUse, Stop), fremde bleiben stehen
 // Der Befehl nennt das Skript mit ABSOLUTEM Pfad, wie die Claude-Hooks: Codex
 // fuehrt Befehle "with the session cwd as their working directory" aus und
 // "may be started from a subdirectory". Der Vorschlag der Doku
@@ -847,7 +847,15 @@ export const CODEX_SKRIPT = 'cachly-ambient-codex.mjs';
 export const CODEX_TIMEOUTS: Record<CodexEreignis, number> = {
   SessionStart: 30,
   UserPromptSubmit: 10,
+  PreToolUse: 10,
+  Stop: 60, // wie bei Claude: Auto-Lernen schreibt ueber das Netz (HOOK_FRIST_MS.Stop 50 s)
 };
+
+/**
+ * Matcher fuer PreToolUse: Codex aendert Dateien nur ueber `apply_patch`. Der
+ * Name steht so in der Doku (`^apply_patch$`; `Edit` und `Write` sind Aliase).
+ */
+export const CODEX_PRE_TOOL_USE_MATCHER = '^apply_patch$';
 
 export interface CodexHooksDatei {
   hooks?: Record<string, HookGruppe[]>;
@@ -862,9 +870,15 @@ export function buildCodexHook(opts: AmbientHookOptions): string {
 /** Die cachly-Gruppen fuer .codex/hooks.json; `skriptPfad` ist absolut. */
 export function buildCodexHooks(skriptPfad: string): Record<CodexEreignis, HookGruppe[]> {
   const gruppe = (e: CodexEreignis): HookGruppe[] => [{
+    ...(e === 'PreToolUse' ? { matcher: CODEX_PRE_TOOL_USE_MATCHER } : {}),
     hooks: [{ type: 'command', command: `node "${skriptPfad}" ${e}`, timeout: CODEX_TIMEOUTS[e] }],
   }];
-  return { SessionStart: gruppe('SessionStart'), UserPromptSubmit: gruppe('UserPromptSubmit') };
+  return {
+    SessionStart: gruppe('SessionStart'),
+    UserPromptSubmit: gruppe('UserPromptSubmit'),
+    PreToolUse: gruppe('PreToolUse'),
+    Stop: gruppe('Stop'),
+  };
 }
 
 export function mergeCodexHooks(existing: CodexHooksDatei, skriptPfad: string): { datei: CodexHooksDatei; changed: boolean } {

@@ -67,7 +67,7 @@ import {
   istFremdeLaufzeit,
   type CopilotNutzlast,
 } from './copilot-hook.js';
-import { CODEX_FLAG, codexHookAntwort, type CodexNutzlast } from './codex-hook.js';
+import { CODEX_FLAG, CODEX_STOP_ANTWORT, codexEreignis, codexHookAntwort, type CodexNutzlast } from './codex-hook.js';
 import { GEMINI_FLAG, geminiEreignis, geminiHookAntwort, type GeminiNutzlast } from './gemini-hook.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
@@ -383,14 +383,15 @@ export const HOOK_FRIST_MS: Record<string, number> = {
   beforeSubmitPrompt: 8_000,
   postToolUse: 3_000,
   // VS Code / Copilot CLI (COPILOT_TIMEOUTS: 30 / 10 / 5 s), Gemini
-  // (GEMINI_TIMEOUTS_MS: 30 / 10 s). Codex nutzt die Claude-Namen.
+  // (GEMINI_TIMEOUTS_MS: 30 / 10 s). Codex nutzt die Claude-Namen
+  // (CODEX_TIMEOUTS: 30 / 10 / 10 / 60 s).
   userPromptSubmitted: 8_000,
   PostToolUse: 3_000,
   BeforeAgent: 8_000,
 };
 
 /**
- * Was ein Lauf an der Gesamtfrist ausgibt. Claude Code und Codex: nichts.
+ * Was ein Lauf an der Gesamtfrist ausgibt. Claude Code und Codex: nichts (nur Codex-Stop: `{}`).
  * Cursor, VS Code / Copilot CLI und Gemini: eine gueltige Leer-Antwort in
  * ihrem Format (Gemini liest sonst stderr als Antwort, gemini-hook.ts).
  */
@@ -398,6 +399,8 @@ function leereAntwort(args: string[], payload: unknown): string {
   if (args.includes(CURSOR_FLAG)) return cursorLeer(cursorEreignis(payload as CursorNutzlast | null, args));
   if (args.includes(COPILOT_FLAG)) return copilotEreignis(payload as CopilotNutzlast | null, args) ? '{}' : '';
   if (args.includes(GEMINI_FLAG)) return geminiEreignis(payload as GeminiNutzlast | null, args) ? '{}' : '';
+  // Codex liest bei Stop JSON; die anderen Ereignisse duerfen schweigen.
+  if (args.includes(CODEX_FLAG) && codexEreignis(payload as CodexNutzlast | null, args) === 'Stop') return CODEX_STOP_ANTWORT;
   return '';
 }
 

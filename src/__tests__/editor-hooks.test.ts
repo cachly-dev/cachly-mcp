@@ -37,7 +37,7 @@ import {
   istFremdeLaufzeit,
   COPILOT_HOOK_EVENTS,
 } from '../copilot-hook.js';
-import { claudeNutzlast as codexClaude, codexEreignis, codexHookAntwort, CODEX_HOOK_EVENTS, CODEX_KONTEXT_GRENZE_TOKEN } from '../codex-hook.js';
+import { claudeNutzlast as codexClaude, codexEreignis, codexHookAntwort, patchDateien, CODEX_HOOK_EVENTS, CODEX_KONTEXT_GRENZE_TOKEN } from '../codex-hook.js';
 import { claudeNutzlast as geminiClaude, geminiAusgabe, geminiEreignis, geminiHookAntwort, GEMINI_HOOK_EVENTS } from '../gemini-hook.js';
 import {
   buildCodexHooks,
@@ -139,6 +139,27 @@ const codexStart = () => codex('SessionStart', { source: 'startup' });
 const codexPrompt = () => codex('UserPromptSubmit', { turn_id: 'turn_1', prompt: FRAGE });
 
 /**
+ * PreToolUse und Stop, Felder aus dem Codex-Schema (codex-rs/hooks/schema/generated,
+ * pre-tool-use.command.input und stop.command.input, 06.12.2026): Eine Datei aendert
+ * Codex nur ueber `apply_patch`; `tool_input.command` ist der ganze Patch-Text.
+ */
+const PATCH = [
+  '*** Begin Patch',
+  '*** Update File: src/signup-form-validation.ts',
+  '@@',
+  '-const a = 1;',
+  '+const a = 2;',
+  '*** Add File: docs/neu.md',
+  '+hallo',
+  '*** End Patch',
+].join('\n');
+const codexVorWerkzeug = (werkzeug = 'apply_patch', command: unknown = PATCH) =>
+  codex('PreToolUse', { turn_id: 'turn_1', tool_name: werkzeug, tool_use_id: 'call_1', tool_input: { command } });
+const FIX_NACHRICHT = 'Fixed the sign-up form: the root cause was a missing trim before the length check, so blank names passed. Tests are green now.';
+const codexStop = (extra: Record<string, unknown> = {}) =>
+  codex('Stop', { turn_id: 'turn_1', stop_hook_active: false, last_assistant_message: FIX_NACHRICHT, ...extra });
+
+/**
  * Gemini: session_id, cwd, hook_event_name woertlich aus best-practices.md
  * ("Test hooks independently"), transcript_path und timestamp aus dem
  * "Base input schema", prompt und source aus BeforeAgent / SessionStart.
@@ -237,10 +258,11 @@ describe('VS Code / Copilot — Abbildung', () => {
 });
 
 describe('Codex — Abbildung', () => {
-  it('nur SessionStart und UserPromptSubmit', () => {
+  it('SessionStart, UserPromptSubmit, PreToolUse und Stop — sonst nichts', () => {
     expect(codexEreignis(codexPrompt(), [])).toBe('UserPromptSubmit');
     expect(codexEreignis(codexStart(), [])).toBe('SessionStart');
-    expect(codexEreignis(codex('Stop', {}), [])).toBeNull();
+    expect(codexEreignis(codexVorWerkzeug(), [])).toBe('PreToolUse');
+    expect(codexEreignis(codexStop(), [])).toBe('Stop');
     expect(codexEreignis(codex('PostToolUse', {}), [])).toBeNull();
     expect(codexEreignis(null, ['UserPromptSubmit', '--codex'])).toBe('UserPromptSubmit');
   });
@@ -251,6 +273,43 @@ describe('Codex — Abbildung', () => {
     });
   });
 
+  it('apply_patch: die Dateien stehen in den Kopfzeilen des Patch-Textes, in der Reihenfolge', () => {
+    expect(patchDateien(PATCH)).toEqual(['src/signup-form-validation.ts', 'docs/neu.md']);
+    expect(patchDateien('*** Delete File: a/b.ts\r\n*** Move to: c.ts')).toEqual(['a/b.ts']);
+    expect(patchDateien('git status')).toEqual([]);
+    expect(patchDateien(undefined)).toEqual([]);
+  });
+
+  it('PreToolUse → Claude-Nutzlast: ein Edit mit dem ersten Pfad; Stop → letzte Nachricht, ohne Protokoll', () => {
+    expect(codexClaude('PreToolUse', codexVorWerkzeug())).toEqual({
+      hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/signup-form-validation.ts' }, session_id: 'thr_123', cwd: '/workspace',
+    });
+    const stop = codexClaude('Stop', codexStop({ stop_hook_active: true }));
+    expect(stop).toEqual({
+      hook_event_name: 'Stop', last_assistant_message: FIX_NACHRICHT, stop_hook_active: true, session_id: 'thr_123', cwd: '/workspace',
+    });
+    // Codex' Protokoll ist "not a stable interface": der Claude-Lauf bekommt es nie.
+    expect(stop).not.toHaveProperty('transcript_path');
+  });
+
+  it('PreToolUse: Bash, MCP und Patches ohne Pfad rufen den Lauf gar nicht erst', async () => {
+    let gerufen = 0;
+    const claudeLauf = async (_r: string, e: string) => { gerufen++; return claudeAntwort(e, 'L'); };
+    for (const p of [codexVorWerkzeug('Bash', 'rm -rf /'), codexVorWerkzeug('mcp__fs__read', 'x'), codexVorWerkzeug('apply_patch', 'kein patch')]) {
+      expect(await codexHookAntwort({ payload: p, args: [], claudeLauf })).toBe('');
+    }
+    expect(gerufen).toBe(0);
+    const out = await codexHookAntwort({ payload: codexVorWerkzeug(), args: [], claudeLauf });
+    expect(JSON.parse(out)).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'L' } });
+    expect(gerufen).toBe(1);
+  });
+
+  it('Stop: immer {} (Codex liest JSON, kennt dort kein hookSpecificOutput) — selbst wenn der Lauf eine Block-Frage liefert', async () => {
+    const block = JSON.stringify({ decision: 'block', reason: 'speichere' });
+    expect(await codexHookAntwort({ payload: codexStop(), args: [], claudeLauf: async () => block })).toBe('{}');
+    expect(await codexHookAntwort({ payload: codexStop(), args: [], claudeLauf: async () => { throw new Error('x'); } })).toBe('{}');
+  });
+
   it('Antwort: Claudes Form, neu gebaut — nie eine Block- oder Stop-Antwort an Codex', async () => {
     const out = await codexHookAntwort({ payload: codexPrompt(), args: [], claudeLauf: async (_r, e) => claudeAntwort(e, 'L') });
     expect(JSON.parse(out)).toEqual({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'L' } });
@@ -258,7 +317,7 @@ describe('Codex — Abbildung', () => {
       payload: codexPrompt(), args: [], claudeLauf: async () => JSON.stringify({ decision: 'block', reason: 'x' }),
     });
     expect(block).toBe('');
-    expect(await codexHookAntwort({ payload: codex('Stop', {}), args: [], claudeLauf: async () => 'X' })).toBe('');
+    expect(await codexHookAntwort({ payload: codex('PostToolUse', {}), args: [], claudeLauf: async () => 'X' })).toBe('');
   });
 
   it('Grenze: selbst bei einem Token je ZEICHEN bleibt die Einblendung unter 2500 Token', () => {
@@ -412,7 +471,25 @@ describe('mergeCodexHooks (.codex/hooks.json)', () => {
     expect(datei.hooks).toEqual({
       SessionStart: [{ hooks: [{ type: 'command', command: `node "${skript}" SessionStart`, timeout: CODEX_TIMEOUTS.SessionStart }] }],
       UserPromptSubmit: [{ hooks: [{ type: 'command', command: `node "${skript}" UserPromptSubmit`, timeout: CODEX_TIMEOUTS.UserPromptSubmit }] }],
+      PreToolUse: [{ matcher: '^apply_patch$', hooks: [{ type: 'command', command: `node "${skript}" PreToolUse`, timeout: CODEX_TIMEOUTS.PreToolUse }] }],
+      Stop: [{ hooks: [{ type: 'command', command: `node "${skript}" Stop`, timeout: CODEX_TIMEOUTS.Stop }] }],
     });
+  });
+
+  it('FREIGABE: die Befehle und Fristen der alten zwei Hooks bleiben Zeichen fuer Zeichen gleich (sonst muss jeder Nutzer neu freigeben)', () => {
+    const h = buildCodexHooks(skript);
+    expect(h.SessionStart).toEqual([{ hooks: [{ type: 'command', command: `node "${skript}" SessionStart`, timeout: 30 }] }]);
+    expect(h.UserPromptSubmit).toEqual([{ hooks: [{ type: 'command', command: `node "${skript}" UserPromptSubmit`, timeout: 10 }] }]);
+    expect(Object.keys(h).slice(0, 2)).toEqual(['SessionStart', 'UserPromptSubmit']);
+  });
+
+  it('ein Projekt mit den alten zwei Hooks bekommt nur die zwei neuen dazu', () => {
+    const alt = { hooks: { SessionStart: buildCodexHooks(skript).SessionStart, UserPromptSubmit: buildCodexHooks(skript).UserPromptSubmit } };
+    const { datei, changed } = mergeCodexHooks(alt, skript);
+    expect(changed).toBe(true);
+    expect(datei.hooks!.SessionStart).toEqual(alt.hooks.SessionStart);
+    expect(datei.hooks!.UserPromptSubmit).toEqual(alt.hooks.UserPromptSubmit);
+    expect(Object.keys(datei.hooks!)).toEqual(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop']);
   });
 
   it('description und fremde Gruppen bleiben; in einer gemischten Gruppe faellt nur unser Eintrag', () => {
@@ -431,7 +508,8 @@ describe('mergeCodexHooks (.codex/hooks.json)', () => {
     };
     const { datei } = mergeCodexHooks(vorher, skript);
     expect(datei.description).toBe('Optional lifecycle hooks for this workspace.');
-    expect(datei.hooks!.PreToolUse).toEqual(vorher.hooks.PreToolUse);
+    // Ein fremder PreToolUse-Hook bleibt vorn stehen, unserer kommt dahinter.
+    expect(datei.hooks!.PreToolUse).toEqual([...vorher.hooks.PreToolUse, ...buildCodexHooks(skript).PreToolUse]);
     expect(datei.hooks!.UserPromptSubmit).toEqual([
       { hooks: [{ type: 'command', command: 'python3 flywheel.py' }] },
       ...buildCodexHooks(skript).UserPromptSubmit,
@@ -686,12 +764,47 @@ describe('VS Code / Copilot — das echte Buendel mit Doku-Eingaben', () => {
 
 describe('Codex — das echte Buendel mit Doku-Eingaben', () => {
   it('ohne Schluessel: Exit 0, keine Ausgabe ("Exit 0 with no output is treated as success"), keine Anfrage', async () => {
-    for (const [e, p] of [['SessionStart', codexStart()], ['UserPromptSubmit', codexPrompt()]] as const) {
+    for (const [e, p] of [['SessionStart', codexStart()], ['UserPromptSubmit', codexPrompt()], ['PreToolUse', codexVorWerkzeug()]] as const) {
       const r = await lauf(BUENDEL, [e, '--codex'], p);
       expect(r.status, e).toBe(0);
       expect(r.stdout, e).toBe('');
     }
+    // Stop: Codex liest dort JSON, also auch ohne Schluessel ein leeres Objekt.
+    const stop = await lauf(BUENDEL, ['Stop', '--codex'], codexStop());
+    expect(stop.status).toBe(0);
+    expect(stop.stdout).toBe('{}');
     expect(anfragen).toEqual([]);
+  });
+
+  it('installiert: PreToolUse blendet die Lektion zum Dateipfad des Patches ein, Bash bleibt still', async () => {
+    schluessel();
+    const a = await installCodexHooks(projekt, instanz);
+    const conf = JSON.parse(readFileSync(a.hooksPath, 'utf8'));
+    const g = conf.hooks.PreToolUse[0];
+    expect(g.matcher).toBe('^apply_patch$');
+    const vor = await befehl(g.hooks[0].command, codexVorWerkzeug());
+    expect(vor.status).toBe(0);
+    const j = JSON.parse(vor.stdout);
+    expect(j.hookSpecificOutput.hookEventName).toBe('PreToolUse');
+    expect(j.hookSpecificOutput.additionalContext).toContain('signup-form-validation');
+    expect(Object.keys(j)).toEqual(['hookSpecificOutput']); // keine permissionDecision, kein Block
+    const bash = await befehl(g.hooks[0].command, codexVorWerkzeug('Bash', 'ls'));
+    expect(bash.stdout).toBe('');
+  });
+
+  it('installiert: Stop lernt aus der letzten Nachricht (POST /learn) und antwortet {}', async () => {
+    schluessel();
+    const a = await installCodexHooks(projekt, instanz);
+    const conf = JSON.parse(readFileSync(a.hooksPath, 'utf8'));
+    const stop = await befehl(conf.hooks.Stop[0].hooks[0].command, codexStop());
+    expect(stop.status).toBe(0);
+    expect(stop.stdout).toBe('{}');
+    expect(anfragen.some((x) => x.pfad === `/api/v1/instances/${instanz}/learn`), JSON.stringify(anfragen)).toBe(true);
+    // Eine Nachricht ohne Loesungssignal lernt nichts.
+    anfragen.length = 0;
+    const still = await befehl(conf.hooks.Stop[0].hooks[0].command, codexStop({ last_assistant_message: 'Ich habe die Datei gelesen und warte auf deine Antwort, bevor ich etwas aendere.' }));
+    expect(still.stdout).toBe('{}');
+    expect(anfragen.some((x) => x.pfad.endsWith('/learn'))).toBe(false);
   });
 
   it('installiert: der Befehl aus hooks.json laeuft durch die Shell, Briefing und Lektionen in Claudes Form', async () => {

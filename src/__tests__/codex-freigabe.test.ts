@@ -43,7 +43,21 @@ const MCP_AN = [{ name: 'cachly', enabled: true, disabled_reason: null, transpor
 const beides = { mcp: true, hooks: true };
 const auskunft = (t: Partial<CodexAuskunft>): CodexAuskunft => ({ eingerichtet: beides, mcpAn: true, hooks: [], ...t });
 
+/** Die vier Hooks, die init seit 0.14.18 schreibt (CODEX_HOOK_EVENTS). */
+const ALLE_VIER = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'];
+
 describe('checkCodexFreigabe', () => {
+  it('Update von 0.14.17: die zwei alten Hooks frei, die zwei neuen noch nicht -> 2 von 4, die neuen genannt', () => {
+    const c = checkCodexFreigabe(auskunft({
+      hooks: [
+        { ereignis: 'SessionStart', freigabe: 'trusted' }, { ereignis: 'UserPromptSubmit', freigabe: 'trusted' },
+        { ereignis: 'PreToolUse', freigabe: 'untrusted' }, { ereignis: 'Stop', freigabe: 'untrusted' },
+      ],
+    }))!;
+    expect(c.status).toBe('warn');
+    expect(c.detail).toBe('MCP server on; Codex runs 2 of 4 cachly hooks — not approved: PreToolUse (untrusted), Stop (untrusted)');
+  });
+
   it('ohne Codex-Einrichtung keine Zeile', () => {
     expect(checkCodexFreigabe({ eingerichtet: { mcp: false, hooks: false }, mcpAn: null, hooks: null })).toBeNull();
   });
@@ -60,12 +74,10 @@ describe('checkCodexFreigabe', () => {
     expect(c.detail).toMatch(/does not trust this folder/);
   });
 
-  it('FINDE: Ordner frei, Hooks nicht freigegeben -> 0 von 2', () => {
-    const c = checkCodexFreigabe(auskunft({
-      hooks: [{ ereignis: 'SessionStart', freigabe: 'untrusted' }, { ereignis: 'UserPromptSubmit', freigabe: 'untrusted' }],
-    }))!;
+  it('FINDE: Ordner frei, Hooks nicht freigegeben -> 0 von 4', () => {
+    const c = checkCodexFreigabe(auskunft({ hooks: ALLE_VIER.map((ereignis) => ({ ereignis, freigabe: 'untrusted' })) }))!;
     expect(c.status).toBe('warn');
-    expect(c.detail).toBe('MCP server on; Codex runs 0 of 2 cachly hooks — not approved: SessionStart (untrusted), UserPromptSubmit (untrusted)');
+    expect(c.detail).toBe('MCP server on; Codex runs 0 of 4 cachly hooks — not approved: SessionStart (untrusted), UserPromptSubmit (untrusted), PreToolUse (untrusted), Stop (untrusted)');
     expect(c.hint).toMatch(/\/hooks/);
   });
 
