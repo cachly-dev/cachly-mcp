@@ -1143,11 +1143,13 @@ import {
   installCodexHooks,
   installGeminiHooks,
   installAntigravityHooks,
+  installGrokHooks,
   AMBIENT_HOOK_VERSION,
   COPILOT_HOOKS_DATEI,
   CODEX_HOOKS_DATEI,
   GEMINI_SETTINGS_DATEI,
   ANTIGRAVITY_HOOKS_DATEI,
+  GROK_HOOKS_DATEI,
   fehlendeEditorHooks,
   type EditorInstallResult,
 } from './ambient-hooks.js';
@@ -1157,6 +1159,7 @@ import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
 import { CODEX_FREIGABE_HINWEIS } from './codex-hook.js';
+import { GROK_FREIGABE_HINWEIS } from './grok-hook.js';
 import { behalteEnv, behalteStarter, istVariablenVerweis } from './editor-mcp-eintrag.js';
 import { mitZeilenende } from './zeilenende.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
@@ -3413,6 +3416,7 @@ const EDITOR_HOOK_ZEILEN = {
   codex: { datei: CODEX_HOOKS_DATEI, name: 'Codex', wie: 'session briefing, per-prompt recall; trust it once in /hooks' },
   gemini: { datei: GEMINI_SETTINGS_DATEI, name: 'Gemini CLI', wie: 'session briefing, per-prompt recall' },
   antigravity: { datei: ANTIGRAVITY_HOOKS_DATEI, name: 'Antigravity', wie: 'session briefing, per-prompt recall, mailbox; adds text only, blocks nothing' },
+  grok: { datei: GROK_HOOKS_DATEI, name: 'Grok Build', wie: 'session briefing and per-prompt recall, delivered at the next tool call; trust it once with /hooks-trust' },
 } as const;
 
 if (process.argv[2] === 'join') {
@@ -4277,6 +4281,7 @@ async function installEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, proje
     codex: installCodexHooks,
     gemini: installGeminiHooks,
     antigravity: installAntigravityHooks,
+    grok: installGrokHooks,
   }[editor];
   reportEditorHooks(editor, await installer(projectDir, instanceId).catch(() => null), pad);
 }
@@ -4435,7 +4440,7 @@ if (process.argv[2] === 'init') {
   }
   // Cursor, VS Code / Copilot, Codex, Gemini CLI: same injection through each
   // editor's own hook file (cursor-hook.ts, copilot-hook.ts, codex-hook.ts, gemini-hook.ts).
-  if (editor === 'cursor' || editor === 'copilot' || editor === 'codex' || editor === 'gemini' || editor === 'antigravity') {
+  if (editor === 'cursor' || editor === 'copilot' || editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok') {
     await installEditorHooks(editor, projectDir, instanceId, '');
   }
   // init schreibt nur die Hooks des gewaehlten Editors. Liegt der Ordner eines anderen schon im
@@ -4447,7 +4452,9 @@ if (process.argv[2] === 'init') {
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   console.log(`\n🧠 Cachly AI Brain configured for ${editor === 'claude' ? 'Claude Code' : editor}! (${initSecs}s)`);
   console.log(editor === 'grok'
-    ? `   Start \`grok\` in this folder — the \`cachly\` MCP tools will appear (check with \`grok mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
+    ? `   Start \`grok\` in this folder — the \`cachly\` MCP tools will appear (check with \`grok mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.
+` +
+      `   ${GROK_FREIGABE_HINWEIS}`
     : editor === 'antigravity'
     ? `   Start \`agy\` (or Antigravity) in this folder — the \`cachly\` MCP tools will appear. The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
     : editor === 'codex'
@@ -5508,6 +5515,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Grok Build (xAI): .grok/config.toml im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('grok')) {
     await installEditorMcp('grok', process.cwd(), buildServerEnv('', instance.id), ' ');
+    await installEditorHooks('grok', process.cwd(), instance.id, ' ');
   }
 
   // Setup reached the end — close the funnel. Report config-write outcome so the

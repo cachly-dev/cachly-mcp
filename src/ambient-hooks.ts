@@ -25,6 +25,7 @@ import { COPILOT_FLAG, COPILOT_HOOK_EVENTS, type CopilotEreignis } from './copil
 import { CODEX_FLAG, CODEX_HOOK_EVENTS, type CodexEreignis } from './codex-hook.js';
 import { GEMINI_FLAG, GEMINI_HOOK_EVENTS, type GeminiEreignis } from './gemini-hook.js';
 import { ANTIGRAVITY_FLAG, ANTIGRAVITY_HOOK_EVENTS, type AntigravityEreignis } from './antigravity-hook.js';
+import { GROK_FLAG, GROK_HOOK_EVENTS, GROK_SCHREIB_WERKZEUGE, type GrokEreignis } from './grok-hook.js';
 import { istCachlyEintrag } from './hook-zugang.js';
 
 /**
@@ -1042,6 +1043,130 @@ export async function installAntigravityHooks(projectDir: string, instanceId: st
   });
 }
 
+// ── Grok Build (xAI) ─────────────────────────────────────────────────────────
+//
+// Warum: siehe grok-hook.ts. Was setup/init schreibt:
+//   • .grok/hooks/cachly-ambient-einblendung.mjs  das Buendel
+//   • .grok/hooks/cachly-ambient-grok.mjs         traegt die Instanz, schneller Weg, ruft das Buendel mit --grok
+//   • .grok/hooks/cachly.json                     drei Gruppen (SessionStart, UserPromptSubmit, PreToolUse), fremde bleiben stehen
+// Grok liest jede *.json in .grok/hooks/ und fuehrt Hooks mit der Arbeitsmappe der
+// Sitzung aus. Mit `args` startet es EIN Programm ohne Shell und setzt
+// `${CLAUDE_PROJECT_DIR}` in den Argumenten ein — kein Anfuehrungszeichen-Problem
+// unter Windows. Die Vorgabe-Frist von Grok ist 5 s; darum steht immer eine da.
+// Projekt-Hooks fuehrt Grok erst aus, wenn der Mensch dem Ordner einmal mit
+// /hooks-trust traut.
+
+export const GROK_HOOK_DIR = '.grok/hooks';
+export const GROK_HOOKS_DATEI = '.grok/hooks/cachly.json';
+export const GROK_SKRIPT = 'cachly-ambient-grok.mjs';
+
+/** Zeitlimit je Ereignis in Sekunden (`timeout`; Grok-Vorgabe 5). */
+export const GROK_TIMEOUTS: Record<GrokEreignis, number> = {
+  SessionStart: 30,
+  UserPromptSubmit: 10,
+  PreToolUse: 10,
+  Stop: 10,
+};
+
+export interface GrokHooksDatei {
+  hooks?: Record<string, HookGruppe[]>;
+  [k: string]: unknown;
+}
+
+/**
+ * Das kleine Skript fuer .grok/hooks/: Instanz dieses Projekts und der schnelle
+ * Weg. PreToolUse feuert vor JEDEM Werkzeug; gibt es keinen wartenden Text und
+ * schreibt das Werkzeug keine Datei, endet das Skript mit `{}`, ohne das Buendel
+ * zu laden und ohne Netz. Sonst reicht es stdin an das Buendel weiter (`--grok`).
+ * Die Ablage-Regeln stehen in grok-hook.ts (grokAblageName); ein Test haelt beide gleich.
+ */
+export function buildGrokHook(opts: AmbientHookOptions): string {
+  return [
+    `#!/usr/bin/env node`,
+    `// cachly Ambient Recall — Grok Build ${AMBIENT_HOOK_VERSION}`,
+    `// Einblendung fuer Grok Build: ${GROK_HOOK_EVENTS.join(', ')}.`,
+    `// Schneller Weg: PreToolUse ohne wartenden Text und ohne Schreibwerkzeug endet hier mit {}.`,
+    `// Blockiert nie: jeder Fehler endet mit {} und Exit 0. Ruft das Buendel daneben`,
+    `// (${HOOK_BUENDEL}) in diesem Prozess.`,
+    `import { createHash } from 'node:crypto';`,
+    `import { existsSync } from 'node:fs';`,
+    `import { tmpdir } from 'node:os';`,
+    `import { join } from 'node:path';`,
+    `process.env.CACHLY_BRAIN_INSTANCE_ID = '${jsString(opts.instanceId)}';`,
+    `const SCHREIB = ${JSON.stringify(GROK_SCHREIB_WERKZEUGE)};`,
+    `const ende = () => process.stdout.write('{}', () => process.exit(0));`,
+    `let roh = '';`,
+    `let weiter = false;`,
+    `try {`,
+    `  if (!process.stdin.isTTY) {`,
+    `    const teile = [];`,
+    `    for await (const t of process.stdin) teile.push(t);`,
+    `    roh = Buffer.concat(teile).toString('utf8');`,
+    `  }`,
+    `  const ereignis = process.argv[2] ?? '';`,
+    `  weiter = ereignis === 'SessionStart' || ereignis === 'UserPromptSubmit';`,
+    `  if (ereignis === 'PreToolUse') {`,
+    `    let p = null;`,
+    `    try { p = JSON.parse(roh); } catch { /* kein JSON: nichts zu tun */ }`,
+    `    const text = (x) => (typeof x === 'string' ? x : '');`,
+    `    const sitzung = text(p?.sessionId) || text(p?.session_id) || text(process.env.GROK_SESSION_ID);`,
+    `    const ordner = process.env.CACHLY_GROK_ABLAGE || tmpdir();`,
+    `    const wartet = !!sitzung && existsSync(join(ordner, 'cachly-grok-pending-' + createHash('sha256').update(sitzung).digest('hex').slice(0, 16) + '.json'));`,
+    `    weiter = wartet || SCHREIB.includes(text(p?.toolName) || text(p?.tool_name));`,
+    `  }`,
+    `} catch {`,
+    `  weiter = false;`,
+    `}`,
+    `if (!weiter) {`,
+    `  ende();`,
+    `} else {`,
+    `  try {`,
+    `    globalThis.__cachlyHookStdin = roh;`,
+    `    process.argv.push('${GROK_FLAG}');`,
+    `    await import('./${HOOK_BUENDEL}');`,
+    `  } catch {`,
+    `    ende();`,
+    `  }`,
+    `}`,
+  ].join('\n');
+}
+
+/**
+ * Die cachly-Gruppen fuer .grok/hooks/cachly.json. PreToolUse ohne Matcher =
+ * alle Werkzeuge; das Skript entscheidet selbst, ob es etwas zu tun gibt.
+ */
+export function buildGrokHooks(): Record<'SessionStart' | 'UserPromptSubmit' | 'PreToolUse', HookGruppe[]> {
+  const gruppe = (e: 'SessionStart' | 'UserPromptSubmit' | 'PreToolUse'): HookGruppe[] => [{
+    hooks: [{
+      type: 'command',
+      command: 'node',
+      args: ['${CLAUDE_PROJECT_DIR}/' + `${GROK_HOOK_DIR}/${GROK_SKRIPT}`, e],
+      timeout: GROK_TIMEOUTS[e],
+    }],
+  }];
+  return {
+    SessionStart: gruppe('SessionStart'),
+    UserPromptSubmit: gruppe('UserPromptSubmit'),
+    PreToolUse: gruppe('PreToolUse'),
+  };
+}
+
+export function mergeGrokHooks(existing: GrokHooksDatei): { datei: GrokHooksDatei; changed: boolean } {
+  return mergeGruppen(existing, buildGrokHooks());
+}
+
+/** Installiert/erneuert den Grok-Hook in `projectDir`. Wirft nur bei Dateifehlern. */
+export async function installGrokHooks(projectDir: string, instanceId: string): Promise<EditorInstallResult> {
+  return installiereHookDateien({
+    projectDir,
+    hookDir: GROK_HOOK_DIR,
+    skriptName: GROK_SKRIPT,
+    skript: buildGrokHook({ instanceId }),
+    configDatei: GROK_HOOKS_DATEI,
+    merge: (vorhanden) => mergeGrokHooks(vorhanden as GrokHooksDatei),
+  });
+}
+
 // ── Claude-Code-Plugin ───────────────────────────────────────────────────────
 //
 // Warum (11.10.2026): Das Plugin brachte nur den MCP-Server mit. Die
@@ -1094,11 +1219,12 @@ export function buildPluginHooksJson(): string {
  * Hooks. Wer `.codex/` im Projekt hatte, fand danach keine `.codex/hooks.json`
  * und erfuhr nicht, warum. Jetzt nennt init den Befehl.
  */
-export function fehlendeEditorHooks(projectDir: string, editor: string): Array<{ editor: 'codex' | 'gemini' | 'cursor'; ordner: string }> {
+export function fehlendeEditorHooks(projectDir: string, editor: string): Array<{ editor: 'codex' | 'gemini' | 'cursor' | 'grok'; ordner: string }> {
   const kandidaten = [
     { editor: 'codex' as const, ordner: '.codex', datei: CODEX_HOOKS_DATEI },
     { editor: 'gemini' as const, ordner: '.gemini', datei: GEMINI_SETTINGS_DATEI },
     { editor: 'cursor' as const, ordner: '.cursor', datei: CURSOR_HOOKS_DATEI },
+    { editor: 'grok' as const, ordner: '.grok', datei: GROK_HOOKS_DATEI },
   ];
   return kandidaten.filter((k) => {
     if (k.editor === editor) return false;

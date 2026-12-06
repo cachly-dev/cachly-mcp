@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.21] – 2026-12-07 — *"Grok Build gets the briefing and the lessons too."*
+
+- `init --editor grok` (and `setup`, `autopilot` when Grok Build is found) now writes `.grok/hooks/cachly.json` with `SessionStart`, `UserPromptSubmit` and `PreToolUse`. Grok shows the model only what a `PreToolUse` hook returns as `additionalContext`; it drops what `SessionStart` and `UserPromptSubmit` return. So those two compute the briefing and the lessons for the prompt and keep them for the session, and the next tool call delivers them, once. Before a file-writing tool (`search_replace`, `write`, `hashline_edit`) the lessons for that file come along.
+- The hook runs `node` with `args` (no shell), so paths with spaces work on Windows. Every tool call starts one small script that answers `{}` at once when nothing is waiting (median of 20 starts below 500 ms in the tests).
+- Grok also reads `.claude/settings.json` and the Claude plugin. When `.grok/hooks/cachly.json` is there, those Claude hooks step back under Grok, so nothing is shown twice. Before this, cachly took Grok for an unknown runtime (its input has `timestamp`) and gave nothing before tools.
+- Grok runs project hooks only after you trust the folder once with `/hooks-trust` (or `grok --trust`); `init` says so. `doctor` shows the Grok hooks, `uninstall` removes them. The docs page `/docs/claude-code-hooks` has a new section "In Grok Build".
+- Checked with Grok Build 2.0.7 (07.12.2026): a prompt blocked by a second hook (exit 2) left the briefing and the lessons waiting, without a model call. One real `grok -p` run then got both with its first tool call.
+
 ## [0.14.20] – 2026-12-06 — *"Antigravity gets the briefing, the lessons and the mailbox, like Claude Code."*
 
 - `init --editor antigravity` (and `setup`, `autopilot` when Antigravity is found) now writes `.agents/hooks.json`. Antigravity (the `agy` CLI and the IDE) loads that file by itself. cachly sets only its own key `cachly` there, with `SessionStart` (briefing) and `PreInvocation` (lessons for the prompt, plus messages other AI tools left in the mailbox for `antigravity`). Other hook names in the file stay as they are. A file that is not valid JSON, or a `cachly` entry that is not an object, stays byte for byte as it is; `init` says why. `uninstall` removes only the `cachly` key and the two scripts in `.agents/hooks/`.

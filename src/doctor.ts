@@ -249,6 +249,7 @@ const EDITOR_HOOK_DATEIEN: ReadonlyArray<{ editor: string; konfig: string; buend
   { editor: 'codex',   konfig: '.codex/hooks.json',                  buendel: '.codex/hooks/cachly-ambient-einblendung.mjs' },
   { editor: 'gemini',  konfig: '.gemini/settings.json',              buendel: '.gemini/hooks/cachly-ambient-einblendung.mjs' },
   { editor: 'antigravity', konfig: '.agents/hooks.json',            buendel: '.agents/hooks/cachly-ambient-einblendung.mjs' },
+  { editor: 'grok',    konfig: '.grok/hooks/cachly.json',            buendel: '.grok/hooks/cachly-ambient-einblendung.mjs' },
 ];
 
 /** Read-only look at .claude/ in projectDir — never throws. */
@@ -324,7 +325,7 @@ export function checkHooks(inspection: HookInspection): DoctorCheck {
       name: 'Hooks',
       status: 'warn',
       detail: 'Ambient Recall hooks are not installed in this project',
-      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity` if you do not use Claude Code) — memory then injects itself (no hooks = pull-only).',
+      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code) — memory then injects itself (no hooks = pull-only).',
     };
   }
   const missingEvents = AMBIENT_EVENTS.filter((e) => !inspection.wiredEvents.includes(e));

@@ -191,8 +191,22 @@ export function cursorHatHook(u: HookUmfeld): boolean {
 
 /** true, wenn ein Eintrag (Befehl, bash oder powershell) einen cachly-Hook ruft. */
 export function istCachlyEintrag(h: unknown): boolean {
-  const e = h as { command?: unknown; bash?: unknown; powershell?: unknown } | null;
-  return [e?.command, e?.bash, e?.powershell].some((c) => String(c ?? '').includes(PROJEKT_HOOK_MARKE));
+  const e = h as { command?: unknown; bash?: unknown; powershell?: unknown; args?: unknown } | null;
+  // Grok Build startet ohne Shell: `command: "node"` und das Skript steht in `args`.
+  const args = Array.isArray(e?.args) ? e.args.join(' ') : '';
+  return [e?.command, e?.bash, e?.powershell, args].some((c) => String(c ?? '').includes(PROJEKT_HOOK_MARKE));
+}
+
+/**
+ * true, wenn das Projekt fuer Grok Build den cachly-Hook hat: .grok/hooks/cachly.json
+ * mit einem cachly-Eintrag. Grok liest ausserdem .claude/settings.json und das
+ * Plugin mit; dann treten diese Claude-Hooks unter Grok zurueck (ambient-hook.ts).
+ */
+export function grokHatHook(u: HookUmfeld): boolean {
+  const hooks = (lies(join(u.projekt, '.grok', 'hooks', 'cachly.json')) as { hooks?: Record<string, unknown> } | null)?.hooks;
+  return !!hooks && typeof hooks === 'object' && Object.values(hooks).some((liste) =>
+    Array.isArray(liste) && liste.some((g: { hooks?: unknown }) =>
+      istCachlyEintrag(g) || (Array.isArray(g?.hooks) && g.hooks.some(istCachlyEintrag))));
 }
 
 /**

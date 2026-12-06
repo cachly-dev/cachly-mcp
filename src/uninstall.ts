@@ -8,7 +8,7 @@ import { PROJEKT_HOOK_MARKE, istCachlyEintrag } from './hook-zugang.js';
 import { CLS_BLOCK_RE, gitHookOrdner } from './cls-hook.js';
 import { BRAIN_WATCH_BLOCK_RE } from './brain-watch-hook.js';
 import {
-  CLAUDE_HOOK_DIR, CLAUDE_SETTINGS_DATEI, CODEX_HOOKS_DATEI, CODEX_HOOK_DIR, COPILOT_HOOKS_DATEI, COPILOT_HOOK_DIR,
+  CLAUDE_HOOK_DIR, CLAUDE_SETTINGS_DATEI, CODEX_HOOKS_DATEI, CODEX_HOOK_DIR, GROK_HOOKS_DATEI, GROK_HOOK_DIR, COPILOT_HOOKS_DATEI, COPILOT_HOOK_DIR,
   CURSOR_HOOKS_DATEI, CURSOR_HOOK_DIR, GEMINI_HOOK_DIR, GEMINI_SETTINGS_DATEI,
   ANTIGRAVITY_HOOKS_DATEI, ANTIGRAVITY_HOOK_DIR, ANTIGRAVITY_HOOK_NAME,
 } from './ambient-hooks.js';
@@ -517,9 +517,10 @@ function planeHooks(o: PlanEingabe, plan: Plan): void {
   planeHookDatei(o, plan, CURSOR_HOOKS_DATEI, klassifiziereAmbientHook, ['version']);
   planeHookDatei(o, plan, COPILOT_HOOKS_DATEI, klassifiziereAmbientHook, ['version']);
   planeHookDatei(o, plan, CODEX_HOOKS_DATEI, klassifiziereAmbientHook, []);
+  planeHookDatei(o, plan, GROK_HOOKS_DATEI, klassifiziereAmbientHook, []);
   planeGeminiDatei(o, plan);
   planeAntigravityDatei(o, plan);
-  for (const ordner of [CLAUDE_HOOK_DIR, CURSOR_HOOK_DIR, COPILOT_HOOK_DIR, CODEX_HOOK_DIR, GEMINI_HOOK_DIR, ANTIGRAVITY_HOOK_DIR]) planeHookSkripte(o, plan, ordner);
+  for (const ordner of [CLAUDE_HOOK_DIR, CURSOR_HOOK_DIR, COPILOT_HOOK_DIR, CODEX_HOOK_DIR, GEMINI_HOOK_DIR, ANTIGRAVITY_HOOK_DIR, GROK_HOOK_DIR]) planeHookSkripte(o, plan, ordner);
   planeCodexConfig(o, plan);
 }
 

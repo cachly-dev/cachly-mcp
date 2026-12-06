@@ -27,9 +27,10 @@
 // laeuft derselbe Weg ueber cursor-hook.ts — Cursors Eingabe wird auf die
 // Claude-Nutzlast abgebildet, die Antwort in Cursors Format zurueckgegeben.
 //
-// VS Code mit Copilot (`--copilot`), Codex CLI (`--codex`) und Gemini CLI
-// (`--gemini`) gehen genauso: copilot-hook.ts, codex-hook.ts, gemini-hook.ts
-// bilden nur Eingabe und Antwort ab; gerechnet wird hier.
+// VS Code mit Copilot (`--copilot`), Codex CLI (`--codex`), Gemini CLI
+// (`--gemini`) und Grok Build (`--grok`) gehen genauso: copilot-hook.ts,
+// codex-hook.ts, gemini-hook.ts, grok-hook.ts bilden nur Eingabe und Antwort ab;
+// gerechnet wird hier.
 
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,6 +44,7 @@ import { appendLedgerEntry, reportLedgerEntry } from './ambient-ledger.js';
 import {
   copilotHatHook,
   cursorHatHook,
+  grokHatHook,
   findeInstanz,
   findeSchluessel,
   hookUmfeld,
@@ -76,6 +78,7 @@ import {
   antigravityWurzel,
   type AntigravityNutzlast,
 } from './antigravity-hook.js';
+import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok-hook.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -147,7 +150,7 @@ async function cursorLauf(a: HookAufruf, payload: CursorNutzlast | null): Promis
 
 /**
  * Die Laeufe der Editoren mit eigenem Hook-Format (`--copilot`, `--codex`,
- * `--gemini`). Jeder bildet nur Eingabe und Antwort ab und rechnet ueber
+ * `--gemini`, `--grok`). Jeder bildet nur Eingabe und Antwort ab und rechnet ueber
  * `hookAntwort` mit einer Claude-Nutzlast. null = kein solcher Lauf.
  */
 function editorLauf(a: HookAufruf, payload: unknown): Promise<string> | null {
@@ -158,6 +161,7 @@ function editorLauf(a: HookAufruf, payload: unknown): Promise<string> | null {
   if (a.args.includes(CODEX_FLAG)) return codexHookAntwort({ payload: payload as CodexNutzlast | null, args: a.args, claudeLauf });
   if (a.args.includes(GEMINI_FLAG)) return geminiHookAntwort({ payload: payload as GeminiNutzlast | null, args: a.args, claudeLauf });
   if (a.args.includes(ANTIGRAVITY_FLAG)) return antigravityHookAntwort({ payload: payload as AntigravityNutzlast | null, args: a.args, claudeLauf });
+  if (a.args.includes(GROK_FLAG)) return grokHookAntwort({ payload: payload as GrokNutzlast | null, args: a.args, claudeLauf, env: a.umfeld.env });
   return null;
 }
 
@@ -168,6 +172,7 @@ export function editorVon(args: string[], payload: unknown): string {
   if (args.includes(CODEX_FLAG)) return 'codex';
   if (args.includes(GEMINI_FLAG)) return 'gemini';
   if (args.includes(ANTIGRAVITY_FLAG)) return 'antigravity';
+  if (args.includes(GROK_FLAG)) return 'grok';
   if (istFremdeLaufzeit(payload)) return 'vscode';
   return 'claude';
 }
@@ -249,6 +254,12 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     }
     const editor = editorLauf(a, payload);
     if (editor) return await editor;
+    // Grok Build fuehrt auch Claude-Hooks aus (.claude/settings.json, Plugin) und
+    // setzt dabei GROK_HOOK_EVENT. Hat das Projekt den eigenen Grok-Hook
+    // (.grok/hooks/cachly.json), tritt der Claude-Hook ganz zurueck: vor jedem
+    // Netz. Sonst bliebe alles wie bisher. Der Grok-Lauf selbst rechnet ueber
+    // hookAntwort mit editor 'grok' und ist ausgenommen.
+    if (a.umfeld.env.GROK_HOOK_EVENT && a.editor !== 'grok' && grokHatHook(a.umfeld)) return '';
     const ereignis = payload?.hook_event_name
       ?? a.args.find((x) => EREIGNISSE.has(x))
       ?? a.umfeld.env.CACHLY_HOOK_EVENT
@@ -366,6 +377,9 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
 }
 
 async function leseStdin(): Promise<string> {
+  // Das kleine Grok-Skript hat stdin schon gelesen (fuer den schnellen Weg) und reicht es hier weiter.
+  const vorgelesen = (globalThis as { __cachlyHookStdin?: unknown }).__cachlyHookStdin;
+  if (typeof vorgelesen === 'string') return vorgelesen;
   if (process.stdin.isTTY) return '';
   const teile: Buffer[] = [];
   for await (const teil of process.stdin) teile.push(teil as Buffer);
@@ -417,6 +431,8 @@ function leereAntwort(args: string[], payload: unknown): string {
   if (args.includes(COPILOT_FLAG)) return copilotEreignis(payload as CopilotNutzlast | null, args) ? '{}' : '';
   if (args.includes(GEMINI_FLAG)) return geminiEreignis(payload as GeminiNutzlast | null, args) ? '{}' : '';
   if (args.includes(ANTIGRAVITY_FLAG)) return antigravityEreignis(payload as AntigravityNutzlast | null, args) ? '{}' : '';
+  // Grok liest JSON; ein leeres stdout waere ungueltig.
+  if (args.includes(GROK_FLAG)) return GROK_LEER;
   // Codex liest bei Stop JSON; die anderen Ereignisse duerfen schweigen.
   if (args.includes(CODEX_FLAG) && codexEreignis(payload as CodexNutzlast | null, args) === 'Stop') return CODEX_STOP_ANTWORT;
   return '';
