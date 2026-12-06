@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.19] – 2026-12-06 — *"Running init again keeps your settings in Codex, Grok, Gemini CLI and Antigravity too."*
+
+- `init` (and `setup`, `autopilot`) no longer replaces the whole `env` of an existing `cachly` entry in `.codex/config.toml`, `.grok/config.toml`, `.gemini/settings.json`, `.agents/mcp_config.json` and `~/.gemini/config/mcp_config.json`. Values such as `"CACHLY_JWT": "${env:CACHLY_JWT}"`, a self-hosted `CACHLY_API_URL` or a proxy variable stay. The new instance wins. Since 0.14.13 this was already true for `.mcp.json`, `.cursor/mcp.json`, VS Code, Zed and Continue; now one function (`behalteEnv`) serves every editor.
+- A key written in plain text (`CACHLY_JWT`, `CACHLY_API_KEY`) is still dropped from project files, as before. It belongs in `~/.cachly/credentials.json`.
+- Codex and Grok: both TOML forms are read, the inline table `env = { ... }` and the sub-table `[mcp_servers.cachly.env]` that `codex mcp add` writes. If the `env` holds something cachly cannot carry over without loss (a number, a multi-line value), `init` leaves the file unchanged and says why, instead of silently dropping values.
+
 ## [0.14.18] – 2026-12-06 — *"Codex gets the warning before a file changes. And it learns when the turn ends."*
 
 - `init --editor codex` (and `setup`, `autopilot`) now wires two more Codex hooks into `.codex/hooks.json`, next to `SessionStart` and `UserPromptSubmit`. Codex 0.163.0 lists both through `codex app-server` (`hooks/list`), so this is checked, not assumed.

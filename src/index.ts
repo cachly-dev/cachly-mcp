@@ -1155,7 +1155,7 @@ import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
 import { CODEX_FREIGABE_HINWEIS } from './codex-hook.js';
-import { behalteStarter } from './editor-mcp-eintrag.js';
+import { behalteEnv, behalteStarter, istVariablenVerweis } from './editor-mcp-eintrag.js';
 import { mitZeilenende } from './zeilenende.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
@@ -2780,41 +2780,9 @@ function uebernimmProjektSchluessel(key: string, credOpts: CredentialsHomeOption
   saveApiKey(key, credOpts);
 }
 
-/**
- * Ein Wert, den der Editor beim Start einsetzt: `${env:NAME}` (Cursor, VS Code),
- * `${NAME}` / `${NAME:-x}` (Claude Code), `${input:id}` (VS Code), `$NAME`.
- */
-export function istVariablenVerweis(wert: unknown): boolean {
-  if (typeof wert !== 'string') return false;
-  return /\$\{[^}]+\}/.test(wert) || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(wert.trim());
-}
-
-/** Felder, in denen ein Schluessel im Klartext stehen kann (GROW-033). */
-const SCHLUESSEL_FELDER = new Set(['CACHLY_JWT', 'CACHLY_API_KEY']);
-
-/**
- * Fuehrt den env-Block eines vorhandenen cachly-Eintrags mit dem neuen zusammen.
- *
- * Fehler B (05.12.2026): init ersetzte den ganzen Eintrag. Aus einer
- * .cursor/mcp.json verschwanden "CACHLY_JWT": "${env:CACHLY_JWT}" und
- * "CACHLY_API_URL": "${env:CACHLY_API_URL}". Ohne CACHLY_JWT nahm der Server
- * den Schluessel aus dem Heimordner, also den eines anderen Kontos (Fehler A).
- *
- * Regel: Alles bleibt, ausser einem Schluessel im Klartext (der wandert per
- * uebernimmProjektSchluessel in den Heimordner, GROW-033). Die neuen Werte
- * (Instanz, selbst gehostete Adresse) gewinnen.
- */
-export function behalteEnv(alt: unknown, neu: Record<string, string>): Record<string, string> {
-  const bleibt: Record<string, string> = {};
-  if (alt && typeof alt === 'object' && !Array.isArray(alt)) {
-    for (const [k, v] of Object.entries(alt as Record<string, unknown>)) {
-      if (typeof v !== 'string') continue;
-      if (SCHLUESSEL_FELDER.has(k) && !istVariablenVerweis(v)) continue;
-      bleibt[k] = v;
-    }
-  }
-  return { ...bleibt, ...neu };
-}
+// istVariablenVerweis und behalteEnv wohnen in editor-mcp-eintrag.ts, damit
+// Codex, Grok, Gemini CLI und Antigravity dieselbe Regel bekommen (0.14.19).
+export { behalteEnv, istVariablenVerweis };
 
 export async function mergeMcpConfig(
   configPath: string,

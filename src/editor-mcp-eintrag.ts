@@ -82,11 +82,61 @@ export function behalteStarter(vorhanden: unknown, standard: Starter): Starter {
   return { command, args: [...(args as string[]).slice(0, stelle), paket] };
 }
 
+// ── Vorhandener env-Block bleibt ─────────────────────────────────────────────
+
+/** Felder, in denen ein Schluessel im Klartext stehen kann (GROW-033). */
+const SCHLUESSEL_FELDER = new Set(['CACHLY_JWT', 'CACHLY_API_KEY']);
+
+/**
+ * Ein Wert, den der Editor beim Start einsetzt: `${env:NAME}` (Cursor, VS Code),
+ * `${NAME}` / `${NAME:-x}` (Claude Code), `${input:id}` (VS Code), `$NAME`.
+ */
+export function istVariablenVerweis(wert: unknown): boolean {
+  if (typeof wert !== 'string') return false;
+  return /\$\{[^}]+\}/.test(wert) || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(wert.trim());
+}
+
+/**
+ * Fuehrt den env-Block eines vorhandenen cachly-Eintrags mit dem neuen zusammen.
+ *
+ * Fehler B (05.12.2026): init ersetzte den ganzen Eintrag. Aus einer
+ * .cursor/mcp.json verschwanden "CACHLY_JWT": "${env:CACHLY_JWT}" und
+ * "CACHLY_API_URL": "${env:CACHLY_API_URL}". Ohne CACHLY_JWT nahm der Server
+ * den Schluessel aus dem Heimordner, also den eines anderen Kontos (Fehler A).
+ * Bis 0.14.18 galt die Regel nur fuer .mcp.json und Co. (index.ts), nicht fuer
+ * Codex, Grok, Gemini CLI und Antigravity hier: deren env ersetzte init ganz.
+ *
+ * Regel: Alles bleibt, ausser einem Schluessel im Klartext (der gehoert nach
+ * ~/.cachly/credentials.json, GROW-033). Die neuen Werte (Instanz, selbst
+ * gehostete Adresse) gewinnen.
+ */
+export function behalteEnv(alt: unknown, neu: Record<string, string>): Record<string, string> {
+  const bleibt: Record<string, string> = {};
+  if (alt && typeof alt === 'object' && !Array.isArray(alt)) {
+    for (const [k, v] of Object.entries(alt as Record<string, unknown>)) {
+      if (typeof v !== 'string') continue;
+      if (SCHLUESSEL_FELDER.has(k) && !istVariablenVerweis(v)) continue;
+      bleibt[k] = v;
+    }
+  }
+  return { ...bleibt, ...neu };
+}
+
 // ── Codex: TOML ──────────────────────────────────────────────────────────────
 
 /** TOML-Text in doppelten Anfuehrungszeichen; die JSON-Maskierung ist gueltiges TOML. */
 const tomlText = (s: string): string => JSON.stringify(s);
 const TOML_SCHLUESSEL = /^[A-Za-z0-9_-]+$/;
+/** Ein Schluessel: nackt oder in Anfuehrungszeichen. */
+const TOML_KEY = String.raw`(?:[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*')`;
+/** Ein Text als Wert (basic oder literal, eine Zeile). */
+const TOML_TEXT = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*')`;
+
+/** Die Zeile `env = { … }`; ein Schluessel, der nicht nackt stehen darf, bekommt Anfuehrungszeichen. */
+function envZeile(env: Record<string, string>): string {
+  const paare = Object.entries(env).map(([k, v]) => `${TOML_SCHLUESSEL.test(k) ? k : tomlText(k)} = ${tomlText(v)}`);
+  return `env = { ${paare.join(', ')} }`;
+}
 
 /**
  * Eine Tabellen-Kopfzeile: `[a.b]`, `[[a.b]]` oder `[projects.'C:\x']` — innen
@@ -112,16 +162,15 @@ export const STARTZEIT_SEKUNDEN = 90;
 
 /** Der Block, den cachly in .codex/config.toml schreibt. `befehl` nur fuer Grok unter Windows anders. */
 export function codexMcpBlock(env: Record<string, string>, befehl: string = SERVER_BEFEHL): string {
-  const paare = Object.entries(env).map(([k, v]) => {
+  for (const k of Object.keys(env)) {
     if (!TOML_SCHLUESSEL.test(k)) throw new Error(`env name not usable as a TOML key: ${k}`);
-    return `${k} = ${tomlText(v)}`;
-  });
+  }
   return [
     '[mcp_servers.cachly]',
     `command = ${tomlText(befehl)}`,
     `args = [${SERVER_ARGS.map(tomlText).join(', ')}]`,
     `startup_timeout_sec = ${STARTZEIT_SEKUNDEN}`,
-    `env = { ${paare.join(', ')} }`,
+    envZeile(env),
   ].join('\n');
 }
 
@@ -184,6 +233,58 @@ export function codexStarterAus(text: string): { command?: string; args?: string
   return { ...(command !== null ? { command } : {}), ...(args ? { args } : {}) };
 }
 
+/** Schluessel oder Wert aus TOML als Text (nackter Schluessel bleibt, wie er ist). */
+const tomlName = (t: string): string | null => (/^[A-Za-z0-9_-]+$/.test(t) ? t : tomlWert(t));
+
+/**
+ * Der env des vorhandenen cachly-Eintrags: Inline-Tabelle `env = { … }` in
+ * [mcp_servers.cachly] oder Untertabelle [mcp_servers.cachly.env] (so schreibt
+ * `codex mcp add`). Was sich nicht als Text-Paar lesen laesst (Zahl, mehrzeilig,
+ * verschachtelt), ergibt `grund`: dann bleibt die Datei, statt still Werte zu verlieren.
+ */
+export function codexEnvAus(text: string): { env: Record<string, string> } | { grund: string } {
+  const env: Record<string, string> = {};
+  const unlesbar = { grund: 'has an "env" for cachly that cachly cannot read without losing values' };
+  const paar = new RegExp(String.raw`^\s*(${TOML_KEY})\s*=\s*(${TOML_TEXT})\s*$`);
+  let tabelle: 'haupt' | 'env' | null = null;
+  for (const zeile of text.replace(/\r\n/g, '\n').split('\n')) {
+    if (KOPFZEILE.test(zeile)) {
+      tabelle = /^\s*\[\s*mcp_servers\s*\.\s*(?:cachly|"cachly"|'cachly')\s*\]\s*(?:#.*)?$/.test(zeile) ? 'haupt'
+        : /^\s*\[\s*mcp_servers\s*\.\s*(?:cachly|"cachly"|'cachly')\s*\.\s*(?:env|"env"|'env')\s*\]\s*(?:#.*)?$/.test(zeile) ? 'env'
+          : null;
+      continue;
+    }
+    const z = zeile.trim();
+    if (tabelle === null || !z || z.startsWith('#')) continue;
+    if (tabelle === 'haupt') {
+      if (!/^env\s*=/.test(z)) continue;
+      const m = /^env\s*=\s*\{(.*)\}\s*(?:#.*)?$/.exec(z);
+      if (!m) return unlesbar;
+      const innen = m[1]!.trim();
+      // Paar fuer Paar von links; jedes endet an einem Komma oder am Ende.
+      const schritt = new RegExp(String.raw`\s*(${TOML_KEY})\s*=\s*(${TOML_TEXT})\s*(,|$)`, 'y');
+      let pos = 0;
+      while (pos < innen.length) {
+        schritt.lastIndex = pos;
+        const t = schritt.exec(innen);
+        if (!t || t[0].length === 0) return unlesbar;
+        const k = tomlName(t[1]!);
+        const v = tomlWert(t[2]!);
+        if (k === null || v === null) return unlesbar;
+        env[k] = v;
+        pos = schritt.lastIndex;
+      }
+    } else {
+      const p = paar.exec(z.replace(/\s+#[^"']*$/, ''));
+      const k = p ? tomlName(p[1]!) : null;
+      const v = p ? tomlWert(p[2]!) : null;
+      if (k === null || v === null) return unlesbar;
+      env[k] = v;
+    }
+  }
+  return { env };
+}
+
 /** Der Block mit dem Startbefehl aus `starter` statt dem Standard (die zwei Zeilen `command` und `args`). */
 function blockMitStarter(block: string, starter: Starter): string {
   return block.split('\n').map((z) => {
@@ -193,7 +294,15 @@ function blockMitStarter(block: string, starter: Starter): string {
   }).join('\n');
 }
 
-/** Setzt den cachly-Block ans Ende; ein vorhandener wird ersetzt, sein Startbefehl bleibt. Pure. */
+/** Der Block mit `env` statt der env-Zeile des Standards. */
+function blockMitEnv(block: string, env: Record<string, string>): string {
+  return block.split('\n').map((z) => (z.startsWith('env = ') ? envZeile(env) : z)).join('\n');
+}
+
+/**
+ * Setzt den cachly-Block ans Ende; ein vorhandener wird ersetzt, sein
+ * Startbefehl und sein env bleiben (behalteStarter, behalteEnv). Pure.
+ */
 export function setzeCodexMcpEintrag(
   text: string,
   env: Record<string, string>,
@@ -204,12 +313,15 @@ export function setzeCodexMcpEintrag(
   if (ANDERE_CACHLY_FORM.test(rest)) {
     return { grund: 'has a "cachly" server in a form cachly does not rewrite (inline table or dotted key)' };
   }
+  const altEnv = codexEnvAus(normal);
+  if ('grund' in altEnv) return altEnv;
   const vorgabe = codexStarterAus(block);
   const starter = behalteStarter(codexStarterAus(normal), {
     command: vorgabe.command ?? SERVER_BEFEHL,
     args: vorgabe.args ?? [...SERVER_ARGS],
   });
-  const neu = (rest ? rest + '\n' : '') + blockMitStarter(block, starter) + '\n';
+  const neuerBlock = blockMitEnv(blockMitStarter(block, starter), behalteEnv(altEnv.env, env));
+  const neu = (rest ? rest + '\n' : '') + neuerBlock + '\n';
   return { text: neu, changed: neu !== normal };
 }
 
@@ -275,8 +387,12 @@ async function schreibeMcpServersJson(
     return { datei, status: 'skipped', grund: 'has a "mcpServers" field that is not an object' };
   }
   const vorhanden = (d.mcpServers as Record<string, unknown> | undefined)?.cachly;
-  // Der Startbefehl eines vorhandenen Eintrags bleibt (siehe behalteStarter).
-  eintrag = { ...eintrag, ...behalteStarter(vorhanden, { command: eintrag.command, args: eintrag.args }) };
+  // Startbefehl und env eines vorhandenen Eintrags bleiben (behalteStarter, behalteEnv).
+  eintrag = {
+    ...eintrag,
+    ...behalteStarter(vorhanden, { command: eintrag.command, args: eintrag.args }),
+    env: behalteEnv(istObjekt(vorhanden) ? vorhanden.env : undefined, eintrag.env),
+  };
   if (optionen.vorhandenenEintragBehalten && vorhanden !== undefined && kanonisch(vorhanden) !== kanonisch(eintrag)) {
     return { datei, status: 'kept', grund: 'already has a different "cachly" entry' };
   }
