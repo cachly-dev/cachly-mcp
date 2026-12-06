@@ -7,6 +7,19 @@
 
 ---
 
+## [0.14.16] – 2026-12-06 — *"The API path adds to a lesson too. And it keeps what the lesson carries."*
+
+- Lessons written through the cachly API (`POST /instances/:id/learn`: team members, the editor extensions, the GitHub Action, Obsidian) now follow the rule from 0.14.15. Another writer never replaces a lesson. A different outcome is rejected with HTTP 409 (`outcome_change_foreign`, with `stored_outcome` and `by`). The same outcome without a new fact is a confirmation, with a new fact an addendum under the lesson (`nachtraege`, at most 5). The answer carries `art` (`update`, `bestaetigung` or `nachtrag`) and, for an addendum, `neu`. Team members see the same sentences as on the direct path.
+- An update through the API no longer rebuilds the lesson. Found on our own Brain: of 2357 lessons, 120 were last written through the API; 52 of them were updates, and none still carried `pruefspur`, `ersetzt`, `ersetzt_durch` or `gilt_fuer`. The request is now laid over the stored version: `pruefspur`, the links `ersetzt`/`ersetzt_durch`, `gilt_fuer`, `gilt_ab`, `laeuft_ab`, `nachtraege`, `authors` and `last_recalled_at` stay. `audit_trail` keeps `grund` and `by` of every entry.
+- `POST /learn` accepts an optional `grund`, written to the audit trail. `learn_from_attempts` passes it on for team members. Not required.
+- One case file now decides both languages: `src/__tests__/fixtures/fremder-schreiber-faelle.json`. The TypeScript test and the Go test read the same cases (41), including cases with a text `source` like the API sends.
+- Rooms (private and group lessons) follow the same rule.
+- A date with a trailing dot ("05.12."), a time ("08:44", "08:44:28") and an ISO timestamp ("2026-12-05T10:00:00Z") no longer count as a fact. Until now "on 05.12." turned a plain confirmation into an addendum. Fixed the same way in TypeScript and Go; the shared case file has the cases.
+- `learn_from_attempts` keeps `pruefspur`, `ersetzt`, `ersetzt_durch`, `ersetzt_am`, `ersetzt_grund`, `gilt_bis` and `gilt_ab` when the same writer updates a lesson (a new `ersetzt` or `gilt_ab` still wins). Until now the update dropped them and a replaced lesson could come back. The list of fields that survive an update is one file for both paths, `src/__tests__/fixtures/felder-bleiben.json`, read by a vitest test and a Go test.
+- The API path records a changed outcome (success to failure and back) as `contradiction-resolved` in the audit trail, like the direct path.
+- Not covered: the writer is told apart by `author`. The API takes it from the account (display name or e-mail), the direct path from `git config` or the argument. The same person under two names counts as two writers. The proposal path (review mode) is unchanged. JetBrains still treats a 409 as a failed save. The VS Code extension (0.14.2) and the Obsidian plugin (0.3.2) now drop a refused lesson or skip the note and say why; the GitHub Action warns and goes on.
+- No tool schema change.
+
 ## [0.14.15] – 2026-12-05 — *"Another writer adds to a lesson. Only its author rewrites it."*
 
 - 0.14.14 did not hold in the next Cursor run. Another writer could still replace a lesson as soon as their version carried one fact the stored one lacked. Cursor wrote "Kept max at 20 (4x20=80 of 100)": the 80 is only a calculation, but it counted as new. With it, the outcome change from `partial` to `success` went through too, and the original's caveats ("not verified against telemetry") were gone. A model that retells a lesson almost always adds some detail, so the fact check cannot be made tight.

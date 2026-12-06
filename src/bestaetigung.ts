@@ -57,6 +57,10 @@ export interface TatsachenFelder {
 }
 
 const DATUM = /^(\d{1,2}\.\d{1,2}\.(\d{2,4})?|\d{4}-\d{2}-\d{2}(t[\d:.]+z?)?)$/;
+// Uhrzeit ("08:44", "08:44:28") und ISO-Zeitstempel ("2026-12-05t10:00:00z") sind wie Datumsangaben keine
+// Tatsache. Geprueft wird VOR dem Zerlegen am Doppelpunkt, sonst blieben "08" und "44" als Zahlen stehen.
+const UHRZEIT = /^\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:z|[+-]\d{2}:?\d{2})?$/;
+const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}t\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:z|[+-]\d{2}:?\d{2})?$/;
 const ZAHL_MIT_EINHEIT = /^(\d+(?:[.,]\d+)?)([a-z%]{1,3})$/;
 
 function alsText(x: unknown): string {
@@ -79,11 +83,13 @@ export function tatsachenAus(text: string): Set<string> {
   const menge = new Set<string>();
   const roh = String(text ?? '').toLowerCase();
   for (const stueck of roh.split(/[\s()[\]{}<>,;"'`|*=]+/)) {
+    const ohneRand = stueck.replace(/^[.!?…-]+|[.!?…]+$/g, '');
+    if (UHRZEIT.test(ohneRand) || ISO_ZEIT.test(ohneRand) || DATUM.test(stueck)) continue;
     // "replicas:4" und "max_connections=100" in ihre Teile; ":" in Adressen (http://) bleibt im Pfad.
     const teile = /^[a-z][a-z0-9+.-]*:\/\//.test(stueck) ? [stueck] : stueck.split(':');
     for (const t0 of teile) {
       const t = t0.replace(/^[.!?…-]+|[.!?…]+$/g, '');
-      if (!t || DATUM.test(t)) continue;
+      if (!t || DATUM.test(t) || DATUM.test(t0)) continue;
       if (t.includes('/') || t.includes('\\')) { pfadDazu(menge, t); continue; }
       if (/[a-z0-9]\.[a-z][a-z0-9]{0,5}$/.test(t) && !/^\d/.test(t)) { menge.add(t); continue; }
       if (/\d/.test(t)) {

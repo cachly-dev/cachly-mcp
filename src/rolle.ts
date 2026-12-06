@@ -28,6 +28,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mitgliedDarfSchreiben } from './schluessel-klassen.js';
 import type { Raeume } from './raeume.js';
+import { ergebniswechselText, nachtragText, bestaetigungText } from './fremder-schreiber-text.js';
 
 // ── Rolle ─────────────────────────────────────────────────────────────────
 
@@ -161,7 +162,11 @@ export function rolleImSpeicher(instanceId: string): RollenAuskunft | null {
 
 // ── Fehler der API ───────────────────────────────────────────────────────
 
-export interface ApiFehlerInfo { status?: number; code?: string; role?: string; reason?: string; grund?: string }
+export interface ApiFehlerInfo {
+  status?: number; code?: string; role?: string; reason?: string; grund?: string;
+  /** outcome_change_foreign: das gespeicherte Ergebnis (stored_outcome) und wer es schrieb (by). */
+  gespeichert?: string; von?: string;
+}
 
 /**
  * Haengt Status, Code, Rolle und Grund einer Fehlerantwort an den Fehler, den
@@ -170,13 +175,15 @@ export interface ApiFehlerInfo { status?: number; code?: string; role?: string; 
  */
 export function markiereApiFehler<E>(fehler: E, status: number, koerper: unknown): E {
   if (fehler && typeof fehler === 'object') {
-    const k = (koerper && typeof koerper === 'object' ? koerper : {}) as { code?: unknown; role?: unknown; reason?: unknown; grund?: unknown };
+    const k = (koerper && typeof koerper === 'object' ? koerper : {}) as { code?: unknown; role?: unknown; reason?: unknown; grund?: unknown; stored_outcome?: unknown; by?: unknown };
     Object.assign(fehler as object, {
       apiStatus: status,
       ...(typeof k.code === 'string' ? { apiCode: k.code } : {}),
       ...(typeof k.role === 'string' ? { apiRole: k.role } : {}),
       ...(typeof k.reason === 'string' ? { apiReason: k.reason } : {}),
       ...(typeof k.grund === 'string' ? { apiGrund: k.grund } : {}),
+      ...(typeof k.stored_outcome === 'string' ? { apiGespeichert: k.stored_outcome } : {}),
+      ...(typeof k.by === 'string' ? { apiVon: k.by } : {}),
     });
   }
   return fehler;
@@ -189,7 +196,7 @@ export function markiereApiFehler<E>(fehler: E, status: number, koerper: unknown
  */
 export function apiFehler(e: unknown): ApiFehlerInfo {
   const roh = (e && typeof e === 'object' ? e : {}) as {
-    apiStatus?: unknown; apiCode?: unknown; apiRole?: unknown; apiReason?: unknown; apiGrund?: unknown;
+    apiStatus?: unknown; apiCode?: unknown; apiRole?: unknown; apiReason?: unknown; apiGrund?: unknown; apiGespeichert?: unknown; apiVon?: unknown;
     status?: unknown; code?: unknown; role?: unknown; reason?: unknown; message?: unknown;
   };
   const text = (a: unknown, b: unknown) => (typeof a === 'string' ? a : typeof b === 'string' ? b : undefined);
@@ -203,6 +210,8 @@ export function apiFehler(e: unknown): ApiFehlerInfo {
   const reason = text(roh.apiReason, roh.reason);
   if (reason !== undefined) info.reason = reason;
   if (typeof roh.apiGrund === 'string') info.grund = roh.apiGrund;
+  if (typeof roh.apiGespeichert === 'string') info.gespeichert = roh.apiGespeichert;
+  if (typeof roh.apiVon === 'string') info.von = roh.apiVon;
   if (info.status === undefined) {
     const m = /\((\d{3})\)|error (\d{3})/.exec(String(roh.message ?? ''));
     if (m) info.status = Number(m[1] ?? m[2]);
@@ -430,9 +439,15 @@ export interface LernAnfrage {
   author?: string;
   visibility?: string;
   group?: string;
+  /** Warum die Fassung aendert oder bestaetigt (optional, landet im audit_trail). */
+  grund?: string;
 }
 
-interface LernAntwort { ok?: boolean; topic?: string; proposed?: boolean; room?: string; geschwaerzt?: unknown; tuersteher?: unknown }
+interface LernAntwort {
+  ok?: boolean; topic?: string; proposed?: boolean; room?: string; geschwaerzt?: unknown; tuersteher?: unknown;
+  /** update | bestaetigung | nachtrag (API ab 0.14.16; fehlt bei aelteren Servern = update). */
+  art?: string; neu?: unknown; by?: string; verified_at?: string;
+}
 
 function rolleAusFehler(e: unknown, ersatz: string): string {
   const f = apiFehler(e);
@@ -471,6 +486,9 @@ export async function lerneUeberApi(
         `Gruppen setzt der Besitzer oder ein Admin unter ${ROLLEN_SEITE}.`,
       ].join('\n');
     }
+    if (f.status === 409 && f.code === 'outcome_change_foreign') {
+      return ergebniswechselText(anfrage.topic, f.gespeichert ?? 'unknown', anfrage.outcome, f.von ?? 'another writer');
+    }
     if (f.status === 409 && f.code === 'topic_exists_team') {
       return `⚠️ Nicht gespeichert: Das Thema \`${anfrage.topic}\` gibt es schon als Team-Lektion. Bitte einen anderen Namen waehlen.`;
     }
@@ -492,6 +510,16 @@ export async function lerneUeberApi(
       `An org owner/admin can approve or reject it in the dashboard under **Team → Review**.`,
       `Until approved it will NOT surface in \`smart_recall\` / \`team_recall\`.`,
     ].join('\n');
+  }
+  // Ein anderer Schreiber ersetzt nie (bestaetigung.ts): dieselben Saetze wie der Direktweg.
+  if (antwort?.art === 'nachtrag' || antwort?.art === 'bestaetigung') {
+    const wer = antwort.by || 'another writer';
+    const tag = (antwort.verified_at ?? '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    if (antwort.art === 'nachtrag') {
+      const neu = Array.isArray(antwort.neu) ? antwort.neu.filter((x): x is string => typeof x === 'string') : [];
+      return nachtragText(thema, wer, neu, tag);
+    }
+    return bestaetigungText(thema, wer, tag);
   }
   const raum = antwort?.room === 'private' ? ' in your private room' : antwort?.room === 'group' ? ` in the room of group \`${anfrage.group ?? ''}\`` : '';
   return [

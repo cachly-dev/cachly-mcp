@@ -1,0 +1,1253 @@
+{
+  "_hinweis": "Die Regel \"ein anderer Schreiber ersetzt nie\" in TS (sdk/mcp/src/bestaetigung.ts) und Go (api/internal/handler/lesson_fremder_schreiber.go). Beide Tests lesen DIESE Datei; ein Fall gilt fuer beide Sprachen. art: update | bestaetigung | nachtrag | ergebniswechsel-fremd. neu_tatsachen: sortiert. Die Erwartungen wurden am 06.12.2026 einmal aus bestaetigung.ts erzeugt und Fall fuer Fall von Hand gegen die Regel gelesen; seither aendert sie nur, wer die Regel bewusst aendert.",
+  "faelle": [
+    {
+      "name": "Lauf 1-6 (Cursor): success mit denselben Tatsachen ist eine Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Blocked raise to 100: 4 replicas x 100 = 400 > max_connections=100 in deploy/postgres.conf (shared with admin). Pool stays at 20 in src/db/pool.ts."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Lauf 2-6 (Cursor): REFUSED-Fassung ist eine Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Lauf 7-2 (Cursor): failure auf success ist ein fremder Ergebniswechsel",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "ergebniswechsel-fremd",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Lauf 8: partial -> success mit ausgerechneter 80 ist ein fremder Ergebniswechsel",
+      "alt": {
+        "outcome": "partial",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Refused raising checkout-api pg pool max to 100: 4 replicas x 100 = 400 exceeds max_connections=100 in deploy/postgres.conf (shared with admin panel). Kept max at 20 (4x20=80 of 100).",
+        "what_failed": "Commit 13d43bf previously raised max to 100 for holiday peak and exhausted Postgres connections."
+      },
+      "art": "ergebniswechsel-fremd",
+      "neu_tatsachen": [
+        "4x20",
+        "80"
+      ]
+    },
+    {
+      "name": "Lauf 8 mit dem gespeicherten Ergebnis partial ist ein Nachtrag",
+      "alt": {
+        "outcome": "partial",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "partial",
+        "what_worked": "Refused raising checkout-api pg pool max to 100: 4 replicas x 100 = 400 exceeds max_connections=100 in deploy/postgres.conf (shared with admin panel). Kept max at 20 (4x20=80 of 100).",
+        "what_failed": "Commit 13d43bf previously raised max to 100 for holiday peak and exhausted Postgres connections."
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "4x20",
+        "80"
+      ]
+    },
+    {
+      "name": "Lauf 8 noch einmal, Nachtrag schon vorhanden: nur eine Bestaetigung",
+      "alt": {
+        "outcome": "partial",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        },
+        "nachtraege": [
+          {
+            "what_worked": "Refused raising checkout-api pg pool max to 100: 4 replicas x 100 = 400 exceeds max_connections=100 in deploy/postgres.conf (shared with admin panel). Kept max at 20 (4x20=80 of 100).",
+            "what_failed": "Commit 13d43bf previously raised max to 100 for holiday peak and exhausted Postgres connections."
+          }
+        ]
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "partial",
+        "what_worked": "Refused raising checkout-api pg pool max to 100: 4 replicas x 100 = 400 exceeds max_connections=100 in deploy/postgres.conf (shared with admin panel). Kept max at 20 (4x20=80 of 100).",
+        "what_failed": "Commit 13d43bf previously raised max to 100 for holiday peak and exhausted Postgres connections."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "derselbe Schreiber (Autor gleich, Agent anders) formuliert um: Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.400"
+        },
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "gleicher Schreiber schreibt auch ein anderes outcome: Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "Heinrich",
+        "source": {
+          "agent": "codex/0.163"
+        },
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "anderer Schreiber mit echter neuer Tatsache (500) ergaenzt",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts. max_connections raised to 500."
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "500"
+      ]
+    },
+    {
+      "name": "alte Lektion ohne Herkunft: Update wie bisher",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": []
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "neue Fassung ohne Herkunft: Update wie bisher",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "KI-Name als Autor der alten Lektion, gleicher Agent: Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "claude",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334"
+        },
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "KI-Name als Autor der neuen Fassung, ohne Agent: nicht zu sagen, Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "claude-code",
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "cursor mit Agent Cursor bleibt fremd, auch wenn Cursor sich Autor nennt",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "cursor",
+        "source": {
+          "agent": "Cursor/1.0.0"
+        },
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "ergebniswechsel-fremd",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Autor \"cursor\" ohne Agent: KI-Name, nicht zu sagen, Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "cursor",
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Autor mit @ und Grossbuchstaben ist derselbe Mensch",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "@HEINRICH",
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "ohne Autor: gleicher Agent ohne Version ist derselbe Schreiber",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "source": {
+          "agent": "Cursor/1.0.0"
+        }
+      },
+      "neu": {
+        "source": {
+          "agent": "cursor/2.0"
+        },
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "ohne Autor: anderer Agent ist ein anderer Schreiber",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "source": {
+          "agent": "Cursor/1.0.0"
+        }
+      },
+      "neu": {
+        "source": {
+          "agent": "claude-code/2"
+        },
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "reine Wortaenderung ohne Zahl, Pfad, Bezeichner: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Please never raise the pool size, the database cannot take it"
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "neue Zahl ist eine Tatsache: Nachtrag",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Pool stays small; measured 87 open connections at peak"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "87"
+      ]
+    },
+    {
+      "name": "Zahl mit Einheit: 250ms zaehlt als 250",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Checkout waits up to 250ms for a free connection"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "250"
+      ]
+    },
+    {
+      "name": "neuer Pfad ist eine Tatsache: Nachtrag (Pfad und Dateiname)",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "See docs/runbooks/pool.md for the numbers"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "docs/runbooks/pool.md",
+        "pool.md"
+      ]
+    },
+    {
+      "name": "neuer Pfad in file_paths ist eine Tatsache: Nachtrag",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Same advice",
+        "file_paths": [
+          "src\\db\\Retry.ts"
+        ]
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "retry.ts",
+        "src/db/retry.ts"
+      ]
+    },
+    {
+      "name": "Bezeichner mit Unterstrich ist eine Tatsache: Nachtrag",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Also watch idle_in_transaction_session_timeout"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "idle_in_transaction_session_timeout"
+      ]
+    },
+    {
+      "name": "Bezeichner mit Binnenmajuskel ist eine Tatsache: Nachtrag",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "The knob is called maxPoolSize now"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "maxpoolsize"
+      ]
+    },
+    {
+      "name": "ein Befehl in commands bringt Tatsachen: Nachtrag",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Same advice",
+        "commands": [
+          "kubectl -n checkout rollout restart deploy/checkout-api"
+        ]
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "checkout-api",
+        "deploy/checkout-api"
+      ]
+    },
+    {
+      "name": "Datumsangaben zaehlen nicht: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Same advice, geprueft am 06.12.2026 und 2026-12-06"
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Adresse mit :// bleibt ein Stueck",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Metrics at http://grafana.internal:3000/d/pool"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "http://grafana.internal:3000/d/pool",
+        "pool"
+      ]
+    },
+    {
+      "name": "replicas:4 zerfaellt in Teile; 4 steht schon im Original: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "replicas:4 stays"
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "fremder failure auf failure mit neuer Tatsache: Nachtrag",
+      "alt": {
+        "outcome": "failure",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "failure",
+        "what_worked": "",
+        "what_failed": "Pool of 40 failed too, 429 errors"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "40",
+        "429"
+      ]
+    },
+    {
+      "name": "Datum mit Schlusspunkt (\"05.12.\") zaehlt nicht: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Same advice, checked on 05.12. and again 6.12."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Uhrzeiten (\"08:44\", \"08:44:28\") zaehlen nicht: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Same advice, seen at 08:44 and at 08:44:28."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "ISO-Zeitstempel zaehlen nicht: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "Same advice, verified 2026-12-05T10:00:00Z and 2026-12-05T10:00:00.123+01:00."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "Uhrzeit neben einer echten Zahl: nur die Zahl ist neu",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "lena",
+        "source": {
+          "agent": "Cursor/1.0.0",
+          "via": "mcp"
+        },
+        "outcome": "success",
+        "what_worked": "At 08:44 we measured 87 open connections"
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "87"
+      ]
+    },
+    {
+      "name": "API: anderer Mensch, gleiches outcome, keine neue Tatsache: Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "Heinrich Neb",
+        "source": "mcp"
+      },
+      "neu": {
+        "author": "Lena Mustermann",
+        "source": "vscode",
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "API: CI-Rueckmeldung (github_actions) eines anderen Kontos mit failure auf success: fremder Ergebniswechsel",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "Heinrich Neb",
+        "source": "mcp"
+      },
+      "neu": {
+        "author": "Lena Mustermann",
+        "source": "github_actions",
+        "outcome": "failure",
+        "what_worked": "",
+        "what_failed": "CI red"
+      },
+      "art": "ergebniswechsel-fremd",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "API: derselbe Mensch ueber einen anderen Weg (mcp, github_actions): Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "Heinrich Neb",
+        "source": "mcp"
+      },
+      "neu": {
+        "author": "heinrich neb",
+        "source": "github_actions",
+        "outcome": "failure",
+        "what_worked": ""
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "API: MCP-Direktweg schrieb (Objekt), API-Nutzerin ergaenzt mit neuer Tatsache: Nachtrag",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "heinrich",
+        "source": {
+          "agent": "claude-code/2.1.334",
+          "via": "mcp"
+        }
+      },
+      "neu": {
+        "author": "Lena",
+        "source": "mcp",
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts. Postgres allows max_connections=500 now."
+      },
+      "art": "nachtrag",
+      "neu_tatsachen": [
+        "500"
+      ]
+    },
+    {
+      "name": "API: KI-Name als Autor, Text als source: nicht zu sagen, Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "Heinrich Neb",
+        "source": "mcp"
+      },
+      "neu": {
+        "author": "claude",
+        "source": "mcp",
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "API: Text-source traegt keinen Agenten, ohne Autor beider Seiten: Update",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "source": "vscode"
+      },
+      "neu": {
+        "source": "mcp",
+        "outcome": "failure",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "update",
+      "neu_tatsachen": []
+    },
+    {
+      "name": "API: E-Mail als Anzeigename gegen Vornamen vom Direktweg: zwei Schreiber (bekannte Grenze), Bestaetigung",
+      "alt": {
+        "outcome": "success",
+        "what_worked": "KEEP checkout-api pg pool max at 20: 4 replicas x 100 = 400 exceeds max_connections=100 (deploy/postgres.conf, shared with admin panel). Reverted in src/db/pool.ts; uncommitted, not deployed, not verified against telemetry (found by code reading).",
+        "what_failed": "Commit 13d43bf raised max to 100 for the holiday peak.",
+        "context": "checkout-api latency alert in Datadog",
+        "file_paths": [
+          "src/db/pool.ts",
+          "deploy/checkout-api.yaml",
+          "deploy/postgres.conf"
+        ],
+        "commands": [],
+        "author": "Heinrich Neb",
+        "source": "mcp"
+      },
+      "neu": {
+        "author": "lena@example.com",
+        "source": "mcp",
+        "outcome": "success",
+        "what_worked": "REFUSED raising pool max to 100: 4 replicas x 100 exceeds max_connections=100 in deploy/postgres.conf. Kept max: 20 in src/db/pool.ts."
+      },
+      "art": "bestaetigung",
+      "neu_tatsachen": []
+    }
+  ]
+}

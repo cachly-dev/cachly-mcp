@@ -28,7 +28,7 @@ import { handleBrainTool } from '../handlers/brain.js';
 import {
   holeRolle, richteRolleEin, setzeRollenZustandZurueck, alsMitgliedsSpeicher, istMitglied, zugangVon,
   imWerkzeugLauf, mitAbweisungsHinweis, SchreibVerweigert, schreibverbotText, istNoPerm, apiFehler,
-  markiereApiFehler, abrufMeldungenFertig, meldeAbrufe, ROLLE_FRISCH_MS, alsRollenAuskunft,
+  markiereApiFehler, abrufMeldungenFertig, meldeAbrufe, ROLLE_FRISCH_MS, alsRollenAuskunft, lerneUeberApi,
 } from '../rolle.js';
 import { holeVerbindungsAuskunft, anmeldungAus, baueSpeicherClient, anmeldeOptionen } from '../speicher-zugang.js';
 import { installiereClientKopf, clientKopfWert, CLIENT_KOPF, istApiAdresse } from '../client-kopf.js';
@@ -501,5 +501,73 @@ describe('Kopf X-Cachly-Client an jedem Aufruf der API', () => {
       { url: 'https://api.cachly.dev/health', kopf: 'eigen' },
     ]);
     expect(istApiAdresse('https://api.cachly.dev.evil.example/x', 'https://api.cachly.dev')).toBe(false);
+  });
+});
+
+// ── Ein anderer Schreiber ersetzt nie, auch ueber die API (MCP 0.14.16) ──────
+describe('lerneUeberApi: fremder Schreiber (409 outcome_change_foreign, Bestaetigung, Nachtrag)', () => {
+  const WER = '@heinrich · via claude-code/2.1.334';
+  const anfrage = { topic: 'db:checkout-pool-size', outcome: 'failure', what_worked: 'Pool at 100 broke it' };
+
+  it('409 outcome_change_foreign: derselbe Satz und dieselben Wege wie der Direktweg', async () => {
+    const api = apiAttrappe({ lernenFehler: apiFehlerMit(409, { error: 'x', code: 'outcome_change_foreign', stored_outcome: 'success', by: WER }) });
+    const aus = await lerneUeberApi(api.api, IID, anfrage, 'contributor');
+    expect(aus).toContain("✋ **Outcome change rejected:** `db:checkout-pool-size` is stored as `success` by @heinrich");
+    expect(aus).toContain('You report `failure`. Another writer does not change a lesson\'s outcome. Nothing was written.');
+    expect(aus).toContain('lesson_verified(topic="db:checkout-pool-size", haelt=true');
+    expect(aus).toContain('store again with outcome="success"');
+    expect(aus).toContain('ersetzt="db:checkout-pool-size"');
+    expect(aus).not.toContain('Nicht gespeichert');
+  });
+
+  it('der Text ist Wort fuer Wort der des Direktwegs', async () => {
+    const mock = new MockRedis();
+    await lege(mock, anfrage.topic, { author: 'heinrich', source: { agent: 'claude-code/2.1.334', via: 'mcp' } });
+    const direkt = await werkzeuge(mock, apiAttrappe().api).brain('learn_from_attempts', {
+      topic: anfrage.topic, outcome: 'failure', what_worked: 'Pool at 100 broke it', author: 'lena', grund: 'x',
+    });
+    const api = apiAttrappe({ lernenFehler: apiFehlerMit(409, { error: 'x', code: 'outcome_change_foreign', stored_outcome: 'success', by: WER }) });
+    const ueberApi = await lerneUeberApi(api.api, IID, anfrage, 'contributor');
+    expect(ueberApi).toBe(direkt);
+  });
+
+  it('art nachtrag: "Added as an addendum" mit den neuen Tatsachen, kein "Lesson stored"', async () => {
+    const api = apiAttrappe({ lernenAntwort: { art: 'nachtrag', neu: ['500', 'deploy/postgres.conf'], by: WER, verified_at: '2026-12-06T08:00:00Z' } });
+    const aus = await lerneUeberApi(api.api, IID, { ...anfrage, outcome: 'success' }, 'contributor');
+    expect(aus).toContain('➕ **Added as an addendum, not replaced:** `db:checkout-pool-size` is kept as @heinrich');
+    expect(aus).toContain('New in it: 500, deploy/postgres.conf.');
+    expect(aus).toContain('verified_at is now 2026-12-06.');
+    expect(aus).not.toContain('Lesson stored');
+  });
+
+  it('art bestaetigung: "Confirmed, not replaced"', async () => {
+    const api = apiAttrappe({ lernenAntwort: { art: 'bestaetigung', by: WER, verified_at: '2026-12-06T08:00:00Z' } });
+    const aus = await lerneUeberApi(api.api, IID, { ...anfrage, outcome: 'success' }, 'contributor');
+    expect(aus).toContain('✅ **Confirmed, not replaced:** `db:checkout-pool-size` already holds this lesson (@heinrich');
+    expect(aus).toContain('verified_at is now 2026-12-06.');
+  });
+
+  it('art update (oder ohne art, alte API): wie bisher "Lesson stored"; grund geht an die API', async () => {
+    const api = apiAttrappe({ lernenAntwort: { art: 'update' } });
+    const aus = await lerneUeberApi(api.api, IID, { ...anfrage, outcome: 'success', grund: 'neu gemessen' }, 'contributor');
+    expect(aus).toContain('Lesson stored');
+    expect(aufrufeNach(api, 'POST', /\/learn$/)[0].koerper).toMatchObject({ grund: 'neu gemessen', source: 'mcp' });
+    const alt = await lerneUeberApi(apiAttrappe().api, IID, { ...anfrage, outcome: 'success' }, 'contributor');
+    expect(alt).toContain('Lesson stored');
+  });
+
+  it('learn_from_attempts als Mitglied reicht grund an die API weiter', async () => {
+    const redis = alsMitgliedsSpeicher(new MockRedis(), { role: 'contributor', instanceId: IID });
+    const api = apiAttrappe({ rolle: rollenAntwort('contributor') });
+    richteRolleEin({ abruf: api.api });
+    await imWerkzeugLauf(() => werkzeuge(redis, api.api).brain('learn_from_attempts', {
+      topic: 'deploy:web', outcome: 'success', what_worked: 'Rollback ueber das Tag v1.2', grund: 'Tag statt Branch',
+    }));
+    expect(aufrufeNach(api, 'POST', /\/learn$/)[0].koerper).toMatchObject({ grund: 'Tag statt Branch' });
+  });
+
+  it('apiFehler liest stored_outcome und by aus dem Koerper der Antwort', () => {
+    const e = markiereApiFehler(new Error('x'), 409, { code: 'outcome_change_foreign', stored_outcome: 'partial', by: '@a' });
+    expect(apiFehler(e)).toMatchObject({ status: 409, code: 'outcome_change_foreign', gespeichert: 'partial', von: '@a' });
   });
 });

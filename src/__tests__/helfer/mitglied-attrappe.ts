@@ -137,11 +137,15 @@ export interface ApiAttrappe {
   lernenVerboten?: string;
   /** POST /learn antwortet mit proposed:true. */
   vorschlag?: boolean;
+  /** POST /learn wirft diesen Fehler (z. B. 409 outcome_change_foreign). */
+  lernenFehler?: Error;
+  /** POST /learn antwortet zusaetzlich mit diesen Feldern (art, neu, by, verified_at). */
+  lernenAntwort?: Record<string, unknown>;
 }
 
 export function apiFehlerMit(status: number, koerper: Record<string, unknown> = {}): Error {
   const e = new Error(`cachly API error ${status}: ${String(koerper.error ?? 'fehler')}`);
-  Object.assign(e, { apiStatus: status, ...(koerper.code ? { apiCode: koerper.code } : {}), ...(koerper.role ? { apiRole: koerper.role } : {}), ...(koerper.reason ? { apiReason: koerper.reason } : {}) });
+  Object.assign(e, { apiStatus: status, ...(koerper.code ? { apiCode: koerper.code } : {}), ...(koerper.role ? { apiRole: koerper.role } : {}), ...(koerper.reason ? { apiReason: koerper.reason } : {}), ...(koerper.stored_outcome ? { apiGespeichert: koerper.stored_outcome } : {}), ...(koerper.by ? { apiVon: koerper.by } : {}) });
   return e;
 }
 
@@ -162,6 +166,8 @@ export function apiAttrappe(start: Partial<Omit<ApiAttrappe, 'api' | 'aufrufe'>>
     rolle: start.rolle === undefined ? rollenAntwort('contributor') : start.rolle,
     lernenVerboten: start.lernenVerboten,
     vorschlag: start.vorschlag,
+    lernenFehler: start.lernenFehler,
+    lernenAntwort: start.lernenAntwort,
     api: async <T>(pfad: string, optionen?: RequestInit): Promise<T> => {
       const methode = (optionen?.method ?? 'GET').toUpperCase();
       const koerper = typeof optionen?.body === 'string' ? JSON.parse(optionen.body) : undefined;
@@ -174,8 +180,9 @@ export function apiAttrappe(start: Partial<Omit<ApiAttrappe, 'api' | 'aufrufe'>>
         if (a.lernenVerboten) {
           throw apiFehlerMit(403, { error: `your role in this brain (${a.lernenVerboten}) does not allow this`, code: `role_${a.lernenVerboten}`, role: a.lernenVerboten });
         }
+        if (a.lernenFehler) throw a.lernenFehler;
         const k = koerper as { topic?: string };
-        return { ok: true, topic: k?.topic, ...(a.vorschlag ? { proposed: true } : {}) } as T;
+        return { ok: true, topic: k?.topic, ...(a.vorschlag ? { proposed: true } : {}), ...(a.lernenAntwort ?? {}) } as T;
       }
       if (methode === 'POST' && /\/lessons\/confirm$/.test(pfad)) {
         const r = String((a.rolle as { role?: string } | null)?.role ?? '');

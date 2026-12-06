@@ -1,0 +1,39 @@
+{
+  "_hinweis": "Die Felder, die ein Update des GLEICHEN Schreibers ueberleben, auf beiden Wegen: MCP-Direktweg (sdk/mcp/src/handlers/brain.ts, update-felder.ts) und API-Weg (api/internal/handler/lesson_ueberlagern.go). Der vitest-Test felder-bleiben.test.ts und der Go-Test lesson_felder_bleiben_test.go bauen aus `vorfassung` eine gespeicherte Lektion, machen ein Update desselben Schreibers (author heinrich) und pruefen, dass jedes Feld aus `bleiben` unveraendert da ist. Neues Feld, das ein Update ueberleben soll: hier in vorfassung UND in bleiben eintragen, dann in beiden Sprachen umsetzen.",
+  "vorfassung": {
+    "topic": "db:felder-bleiben",
+    "outcome": "success",
+    "what_worked": "KEEP pool at 20: 4 replicas x 100 = 400 > max_connections=100",
+    "what_failed": "",
+    "context": "",
+    "severity": "major",
+    "file_paths": ["src/db/pool.ts"],
+    "commands": [],
+    "tags": ["db"],
+    "author": "heinrich",
+    "source": { "agent": "claude-code/2.1.334", "via": "mcp" },
+    "recall_count": 7,
+    "last_recalled_at": "2026-12-01T10:00:00.000Z",
+    "ts": "2026-12-05T10:00:00.000Z",
+    "verified_at": "2026-12-05T10:00:00.000Z",
+    "confidence": 1,
+    "version": 3,
+    "search_questions": ["how big is the checkout pool"],
+    "gilt_fuer": ["next@<15"],
+    "gilt_ab": "2026-11-01T00:00:00.000Z",
+    "laeuft_ab": "2027-01-01",
+    "gilt_bis": "2026-12-05T11:00:00.000Z",
+    "ersetzt": "db:alter-pool",
+    "ersetzt_durch": "db:neuer-pool",
+    "ersetzt_am": "2026-12-05T11:00:00.000Z",
+    "ersetzt_grund": "Pool wurde neu gemessen",
+    "pruefspur": [{ "topic": "db:felder-bleiben", "haelt": true, "ts": "2026-12-04T10:00:00.000Z", "geprueft_mit": "npm test" }],
+    "nachtraege": [{ "ts": "2026-12-05T12:00:00.000Z", "by": "@lena", "what_worked": "alter Nachtrag 77", "neu": ["77"] }],
+    "authors": ["heinrich", "lena"],
+    "audit_trail": [{ "ts": "2026-12-05T10:00:00.000Z", "action": "updated", "prev_outcome": "partial", "grund": "Zahl nach vorn", "by": "@heinrich via claude-code/2.1.334" }]
+  },
+  "bleiben": [
+    "pruefspur", "ersetzt", "ersetzt_durch", "ersetzt_am", "ersetzt_grund", "gilt_bis", "gilt_ab",
+    "gilt_fuer", "laeuft_ab", "nachtraege", "authors", "recall_count", "last_recalled_at", "search_questions"
+  ]
+}

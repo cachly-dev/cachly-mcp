@@ -12,6 +12,8 @@ import { kurzfassenHinweis } from '../antwort-hinweis.js';
 import { inSaetze } from '../saetze.js';
 import { pruefeMeldung, wendeAn, type Pruefmeldung } from '../pruefung-melden.js';
 import { updateArt, mitNachtrag, mitAutor, nachtragBlock } from '../bestaetigung.js';
+import { bleibtBeimUpdate } from '../update-felder.js';
+import { ergebniswechselText, nachtragText, bestaetigungText } from '../fremder-schreiber-text.js';
 import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
          ckgUpsertServiceNode } from '../ckg.js';
@@ -1358,6 +1360,7 @@ async function handleBrainToolInner(
             `Ohne \`visibility\`/\`group\` erneut speichern, wenn sie das ganze Team sehen soll.`,
           ].join('\n');
         }
+        const apiGrund = String(grund || (geprueft as { reason?: unknown }).reason || '').trim();
         const gespeichert = await lerneUeberApi(apiFetch, instance_id, {
           topic, outcome, what_worked, what_failed, context: ctx, severity,
           file_paths: Array.isArray(file_paths) ? file_paths : [],
@@ -1366,6 +1369,7 @@ async function handleBrainToolInner(
           ...(autorFeld ? { author: autorFeld } : {}),
           ...(!teamweit ? { visibility, ...(group ? { group } : {}) } : {}),
           ...(suchfragen !== undefined ? { search_questions: suchfragen } : {}),
+          ...(apiGrund ? { grund: apiGrund } : {}),
         }, rolleFuer(redis));
         raumZwischenspeicher.delete(redis);
         return gespeichert;
@@ -1442,14 +1446,7 @@ async function handleBrainToolInner(
           .replace('👤 **Source:** ', '');
         const gespeichert = String(vorhanden.outcome);
         if (urteil.art === 'ergebniswechsel-fremd') {
-          return [
-            `✋ **Outcome change rejected:** \`${topic}\` is stored as \`${gespeichert}\` by ${wer}. You report \`${outcome}\`. Another writer does not change a lesson's outcome. Nothing was written.`,
-            ``,
-            `- You checked it and it holds: lesson_verified(topic="${topic}", haelt=true, geprueft_mit="<the command you ran>").`,
-            `- It no longer holds: lesson_verified(topic="${topic}", haelt=false, befund="<what you saw instead>").`,
-            `- To add what you found: store again with outcome="${gespeichert}". It is kept as an addendum under the lesson, with your name.`,
-            `- To replace it: store a NEW topic with ersetzt="${topic}".`,
-          ].join('\n');
+          return ergebniswechselText(topic, gespeichert, String(outcome), wer);
         }
         if (urteil.art === 'bestaetigung' || urteil.art === 'nachtrag') {
           const neu = wendeAn(vorhanden, { topic, haelt: true, ts });
@@ -1482,19 +1479,9 @@ async function handleBrainToolInner(
           await meldeBestandsAenderung(redis);
           if (!istMehrmandant()) trageInBestandEin(instance_id, [neu as EinblendLektion]);
           if (urteil.art === 'nachtrag') {
-            return [
-              `➕ **Added as an addendum, not replaced:** \`${topic}\` is kept as ${wer} wrote it. Your version is stored under it, with your name. New in it: ${urteil.neu.slice(0, 8).join(', ')}.`,
-              `Counted as a confirmation too: text, outcome and author stay; verified_at is now ${ts.slice(0, 10)}.`,
-              ``,
-              `To replace the lesson instead, store a NEW topic with ersetzt="${topic}".`,
-            ].join('\n');
+            return nachtragText(topic, wer, urteil.neu, ts.slice(0, 10));
           }
-          return [
-            `✅ **Confirmed, not replaced:** \`${topic}\` already holds this lesson (${wer}), and your version adds no new fact (number, file, command or error message).`,
-            `Counted as a confirmation: text, outcome and author stay; verified_at is now ${ts.slice(0, 10)}.`,
-            ``,
-            `To add something, store it again with what is new: the number, file, command or error message the stored version lacks. It is kept as an addendum under the lesson.`,
-          ].join('\n');
+          return bestaetigungText(topic, wer, ts.slice(0, 10));
         }
       }
       if (existingRaw && !warumZeile) {
@@ -1519,6 +1506,8 @@ async function handleBrainToolInner(
       // des Urhebers (Befund E): sie sind nicht seine, er ersetzt nur seine.
       let vorherNachtraege: unknown[] | undefined;
       let vorherAutoren: string[] | undefined;
+      // Felder, die ein Update des gleichen Schreibers ueberleben (update-felder.ts).
+      let vorherBleibt: Record<string, unknown> = {};
       if (existingRaw) {
         try {
           const prev = JSON.parse(existingRaw) as {
@@ -1532,6 +1521,7 @@ async function handleBrainToolInner(
             authors?: unknown;
             audit_trail?: Array<{ ts: string; action: string; prev_outcome?: string; grund?: string }>;
           };
+          vorherBleibt = bleibtBeimUpdate(prev as Record<string, unknown>);
           if (Array.isArray(prev.nachtraege) && prev.nachtraege.length > 0) vorherNachtraege = prev.nachtraege;
           if (Array.isArray(prev.authors) && prev.authors.length > 1) vorherAutoren = prev.authors.filter((a): a is string => typeof a === 'string');
           giltFuer = loeseGiltFuerAuf(giltFuerEingabe, prev.gilt_fuer);
@@ -1654,6 +1644,9 @@ async function handleBrainToolInner(
         visibility,
         recall_count: recallCount,
         ...(lastRecalledAt ? { last_recalled_at: lastRecalledAt } : {}),
+        // Pruefspur und Ersetzungs-Verweise der Vorfassung bleiben (update-felder.ts); ein neu
+        // uebergebenes gilt_ab oder `ersetzt` ueberschreibt sie weiter unten.
+        ...vorherBleibt,
         // Karte 4l030ay5xtj9 (Mads Hansen): ab wann die TATSACHE gilt —
         // etwas anderes als ts (wann sie aufgeschrieben wurde). Fehlt das
         // Feld, gilt ts. AUSDRUECKLICH KEIN Verfall: Alter im Ranking riss
