@@ -14,7 +14,7 @@ const einstieg = join(hier, '..', 'index.ts');
  * ab, deren Faehigkeit nicht angekuendigt ist. Ein Test, der die Funktion
  * direkt aufruft, haette den Fehler nie gesehen und trotzdem gruen gemeldet.
  */
-async function frage(methoden: string[]): Promise<Map<number, any>> {
+async function frage(methoden: string[], params: Record<string, unknown> = {}): Promise<Map<number, any>> {
   const zeilen = [
     JSON.stringify({
       jsonrpc: '2.0',
@@ -26,13 +26,13 @@ async function frage(methoden: string[]): Promise<Map<number, any>> {
         clientInfo: { name: 'test', version: '1' },
       },
     }),
-    ...methoden.map((m, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, method: m, params: {} })),
+    ...methoden.map((m, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, method: m, params })),
   ];
 
   const kind = spawn(process.execPath, [require.resolve('tsx/cli'), einstieg], {
     // Ohne Anmeldung starten: die drei Listen-Methoden brauchen keine, und so
     // misst der Test den Server, nicht das Netz.
-    env: { ...process.env, CACHLY_JWT: '' },
+    env: { ...process.env, CACHLY_JWT: '', CACHLY_API_KEY: '', CACHLY_API_URL: 'http://127.0.0.1:9' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
@@ -84,6 +84,18 @@ describe('leere Listen statt "Method not found"', () => {
 
       expect(a.get(3)?.error, 'prompts/list meldet weiter einen Fehler').toBeUndefined();
       expect(a.get(3)?.result?.prompts).toEqual([]);
+    },
+    60000
+  );
+
+  // Seit 0.14.22 liefert prompts/list die Prompts des Kontos. Ohne Schluessel
+  // (und mit unerreichbarer API) bleibt es leer, und prompts/get kennt nichts.
+  it(
+    'ohne Schluessel: prompts/list leer, prompts/get ein Fehler InvalidParams (-32602)',
+    async () => {
+      const a = await frage(['prompts/list', 'prompts/get'], { name: 'gibt-es-nicht' });
+      expect(a.get(1)?.result?.prompts).toEqual([]);
+      expect(a.get(2)?.error?.code).toBe(-32602);
     },
     60000
   );

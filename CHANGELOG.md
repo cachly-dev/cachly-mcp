@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.22] – 2026-12-07 — *"Your prompts and skills from the dashboard show up in your AI tool."*
+
+- `prompts/list` and `prompts/get` now return the prompts and skills you keep in the dashboard (Team > Prompts): your own entries plus the approved entries of the organization that owns the Brain. In Claude Code an entry appears as `/mcp__cachly__<name>`; other AI tools that read MCP prompts show it in their prompt list. There is no new tool.
+- `prompts/get` returns the stored text unchanged as one user message. An unknown name gives the MCP error `InvalidParams`.
+- The call to `GET /api/v1/instances/<id>/prompts` waits at most 4 s and never throws. Without a key, without a Brain, on an error, on a timeout or on broken JSON the list stays empty, as before. With the remote server (HTTP) only the signed-in user's own key is used, never the server's.
+- `apiFetch` now honors a `signal` that the caller passes in.
+
 ## [0.14.21] – 2026-12-07 — *"Grok Build gets the briefing and the lessons too."*
 
 - `init --editor grok` (and `setup`, `autopilot` when Grok Build is found) now writes `.grok/hooks/cachly.json` with `SessionStart`, `UserPromptSubmit` and `PreToolUse`. Grok shows the model only what a `PreToolUse` hook returns as `additionalContext`; it drops what `SessionStart` and `UserPromptSubmit` return. So those two compute the briefing and the lessons for the prompt and keep them for the session, and the next tool call delivers them, once. Before a file-writing tool (`search_replace`, `write`, `hashline_edit`) the lessons for that file come along.

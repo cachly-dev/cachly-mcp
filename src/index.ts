@@ -58,6 +58,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   CallToolRequestSchema,
   ErrorCode,
+  GetPromptRequestSchema,
   ListPromptsRequestSchema,
   ListResourceTemplatesRequestSchema,
   ListResourcesRequestSchema,
@@ -1084,7 +1085,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
   const timeoutMs = Number(process.env.CACHLY_API_TIMEOUT_MS ?? 15_000);
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: options.signal ?? AbortSignal.timeout(timeoutMs),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${schluessel}`,
@@ -1111,6 +1112,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
 }
 
 import { handleBrainTool } from './handlers/brain.js';
+import { alsListe, alsNachricht, holePrompts } from './prompts-ausliefern.js';
 import { holeRegeln, regelAbrufMitFetch, regelAnweisungsZeile, regelHinweisEinmal, regelStandImSpeicher, REGEL_FRISCH_MS, type RegelAbruf } from './firmenregeln.js';
 import { handleContextTool } from './handlers/context.js';
 import { handleInstanceTool } from './handlers/instances.js';
@@ -2270,8 +2272,21 @@ async function listResourcesHandler() {
 async function listResourceTemplatesHandler() {
   return { resourceTemplates: [] };
 }
+/**
+ * Prompts und Skills aus dem Dashboard (prompts-ausliefern.ts). Schluessel und
+ * Instanz kommen aus jwt() und standardInstanz(): im HTTP-Betrieb nur aus dem
+ * angemeldeten Mandanten, nie aus dem eigenen Schluessel des Servers.
+ */
+async function holeDashboardPrompts() {
+  return holePrompts(jwt(), standardInstanz(), (pfad, signal) => apiFetch<unknown>(pfad, { signal }));
+}
 async function listPromptsHandler() {
-  return { prompts: [] };
+  return alsListe(await holeDashboardPrompts());
+}
+async function getPromptHandler(req: { params: { name: string } }) {
+  const antwort = alsNachricht(await holeDashboardPrompts(), req.params.name);
+  if (!antwort) throw new McpError(ErrorCode.InvalidParams, `Unknown prompt: ${req.params.name}`);
+  return antwort;
 }
 
 /** Haengt alle Handler an einen Server. Beide Betriebsarten teilen sich diese
@@ -2283,6 +2298,7 @@ function registriereHandler(s: Server): void {
   s.setRequestHandler(ListResourcesRequestSchema, listResourcesHandler);
   s.setRequestHandler(ListResourceTemplatesRequestSchema, listResourceTemplatesHandler);
   s.setRequestHandler(ListPromptsRequestSchema, listPromptsHandler);
+  s.setRequestHandler(GetPromptRequestSchema, getPromptHandler);
 }
 
 function makeServer(): Server {
@@ -2346,6 +2362,7 @@ server.setRequestHandler(ListToolsRequestSchema, listToolsHandler);
 server.setRequestHandler(ListResourcesRequestSchema, listResourcesHandler);
 server.setRequestHandler(ListResourceTemplatesRequestSchema, listResourceTemplatesHandler);
 server.setRequestHandler(ListPromptsRequestSchema, listPromptsHandler);
+server.setRequestHandler(GetPromptRequestSchema, getPromptHandler);
 
 // ── Auto-session management ───────────────────────────────────────────────────
 // Transparently starts a Brain session on the first tool call of a process
