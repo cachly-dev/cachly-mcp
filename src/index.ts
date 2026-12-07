@@ -1130,7 +1130,7 @@ import {
   CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END, EDITOR_FILES, ANWEISUNGS_DATEIEN, buildClaudeMdBlock, setzeAnweisungsblock, sollSchreiben, type SchreibErgebnis,
   globaleMcpDatei, globalerEditorDa, antigravityDa, grokDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
-import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben } from './cli-argumente.js';
+import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
 // Die Gleichheitstests in web, sdk/vscode und sdk/intellij lesen die Funktion dort.
 export { buildClaudeMdBlock };
@@ -4190,6 +4190,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   const zeile = (befehl: string, was: string) =>
     console.log(`  \x1b[36m  ${befehl.padEnd(22)}\x1b[0m ${was}`);
   console.log('  \x1b[1mStart:\x1b[0m  \x1b[1m\x1b[32mnpx @cachly-dev/mcp-server@latest autopilot\x1b[0m ← \x1b[1mOne command, fully ready\x1b[0m');
+  console.log('          More than one Brain? Add --instance-id <id> (default: CACHLY_BRAIN_INSTANCE_ID, else the newest)');
   console.log('          Every command below runs as: npx @cachly-dev/mcp-server@latest <command>');
   console.log('');
   console.log('  \x1b[1mEvery day:\x1b[0m');
@@ -4929,6 +4930,15 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   const setupStartMs = Date.now();
   const cliSource = _isAutopilotCli ? 'autopilot' : 'setup';
   aussetzerLeise(); // hier liest ein Mensch stderr mit (aussetzer.ts)
+  // Welches Brain? --instance-id vor CACHLY_BRAIN_INSTANCE_ID vor dem neuesten (waehleInstanz).
+  // Ohne Wert wird vor der Anmeldung abgebrochen, damit nichts halb geschrieben wird.
+  const _setupArgv = process.argv.slice(3);
+  const _ohneWert = flagsOhneWert(_setupArgv, ['instance-id', 'api-url']);
+  if (_ohneWert.length > 0) {
+    console.error(`\nMissing value for ${_ohneWert.map((n) => `--${n}`).join(', ')}. Nothing was written.\n`);
+    process.exit(1);
+  }
+  const _wunschInstanz = leseFlag(_setupArgv, 'instance-id');
   // Self-hosting: `setup --api-url https://cachly.mycorp.internal` points the whole
   // wizard (auth, provisioning, config writes) at a private backend.
   const _apiUrlIdx = process.argv.indexOf('--api-url');
@@ -5219,6 +5229,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   }
   console.log(` found ${instances.length}\n`);
 
+  if (instances.length === 0 && _wunschInstanz) {
+    // Ein ausdruecklich gewuenschtes Brain fehlt: kein neues anlegen, sondern abbrechen.
+    console.error(`\n❌ ${(waehleInstanz(instances, _wunschInstanz, undefined) as { fehler: string }).fehler}\n`);
+    rl.close(); process.exit(1);
+  }
   if (instances.length === 0) {
     // Auto-provision a free Brain instance so users don't have to visit the website.
     process.stdout.write('⏳ Creating your free Brain instance...');
@@ -5262,12 +5277,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     }
   }
 
-  // Auto-pick the most recently created running instance — no prompt.
-  const instance = instances[0];
-  if (instances.length > 1) {
-    console.log(`ℹ️  Multiple instances found — using most recent: ${instance.name}`);
-    console.log(`   (Run with --instance-id <id> to use a different one)\n`);
+  // --instance-id, dann CACHLY_BRAIN_INSTANCE_ID, sonst das neueste laufende Brain (kein Prompt).
+  const _wahl = waehleInstanz(instances, _wunschInstanz, process.env.CACHLY_BRAIN_INSTANCE_ID);
+  if (!_wahl.ok) {
+    console.error(`\n❌ ${_wahl.fehler}\n`);
+    rl.close(); process.exit(1);
   }
+  const instance = _wahl.instanz;
+  if (_wahl.hinweis) console.log(`ℹ️  ${_wahl.hinweis.split('\n').join('\n   ')}\n`);
   console.log(`✓  Instance: ${instance.name} (${instance.id.slice(0, 8)}…)\n`);
   sendFunnelEvent('setup_instance_ready', { instance_id: instance.id });
 

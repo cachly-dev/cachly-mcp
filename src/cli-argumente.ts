@@ -60,3 +60,63 @@ export function pruefeInitEingaben(
   }
   return fehler;
 }
+
+export type InstanzWahl<T> =
+  | { ok: true; instanz: T; quelle: 'flag' | 'umgebung' | 'neueste'; hinweis?: string }
+  | { ok: false; fehler: string };
+
+/** Volle Kennung oder eindeutiger Anfang ab 8 Zeichen (so zeigt setup sie an: `8e03addd…`). */
+function findeInstanz<T extends { id: string }>(instanzen: readonly T[], wunsch: string): T | undefined {
+  const w = wunsch.trim().toLowerCase();
+  const genau = instanzen.find((i) => i.id.toLowerCase() === w);
+  if (genau || w.length < 8) return genau;
+  const treffer = instanzen.filter((i) => i.id.toLowerCase().startsWith(w));
+  return treffer.length === 1 ? treffer[0] : undefined;
+}
+
+/**
+ * Welches Brain richten `setup` und `autopilot` ein?
+ *
+ * Bis 0.14.22 nahmen beide immer das neueste laufende Brain und schrieben
+ * "Run with --instance-id <id> to use a different one", ohne den Schalter zu
+ * lesen. Wer mehrere Brains hat, bekam so das falsche verdrahtet (Beleg 07.12.:
+ * ein Konto mit 57 Brains landete im zuletzt angelegten).
+ *
+ * Reihenfolge: `--instance-id` (fehlt es im Konto: Abbruch, nichts geschrieben),
+ * dann CACHLY_BRAIN_INSTANCE_ID (fehlt es: Hinweis und das neueste), dann das neueste.
+ * `instanzen` ist die Liste der laufenden Brains, neuestes zuerst.
+ */
+export function waehleInstanz<T extends { id: string; name: string }>(
+  instanzen: readonly T[],
+  wunschFlag: string | undefined,
+  wunschUmgebung: string | undefined,
+): InstanzWahl<T> {
+  const liste = (): string =>
+    instanzen.slice(0, 10).map((i) => `   ${i.id}  ${i.name}`).join('\n') +
+    (instanzen.length > 10 ? `\n   … and ${instanzen.length - 10} more (dashboard: Brains)` : '');
+
+  if (wunschFlag) {
+    const instanz = findeInstanz(instanzen, wunschFlag);
+    if (instanz) return { ok: true, instanz, quelle: 'flag' };
+    return {
+      ok: false,
+      fehler: instanzen.length === 0
+        ? `--instance-id ${wunschFlag}: this account has no running Brain. Nothing was written.`
+        : `--instance-id ${wunschFlag} is not a running Brain in this account. Nothing was written.\nRunning Brains:\n${liste()}`,
+    };
+  }
+  if (instanzen.length === 0) return { ok: false, fehler: 'This account has no running Brain.' };
+
+  let hinweis: string | undefined;
+  if (wunschUmgebung) {
+    const instanz = findeInstanz(instanzen, wunschUmgebung);
+    if (instanz) return { ok: true, instanz, quelle: 'umgebung' };
+    hinweis = `CACHLY_BRAIN_INSTANCE_ID=${wunschUmgebung.slice(0, 8)}… is not a running Brain in this account, so it is ignored.`;
+  }
+  const neueste = instanzen[0];
+  if (instanzen.length > 1) {
+    const zeile = `Multiple Brains found, using the most recent: ${neueste.name}. To pick another, run again with --instance-id <id>.`;
+    hinweis = hinweis ? `${hinweis}\n${zeile}` : zeile;
+  }
+  return { ok: true, instanz: neueste, quelle: 'neueste', ...(hinweis ? { hinweis } : {}) };
+}

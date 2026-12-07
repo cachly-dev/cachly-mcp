@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben } from './cli-argumente.js';
+import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 import { inspectAmbientHooks, checkHooks } from './doctor.js';
 import { setzeAnweisungsblock, CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END } from './projektdateien.js';
 import { vonRohLektion } from './brain-export.js';
@@ -93,5 +93,61 @@ describe('cli-8: Lektion ohne Thema bleibt im Export', () => {
   it('Nicht-Objekte sind weiter keine Lektion', () => {
     expect(vonRohLektion(null)).toBeNull();
     expect(vonRohLektion('text')).toBeNull();
+  });
+});
+
+describe('autopilot/setup: welches Brain wird eingerichtet (0.14.23)', () => {
+  // Neuestes zuerst, wie GET /api/v1/instances liefert.
+  const B = [
+    { id: 'ad819f6d-0000-4000-8000-000000000001', name: 'kanzlei-kompass-team' },
+    { id: '175a2044-0000-4000-8000-000000000002', name: 'jira-test' },
+    { id: ID, name: 'cachly-haus' },
+  ];
+
+  it('--instance-id waehlt genau dieses Brain, auch wenn es nicht das neueste ist', () => {
+    const w = waehleInstanz(B, ID, undefined);
+    expect(w).toMatchObject({ ok: true, quelle: 'flag', instanz: { name: 'cachly-haus' } });
+  });
+  it('--instance-id mit eindeutigem Anfang ab 8 Zeichen reicht (so zeigt setup die Kennung an)', () => {
+    expect(waehleInstanz(B, '8e03addd', undefined)).toMatchObject({ ok: true, instanz: { id: ID } });
+  });
+  it('--instance-id, das im Konto fehlt: Abbruch mit Liste statt stillem Rueckfall', () => {
+    const w = waehleInstanz(B, 'fc0baf6f-0000-4000-8000-000000000009', undefined);
+    expect(w.ok).toBe(false);
+    if (!w.ok) {
+      expect(w.fehler).toContain('Nothing was written');
+      expect(w.fehler).toContain('kanzlei-kompass-team');
+    }
+  });
+  it('zu kurzer oder mehrdeutiger Anfang zaehlt nicht als Treffer', () => {
+    const zwei = [{ id: 'abcdef12-1', name: 'a' }, { id: 'abcdef12-2', name: 'b' }];
+    expect(waehleInstanz(zwei, 'abcdef12', undefined).ok).toBe(false);
+    expect(waehleInstanz(B, '8e03', undefined).ok).toBe(false);
+  });
+  it('--instance-id bei leerem Konto: Abbruch, kein neues Brain', () => {
+    const w = waehleInstanz([], ID, undefined);
+    expect(w.ok).toBe(false);
+    if (!w.ok) expect(w.fehler).toContain('no running Brain');
+  });
+  it('CACHLY_BRAIN_INSTANCE_ID gilt, wenn kein Schalter da ist', () => {
+    expect(waehleInstanz(B, undefined, ID)).toMatchObject({ ok: true, quelle: 'umgebung', instanz: { id: ID } });
+  });
+  it('der Schalter schlaegt die Umgebung', () => {
+    expect(waehleInstanz(B, '175a2044', ID)).toMatchObject({ ok: true, quelle: 'flag', instanz: { name: 'jira-test' } });
+  });
+  it('Umgebung mit fremdem Brain: Hinweis, dann das neueste', () => {
+    const w = waehleInstanz(B, undefined, 'fc0baf6f-0000-4000-8000-000000000009');
+    expect(w).toMatchObject({ ok: true, quelle: 'neueste', instanz: { name: 'kanzlei-kompass-team' } });
+    if (w.ok) expect(w.hinweis).toContain('is ignored');
+  });
+  it('ohne Wunsch: das neueste, mit Hinweis auf den Schalter, den es jetzt wirklich gibt', () => {
+    const w = waehleInstanz(B, undefined, undefined);
+    expect(w).toMatchObject({ ok: true, quelle: 'neueste', instanz: { name: 'kanzlei-kompass-team' } });
+    if (w.ok) expect(w.hinweis).toContain('--instance-id');
+  });
+  it('ein einziges Brain: kein Hinweis', () => {
+    const w = waehleInstanz([B[2]], undefined, undefined);
+    expect(w).toMatchObject({ ok: true, instanz: { id: ID } });
+    if (w.ok) expect(w.hinweis).toBeUndefined();
   });
 });

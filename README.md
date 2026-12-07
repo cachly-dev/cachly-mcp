@@ -418,7 +418,12 @@ Run `health` to see what is wired up in your editor. The full catalog is generat
 
 ```bash
 npx @cachly-dev/mcp-server@latest autopilot # One command: signs in, configures every editor, fills the Brain from git
+npx @cachly-dev/mcp-server@latest autopilot --instance-id <id> # Same, for one specific Brain
 ```
+
+With more than one Brain, `autopilot` and `setup` use `--instance-id` first, then
+`CACHLY_BRAIN_INSTANCE_ID`, else your newest Brain. An unknown `--instance-id` stops before
+anything is written. The first 8 characters of the ID are enough.
 
 Every command below runs as `npx @cachly-dev/mcp-server@latest <command>`. Key and Brain
 instance come from the environment or from `~/.cachly/credentials.json`, the file `autopilot` writes.
@@ -542,8 +547,8 @@ Manual snippets are in [Manual Setup](#manual-setup).
 | **VS Code + Copilot** | yes, detected via `.vscode/` | `.vscode/mcp.json`, hooks in `.github/hooks/cachly-ambient.json` | no | Needs the VS Code MCP support or Copilot chat. Briefing at session start, lessons before each prompt |
 | **Codex CLI** | yes, detected via `~/.codex` | `.codex/config.toml` (`[mcp_servers.cachly]`), hooks in `.codex/hooks.json` | no | Codex loads both once you trust the folder; confirm the hook once in `/hooks` |
 | **Gemini CLI** | yes, detected via `~/.gemini` | `mcpServers.cachly` and `hooks` in `.gemini/settings.json` | no | Gemini loads both once you trust the folder. Lessons are appended to the prompt (`BeforeAgent`) |
-| **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), rules in `AGENTS.md`; `setup` and `autopilot` also write the global `~/.gemini/config/mcp_config.json` (the IDE reads that one; a different `cachly` entry you wrote by hand stays unless you add `--replace-antigravity`) | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add --env CACHLY_BRAIN_INSTANCE_ID=<id> cachly npx -y @cachly-dev/mcp-server@latest` |
-| **Grok Build** (xAI) | yes, detected via `~/.grok`, `$GROK_HOME` or `.grok/`; or `init --editor grok` | `.grok/config.toml` (`[mcp_servers.cachly]`), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. No hooks written. By hand: `grok mcp add --scope project -e CACHLY_BRAIN_INSTANCE_ID=<id> cachly -- npx -y @cachly-dev/mcp-server@latest`; check with `grok mcp list` and `grok mcp doctor` |
+| **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), hooks in `.agents/hooks.json` (briefing at session start, lessons before each step), rules in `AGENTS.md`; `setup` and `autopilot` also write the global `~/.gemini/config/mcp_config.json` (the IDE reads that one; a different `cachly` entry you wrote by hand stays unless you add `--replace-antigravity`) | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add --env CACHLY_BRAIN_INSTANCE_ID=<id> cachly npx -y @cachly-dev/mcp-server@latest` |
+| **Grok Build** (xAI) | yes, detected via `~/.grok`, `$GROK_HOME` or `.grok/`; or `init --editor grok` | `.grok/config.toml` (`[mcp_servers.cachly]`), hooks in `.grok/hooks/cachly.json` (briefing and lessons arrive with the first tool call), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `grok mcp add --scope project -e CACHLY_BRAIN_INSTANCE_ID=<id> cachly -- npx -y @cachly-dev/mcp-server@latest`; check with `grok mcp list` and `grok mcp doctor` |
 | **Cline** | yes, detected via Cline's own VS Code storage | `cline_mcp_settings.json` in VS Code's `globalStorage/saoudrizwan.claude-dev/settings/` | yes | Cline does not read `.vscode/mcp.json`; restart VS Code |
 | **Continue.dev** | yes, detected via `.continue/` | `.continue/config.json` | no | Uses the `modelContextProtocolServers` key |
 | **Zed** | yes, detected via `.zed/` | `.zed/settings.json` | no | Uses the `context_servers` key |

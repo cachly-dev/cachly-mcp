@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.23] – 2026-12-07 — *"With more than one Brain, autopilot sets up the one you name."*
+
+- `autopilot` and `setup` now read `--instance-id <id>`. Until 0.14.22 they always took your newest Brain and only printed a hint to that flag. With several Brains, the editors were wired to the wrong one.
+- Order: `--instance-id`, then `CACHLY_BRAIN_INSTANCE_ID`, else the newest Brain. The first 8 characters of the ID are enough if they are unique.
+- An `--instance-id` that is not a running Brain in your account stops the run before anything is written, and lists your Brains. An empty account with `--instance-id` no longer gets a new Brain created.
+- README: the editor table now names the hook files for Google Antigravity (`.agents/hooks.json`) and Grok Build (`.grok/hooks/cachly.json`). It still said "No hooks written" for Grok Build.
+
 ## [0.14.22] – 2026-12-07 — *"Your prompts and skills from the dashboard show up in your AI tool."*
 
 - `prompts/list` and `prompts/get` now return the prompts and skills you keep in the dashboard (Team > Prompts): your own entries plus the approved entries of the organization that owns the Brain. In Claude Code an entry appears as `/mcp__cachly__<name>`; other AI tools that read MCP prompts show it in their prompt list. There is no new tool.
