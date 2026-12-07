@@ -11,7 +11,10 @@
 import { createHash } from 'node:crypto';
 import { safeJsonParse } from './utils.js';
 
-interface RedisLesend { get(k: string): Promise<string | null>; }
+interface RedisLesend {
+  get(k: string): Promise<string | null>;
+  mget?(...ks: string[]): Promise<Array<string | null>>;
+}
 interface RedisLoeschend { del(...k: string[]): Promise<unknown>; }
 
 /** Fingerabdruck wie api/internal/brainsearch/humanlayer.go HumanHash. */
@@ -44,6 +47,41 @@ export async function leseKlartextSchicht(
   const h = safeJsonParse<KlartextSchicht>(raw, {});
   if (!h.title || !schichtPasst(h, lektionJson)) return null;
   return h;
+}
+
+/**
+ * Laedt die Klartext-Schicht fuer mehrere Lektionen in EINEM Redis-Abruf
+ * (`mget`), statt bis zu 2*N serielle GETs ueber das Netz zu schicken.
+ */
+export async function leseKlartextSchichtenBatch(
+  redis: RedisLesend,
+  eintraege: readonly { key: string; content?: string }[],
+): Promise<Map<string, KlartextSchicht>> {
+  const ergebnis = new Map<string, KlartextSchicht>();
+  const lektionen = eintraege.filter((e) => e.key.includes('lesson:best:'));
+  if (lektionen.length === 0) return ergebnis;
+
+  const schluessel: string[] = [];
+  for (const e of lektionen) {
+    const topic = e.key.slice(e.key.indexOf('lesson:best:') + 'lesson:best:'.length);
+    schluessel.push(`lesson:human:${topic}`, `cachly:lesson:human:${topic}`);
+  }
+
+  let werte: Array<string | null>;
+  if (typeof redis.mget === 'function') {
+    werte = await redis.mget(...schluessel).catch(() => new Array<string | null>(schluessel.length).fill(null));
+  } else {
+    werte = await Promise.all(schluessel.map((k) => redis.get(k).catch(() => null)));
+  }
+
+  for (let i = 0; i < lektionen.length; i++) {
+    const raw = werte[i * 2] ?? werte[i * 2 + 1] ?? null;
+    if (!raw) continue;
+    const h = safeJsonParse<KlartextSchicht>(raw, {});
+    if (!h.title || !schichtPasst(h, lektionen[i].content)) continue;
+    ergebnis.set(lektionen[i].key, h);
+  }
+  return ergebnis;
 }
 
 /** Loescht die Schicht eines Themas unter beiden Schluesselformen. */

@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.26] – 2026-12-07 — *"Faster smart_recall and learn_from_attempts, no cross-project I-Was-Wrong false positives, less no-evidence tail noise."*
+
+- **Batched Redis reads (latency):** Eliminated N+1 sequential `redis.get` loops over remote connections: `leseKlartextSchichtenBatch` fetches all plain-language layers in one `mget` (up to 20 roundtrips → 1), superseded `ersetzt_durch` lookups run in one `mget` instead of two serial GETs per hit, `recall_count` pre-reads run in one `mget`, and `learn_from_attempts` batches `"I Was Wrong"` candidates, CKG edge reads, and vector-backfill `sadd` calls.
+- **"I Was Wrong" precision (`i-was-wrong.ts`):** Filters German/English stopwords and pure numbers/versions, isolates different `prefix:` project namespaces (requiring at least two strong shared domain tokens ≥ 4 chars across different prefixes), and pre-filters by key name before fetching only the top candidates in one `mget`.
+- **Cleaner interactive recall (`anzeige-filter.ts`):** When at least 3 hits are backed by evidence, slots 4+ in interactive (non-compact) `smart_recall` skip unbacked `no evidence` neighbors in favor of evidenced hits. Top 3 and compact/benchmark mode (`CACHLY_RECALL_COMPACT=1`) stay bit-for-bit unchanged.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.25] – 2026-12-07 — *"The dashboard now sees which prompts and skills are really used."*
 
 - When `prompts/get` delivers a prompt or skill from Team > Prompts, the server counts one use with `POST /api/v1/instances/<id>/prompts/<name>/abruf`. Fire and forget: 2 s limit, never throws, never delays the answer, no output on stdout. `prompts/list` does not count.

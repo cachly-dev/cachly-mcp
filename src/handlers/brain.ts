@@ -1,5 +1,7 @@
 import { merkeVorfassung } from '../vorfassungen.js';
-import { altersMarke, leseKlartextSchicht, loescheKlartextSchicht } from '../lesbare-schicht.js';
+import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
+import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
+import { waehleAnzeigeTreffer } from '../anzeige-filter.js';
 import { gitLesen, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
 import { createRequire } from 'node:module';
 import { istMehrmandant } from '../remote-zugang.js';
@@ -1577,32 +1579,34 @@ async function handleBrainToolInner(
       // ── "I Was Wrong" Protocol — failure attribution ───────────────────────
       const iWasWrongWarning: string[] = [];
       if (outcome === 'failure') {
-        // Search for related success lessons that might have prevented this failure
-        const scanKeys: string[] = [];
+        // Vorauswahl ueber Schluesselnamen (Stoppwoerter + Namensraum-Trennung),
+        // dann EIN mget statt 50 serieller GETs ueber das Netz.
+        const bestKeys: string[] = [];
         const scanStream = redis.scanStream({ match: 'cachly:lesson:best:*', count: SPEICHER_SCAN_SCHRITT });
         await new Promise<void>((res, rej) => {
-          scanStream.on('data', (b: string[]) => scanKeys.push(...b));
+          scanStream.on('data', (b: string[]) => bestKeys.push(...b));
           scanStream.on('end', res);
           scanStream.on('error', rej);
         });
-        const topicWords = topic.split(/[:\-_]/).filter(w => w.length > 2);
-        for (const k of scanKeys.slice(0, 50)) {
-          const raw = await redis.get(k);
-          if (!raw) continue;
-          try {
-            const l = JSON.parse(raw) as { outcome?: string; topic?: string; severity?: string };
-            if (l.outcome !== 'success') continue;
-            const lWords = (l.topic ?? '').split(/[:\-_]/).filter(w => w.length > 2);
-            const overlap = topicWords.filter(w => lWords.includes(w)).length;
-            if (overlap >= 1 && l.topic !== topic) {
+        const kandidaten = waehleIWasWrongKandidaten(topic, bestKeys, 10);
+        if (kandidaten.length > 0) {
+          const raws = await redis.mget(...kandidaten.map((k) => k.key)).catch(() => [] as Array<string | null>);
+          for (let i = 0; i < kandidaten.length; i++) {
+            const raw = raws[i];
+            if (!raw) continue;
+            try {
+              const l = JSON.parse(raw) as { outcome?: string; topic?: string; severity?: string };
+              if (l.outcome !== 'success') continue;
+              const matchTopic = l.topic ?? kandidaten[i].topic;
+              if (matchTopic === topic) continue;
               iWasWrongWarning.push(
-                `⚠️ **"I Was Wrong"**: lesson \`${l.topic}\` (success, ${l.severity ?? 'major'}) might have prevented this failure.`,
-                `   → Use \`recall_best_solution(topic="${l.topic}")\` before next attempt.`,
-                `   → To mark it critical: \`learn_from_attempts(topic="${l.topic}", ..., severity="critical")\``,
+                `⚠️ **"I Was Wrong"**: lesson \`${matchTopic}\` (success, ${l.severity ?? 'major'}) might have prevented this failure.`,
+                `   → Use \`recall_best_solution(topic="${matchTopic}")\` before next attempt.`,
+                `   → To mark it critical: \`learn_from_attempts(topic="${matchTopic}", ..., severity="critical")\``,
               );
-              break; // only show the most relevant match
-            }
-          } catch { /* skip */ }
+              break; // Kandidaten sind bereits nach Relevanz sortiert
+            } catch { /* skip */ }
+          }
         }
       }
 
@@ -1870,13 +1874,15 @@ async function handleBrainToolInner(
         // write-ahead-Vermerk hatten — unvermerkt heisst unheilbar.
         // Ab hier gilt: gespeicherte Lektion => Vermerk steht, bis der
         // Vektor nachweislich geschrieben ist (srem im Erfolgspfad).
-        await redis.sadd(VEK_NACHTRAG, topic).catch(() => { /* still */ });
-        // Dasselbe fuer Namens- und Zweit-Vektor (21.10.2026, LongMemEval-Probe):
-        // ohne Vermerk fehlten sie nach einem Aussetzer fuer immer.
-        await redis.sadd(NAME_VEKTOR_NACHTRAG, topic).catch(() => { /* still */ });
-        if (EMBED_PROVIDER === 'cachly' || EMBED_PROVIDER === 'ollama') {
-          await redis.sadd(ZWEIT_VEKTOR_NACHTRAG, topic).catch(() => { /* still */ });
-        }
+        await Promise.all([
+          redis.sadd(VEK_NACHTRAG, topic).catch(() => { /* still */ }),
+          // Dasselbe fuer Namens- und Zweit-Vektor (21.10.2026, LongMemEval-Probe):
+          // ohne Vermerk fehlten sie nach einem Aussetzer fuer immer.
+          redis.sadd(NAME_VEKTOR_NACHTRAG, topic).catch(() => { /* still */ }),
+          ...(EMBED_PROVIDER === 'cachly' || EMBED_PROVIDER === 'ollama'
+            ? [redis.sadd(ZWEIT_VEKTOR_NACHTRAG, topic).catch(() => { /* still */ })]
+            : []),
+        ]);
         // Solange dieser Block laeuft, ueberspringt der Nachtrag das Thema
         // (laufendeSchreibungen, am Modulende): der Vermerk steht nur, weil die
         // eigene Einbettung noch wartet.
@@ -2071,8 +2077,10 @@ async function handleBrainToolInner(
         // and now outcome=failure → flag belief_conflict
         if (outcome === 'failure') {
           const existingEdgeKeys = await redis.smembers(`cachly:ckg:idx:from:${conceptId}`);
-          for (const ek of existingEdgeKeys) {
-            const er = await redis.get(ek);
+          const edgeRaws = existingEdgeKeys.length > 0
+            ? await redis.mget(...existingEdgeKeys).catch(() => [] as Array<string | null>)
+            : [];
+          for (const er of edgeRaws) {
             if (!er) continue;
             const existEdge = safeJsonParse<CKGEdge | null>(er, null);
             if (!existEdge) continue;
@@ -3406,8 +3414,13 @@ async function handleBrainToolInner(
       // gesammelt an POST /lessons/recalled, nach der Schleife, nicht wartend.
       const mitglied = istMitglied(redis);
       const abgerufen: string[] = [];
-      for (const m of lessonMatches.slice(0, 5)) {
-        const existing = await redis.get(m.key).catch(() => null);
+      const topLessonMatches = lessonMatches.slice(0, 5);
+      const topLessonRaws = topLessonMatches.length > 0
+        ? await redis.mget(...topLessonMatches.map((m) => m.key)).catch(() => [] as Array<string | null>)
+        : [];
+      for (let i = 0; i < topLessonMatches.length; i++) {
+        const m = topLessonMatches[i];
+        const existing = topLessonRaws[i] ?? null;
         if (existing) {
           const lesson = safeJsonParse(existing, null as null | { recall_count?: number; outcome?: string; severity?: string; author?: string; ts?: string; state?: string; [k: string]: unknown });
           // Archived lessons stay out of recall_count and the time-saved
@@ -3730,6 +3743,21 @@ async function handleBrainToolInner(
       }
       {
         const daKeys = new Set(hybridResults.map((r) => r.key));
+        // Fehlende Nachfolger einmal gesammelt per mget laden statt 2x seriell pro Lektion.
+        const fehlendeNachfolgerKeys = new Set<string>();
+        for (const r of hybridResults) {
+          if (!r.key.startsWith('cachly:lesson:best:')) continue;
+          const ld = safeJsonParse<{ ersetzt_durch?: string }>(r.content, {});
+          if (ld.ersetzt_durch && !daKeys.has(`cachly:lesson:best:${ld.ersetzt_durch}`)) {
+            fehlendeNachfolgerKeys.add(`cachly:lesson:best:${ld.ersetzt_durch}`);
+          }
+        }
+        const nachfolgerMap = new Map<string, string | null>();
+        if (fehlendeNachfolgerKeys.size > 0) {
+          const keys = [...fehlendeNachfolgerKeys];
+          const werte = await redis.mget(...keys).catch(() => [] as Array<string | null>);
+          keys.forEach((k, idx) => nachfolgerMap.set(k, werte[idx] ?? null));
+        }
         for (let i = hybridResults.length - 1; i >= 0; i--) {
           const r = hybridResults[i];
           if (!r.key.startsWith('cachly:lesson:best:')) continue;
@@ -3737,39 +3765,41 @@ async function handleBrainToolInner(
           if (!ld.ersetzt_durch) continue;
           const grundText = String(ld.ersetzt_grund ?? '').trim();
           const altThema = r.key.replace('cachly:lesson:best:', '');
-          if (daKeys.has(`cachly:lesson:best:${ld.ersetzt_durch}`)) {
+          const nfKey = `cachly:lesson:best:${ld.ersetzt_durch}`;
+          if (daKeys.has(nfKey)) {
             hybridResults.splice(i, 1);
             ersetzungsNotizen.push(
               `↷ \`${altThema}\` hidden — replaced by \`${ld.ersetzt_durch}\`${ld.ersetzt_am ? ` on ${ld.ersetzt_am.slice(0, 10)}` : ''}${grundText ? ` — reason: ${grundText}` : ' — no reason recorded'}`,
             );
-          } else if (await redis.get(`cachly:lesson:best:${ld.ersetzt_durch}`)) {
-            // Karte pguy341m6u7s: ein privater Nachfolger wird NICHT beim
-            // Namen genannt und nicht als Abrufziel ausgewiesen — die alte,
-            // sichtbare Fassung bleibt die beste SICHTBARE Antwort.
-            // Unlesbar heisst PRIVAT — sonst nennt die Notiz den Namen
-            // einer Fassung, deren Datensatz nur beschaedigt ist.
-            // 09.11.2026: auch ein Nachfolger aus einer Gruppe, in der der
-            // Fragende nicht ist, wird nicht genannt (dieselbe Grenze wie
-            // bei den Treffern selbst, sichtbareTreffer oben).
-            const nf = leseOderNull<{ visibility?: string; group?: string }>(
-              await redis.get(`cachly:lesson:best:${ld.ersetzt_durch}`),
-            );
-            if (!darfHeraus(nf) || !lessonVisibleToScope(nf.group, requesterScopes, requesterIsAdmin)) {
-              ersetzungsNotizen.push(
-                `↷ \`${altThema}\`: replaced by a version that is not visible to the team — this version stays the best visible answer.`,
-              );
+          } else {
+            const nfRaw = nachfolgerMap.get(nfKey) ?? null;
+            if (nfRaw) {
+              // Karte pguy341m6u7s: ein privater Nachfolger wird NICHT beim
+              // Namen genannt und nicht als Abrufziel ausgewiesen — die alte,
+              // sichtbare Fassung bleibt die beste SICHTBARE Antwort.
+              // Unlesbar heisst PRIVAT — sonst nennt die Notiz den Namen
+              // einer Fassung, deren Datensatz nur beschaedigt ist.
+              // 09.11.2026: auch ein Nachfolger aus einer Gruppe, in der der
+              // Fragende nicht ist, wird nicht genannt (dieselbe Grenze wie
+              // bei den Treffern selbst, sichtbareTreffer oben).
+              const nf = leseOderNull<{ visibility?: string; group?: string }>(nfRaw);
+              if (!darfHeraus(nf) || !lessonVisibleToScope(nf.group, requesterScopes, requesterIsAdmin)) {
+                ersetzungsNotizen.push(
+                  `↷ \`${altThema}\`: replaced by a version that is not visible to the team — this version stays the best visible answer.`,
+                );
+              } else {
+                ersetzungsNotizen.push(
+                  `⚠️ \`${altThema}\` is replaced by \`${ld.ersetzt_durch}\` (not in this list) — the current answer: \`recall_best_solution(topic="${ld.ersetzt_durch}")\``,
+                );
+              }
             } else {
+              // Karte g4j4fy030fsp: Nachfolger geloescht — der Treffer bleibt
+              // stehen, die Notiz erklaert die Lage, statt den Leser in ein
+              // totes Thema zu schicken.
               ersetzungsNotizen.push(
-                `⚠️ \`${altThema}\` is replaced by \`${ld.ersetzt_durch}\` (not in this list) — the current answer: \`recall_best_solution(topic="${ld.ersetzt_durch}")\``,
+                `↩️ \`${altThema}\` was replaced by \`${ld.ersetzt_durch}\` — the successor was deleted, so this version applies again (confirm it when you can).`,
               );
             }
-          } else {
-            // Karte g4j4fy030fsp: Nachfolger geloescht — der Treffer bleibt
-            // stehen, die Notiz erklaert die Lage, statt den Leser in ein
-            // totes Thema zu schicken.
-            ersetzungsNotizen.push(
-              `↩️ \`${altThema}\` was replaced by \`${ld.ersetzt_durch}\` — the successor was deleted, so this version applies again (confirm it when you can).`,
-            );
           }
         }
       }
@@ -4043,9 +4073,22 @@ async function handleBrainToolInner(
           : hasCKG
           ? `keyword + CKG hybrid`
           : `keyword`;
+        const anzeigeAuswahl = subQueries.length <= 1
+          ? waehleAnzeigeTreffer(hybridResults, visibleCount, {
+              kompakt,
+              belegteGesamt: abstention.belegte,
+              istBelegt: (r) => istBelegt({
+                wortBelege: r.wortBelege,
+                semScore: r.semScore,
+                lokalNaehe: r.lokalNaehe,
+                ckgScore: r.ckgScore,
+              }),
+            })
+          : { sichtbar: hybridResults.slice(0, visibleCount), uebersprungenOhneBeleg: 0 };
+        const angezeigteTreffer = anzeigeAuswahl.sichtbar;
         // Die Kopfzahl nannte bis 0.10.227 ALLE Treffer (40), die Liste zeigte
         // aber nur die ersten (8) — ki-05, 04.11.2026. Jetzt: gezeigt von gefunden.
-        const gezeigt = Math.min(visibleCount, hybridResults.length);
+        const gezeigt = angezeigteTreffer.length;
         lines.push(
           `### 🔍 Results (${gezeigt < hybridResults.length && subQueries.length <= 1
             ? `showing ${gezeigt} of ${hybridResults.length}`
@@ -4093,7 +4136,9 @@ async function handleBrainToolInner(
         if (subQueries.length > 1) {
           const grouped = new Map<string, HybridResult[]>();
           const tiefeMehrthemig = recallTiefe({ ueberLimit: gateActive, gesamt: hybridResults.length, volleTiefe: verlangt ?? TIEFE_VOLL_MEHRTHEMIG });
-          for (const r of hybridResults.slice(0, tiefeMehrthemig.sichtbar)) {
+          const mehrthemenSichtbar = hybridResults.slice(0, tiefeMehrthemig.sichtbar);
+          const klartextMapMulti = await leseKlartextSchichtenBatch(redis, mehrthemenSichtbar);
+          for (const r of mehrthemenSichtbar) {
             const sq = r.subQuery ?? query;
             if (!grouped.has(sq)) grouped.set(sq, []);
             grouped.get(sq)!.push(r);
@@ -4122,7 +4167,7 @@ async function handleBrainToolInner(
               // Lesbares Brain (docs/produkt/team-puls.md P1): plain-language layer
               // stored at lesson:human:<topic> — display-only, ranking untouched.
               if (r.key.startsWith('cachly:lesson:best:')) {
-                const h = await leseKlartextSchicht(redis, r.key, r.content);
+                const h = klartextMapMulti.get(r.key) ?? null;
                 if (h?.title) lines.push(`  📖 **${h.title}** — ${h.summary ?? ''}`);
               }
               {
@@ -4139,7 +4184,8 @@ async function handleBrainToolInner(
             lines.push(`\n⚠️ **No results for:** ${unmatched.map(s => `"${s}"`).join(', ')}`);
           }
         } else {
-          for (const r of hybridResults.slice(0, visibleCount)) {
+          const klartextMap = await leseKlartextSchichtenBatch(redis, angezeigteTreffer);
+          for (const r of angezeigteTreffer) {
             const label = alterSchluessel(redis, r.key).replace('cachly:ctx:', '📝 ').replace('cachly:lesson:best:', '💡 ').replace('cachly:idx:', '📂 ');
             let authorBadge = '';
             if (r.key.startsWith('cachly:lesson:best:')) {
@@ -4180,7 +4226,7 @@ async function handleBrainToolInner(
             }
             // Lesbares Brain (docs/produkt/team-puls.md P1): plain-language layer.
             if (r.key.startsWith('cachly:lesson:best:')) {
-              const h = await leseKlartextSchicht(redis, r.key, r.content);
+              const h = klartextMap.get(r.key) ?? null;
               if (h?.title) lines.push(`📖 **${h.title}** — ${h.summary ?? ''}`);
             }
             {

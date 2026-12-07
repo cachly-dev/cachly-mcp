@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { altersMarke, humanHash, leseKlartextSchicht, loescheKlartextSchicht, schichtPasst } from './lesbare-schicht.js';
+import { altersMarke, humanHash, leseKlartextSchicht, leseKlartextSchichtenBatch, loescheKlartextSchicht, schichtPasst } from './lesbare-schicht.js';
 
 function fakeRedis(daten: Record<string, string>) {
   return {
@@ -30,6 +30,27 @@ describe('Klartext-Schicht: nur zeigen, wenn sie zum Text passt', () => {
     const d = { 'lesson:human:t': '{}', 'cachly:lesson:human:t': '{}', 'cachly:lesson:best:t': '{}' };
     await loescheKlartextSchicht(fakeRedis(d), 't');
     expect(Object.keys(d)).toEqual(['cachly:lesson:best:t']);
+  });
+  it('leseKlartextSchichtenBatch laedt alle Schichten in EINEM mget-Aufruf', async () => {
+    let mgetAufrufe = 0;
+    const daten: Record<string, string> = {
+      'lesson:human:a': JSON.stringify({ title: 'A', summary: 'sa', hash: humanHash('wa') }),
+      'cachly:lesson:human:b': JSON.stringify({ title: 'B', summary: 'sb' }),
+      'lesson:human:c': JSON.stringify({ title: 'Veraltet', summary: 'alt', hash: humanHash('alt') }),
+    };
+    const r = {
+      get: async () => { throw new Error('darf nicht seriell get() rufen'); },
+      mget: async (...ks: string[]) => { mgetAufrufe++; return ks.map((k) => daten[k] ?? null); },
+    };
+    const map = await leseKlartextSchichtenBatch(r, [
+      { key: 'cachly:lesson:best:a', content: JSON.stringify({ what_worked: 'wa' }) },
+      { key: 'cachly:lesson:best:b', content: JSON.stringify({ what_worked: 'wb' }) },
+      { key: 'cachly:lesson:best:c', content: JSON.stringify({ what_worked: 'neu' }) },
+    ]);
+    expect(mgetAufrufe).toBe(1);
+    expect(map.get('cachly:lesson:best:a')?.title).toBe('A');
+    expect(map.get('cachly:lesson:best:b')?.title).toBe('B');
+    expect(map.has('cachly:lesson:best:c')).toBe(false);
   });
 });
 
