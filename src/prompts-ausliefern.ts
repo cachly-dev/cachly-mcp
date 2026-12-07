@@ -96,3 +96,40 @@ export function alsNachricht(
     messages: [{ role: 'user', content: { type: 'text', text: e.inhalt } }],
   };
 }
+
+/** Laenger wartet das Zaehlen eines Abrufs. */
+export const ABRUF_ZAEHLEN_MS = 2000;
+
+/**
+ * Zaehlt einen ausgelieferten Prompt (`POST .../prompts/<name>/abruf`). Feuer und
+ * vergessen: wirft nie, schreibt nichts nach stdout, der Aufrufer wartet nicht.
+ * Liefert das Versprechen nur, damit Tests warten koennen. 404 (Server noch ohne
+ * die Route) und jeder andere Fehler bleiben still.
+ */
+export function zaehleAbruf(
+  schluessel: string,
+  instanzId: string,
+  name: string,
+  senden: (pfad: string, signal: AbortSignal) => Promise<unknown>,
+  fristMs: number = ABRUF_ZAEHLEN_MS,
+): Promise<void> {
+  if (!schluessel || !instanzId || !name) return Promise.resolve();
+  try {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), fristMs);
+    const pfad = `/api/v1/instances/${encodeURIComponent(instanzId)}/prompts/${encodeURIComponent(name)}/abruf`;
+    let p: Promise<unknown>;
+    try {
+      p = Promise.resolve(senden(pfad, ac.signal));
+    } catch {
+      clearTimeout(timer);
+      return Promise.resolve();
+    }
+    return p.then(
+      () => undefined,
+      () => undefined,
+    ).finally(() => clearTimeout(timer));
+  } catch {
+    return Promise.resolve();
+  }
+}

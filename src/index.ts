@@ -1112,7 +1112,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
 }
 
 import { handleBrainTool } from './handlers/brain.js';
-import { alsListe, alsNachricht, holePrompts } from './prompts-ausliefern.js';
+import { alsListe, alsNachricht, holePrompts, zaehleAbruf } from './prompts-ausliefern.js';
 import { holeRegeln, regelAbrufMitFetch, regelAnweisungsZeile, regelHinweisEinmal, regelStandImSpeicher, REGEL_FRISCH_MS, type RegelAbruf } from './firmenregeln.js';
 import { handleContextTool } from './handlers/context.js';
 import { handleInstanceTool } from './handlers/instances.js';
@@ -2286,6 +2286,8 @@ async function listPromptsHandler() {
 async function getPromptHandler(req: { params: { name: string } }) {
   const antwort = alsNachricht(await holeDashboardPrompts(), req.params.name);
   if (!antwort) throw new McpError(ErrorCode.InvalidParams, `Unknown prompt: ${req.params.name}`);
+  // Abruf zaehlen: Feuer und vergessen, verzoegert die Antwort nicht (nur prompts/get, nie prompts/list).
+  void zaehleAbruf(jwt(), standardInstanz(), req.params.name, (pfad, signal) => apiFetch<unknown>(pfad, { method: 'POST', signal }));
   return antwort;
 }
 

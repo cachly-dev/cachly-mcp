@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.25] – 2026-12-07 — *"The dashboard now sees which prompts and skills are really used."*
+
+- When `prompts/get` delivers a prompt or skill from Team > Prompts, the server counts one use with `POST /api/v1/instances/<id>/prompts/<name>/abruf`. Fire and forget: 2 s limit, never throws, never delays the answer, no output on stdout. `prompts/list` does not count.
+- Until the API route is live the server answers 404; this stays silent.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.24] – 2026-12-07 — *"Approved skills from the dashboard land in your repo, for Claude Code, Antigravity and Codex."*
 
 - `skills sync` now also fetches the skills from Team > Prompts (your own and the approved ones of the organization that owns the Brain) and writes each as `.claude/skills/cachly-skill-<slug>/SKILL.md`. With `--target agents` it writes `.agents/skills/cachly-skill-<slug>/SKILL.md`, which Antigravity and Codex read.
