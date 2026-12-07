@@ -451,7 +451,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | Your data | |
 |---|---|
 | `export` | Write every lesson to `lessons.md` and `lessons.jsonl` |
-| `skills sync` | Write proven team lessons as `SKILL.md` files into your repo (see below) |
+| `skills sync` | Write proven team lessons and the approved skills from your dashboard as `SKILL.md` files into your repo (see below) |
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |
 | `learn-git [repo]` | Learn lessons from recent git commits |
 
@@ -511,6 +511,25 @@ flagged by the write-time gate, never do. The whole text passes secret redaction
 gives byte-identical files. Only files with the `generated-by: cachly skills sync` marker are ever
 changed or removed; hand-written skills are left alone. Cursor rules and `--include-personal` are not
 part of this command yet.
+
+**Skills from the dashboard.** The same command also fetches the skills you keep under Team > Prompts
+(your own entries and the approved entries of the organization that owns the Brain) and writes each
+one as its own folder:
+
+```
+.claude/skills/cachly-skill-<slug>/SKILL.md     # default
+.agents/skills/cachly-skill-<slug>/SKILL.md     # with --target agents (Antigravity, Codex)
+```
+
+The prefix `cachly-skill-` keeps them apart from the lesson skills (`cachly-<topic>`), so neither side
+overwrites the other. The slug comes from the entry name and holds only `a-z`, `0-9` and `-`. A skill
+you withdraw or archive in the dashboard disappears from the folder at the next sync. Only folders
+that carry the `generated-by: cachly prompts sync` marker are ever changed or removed. Folders
+without it (hand-written ones, lesson skills) are skipped and reported as `fremd-uebersprungen`.
+Without a key, without network or on a server error nothing is deleted; you get a warning and the
+lesson skills still sync. Plain prompts (not skills) are not written to files; they stay available as
+MCP prompts. `--only-org` writes only entries shared with the organization, `--lessons-only` skips
+the dashboard skills. `--check` also reports dashboard skills that are out of date.
 </details>
 
 ### CI integration

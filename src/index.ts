@@ -1198,7 +1198,7 @@ import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
-import { planeSkills, wendeSkillsAn } from './skills-sync.js';
+import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills } from './skills-sync.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
@@ -3215,6 +3215,8 @@ if (process.argv[2] === 'skills') {
   if (unter !== 'sync' || (ziel !== 'claude' && ziel !== 'agents')) {
     console.log('\nUsage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents] [--out DIR] [--dry-run] [--check]');
     console.log('       claude -> .claude/skills/cachly-<topic>/SKILL.md   agents -> .agents/skills/cachly-<topic>/SKILL.md');
+    console.log('       Skills from the dashboard (Prompts & Skills) go to cachly-skill-<slug>/SKILL.md in the same folder.');
+    console.log('       --only-org: only skills shared with the organization. --lessons-only: skip dashboard skills.');
     console.log('       --check changes nothing and exits 1 when the files no longer match the Brain.\n');
     process.exit(1);
   }
@@ -3247,9 +3249,26 @@ if (process.argv[2] === 'skills') {
     console.log(`\n🧩 skills sync (${ziel}): ${plan.skills.length} skill${plan.skills.length === 1 ? '' : 's'} planned, ${plan.ausgeschlossen.length} lesson${plan.ausgeschlossen.length === 1 ? '' : 's'} left out`);
     for (const a of erg.aenderungen) if (a.art !== 'gleich') console.log(`   ${a.art}: ${a.pfad}`);
     if (plan.zuWenig.length) console.log(`   too few lessons for: ${plan.zuWenig.join(', ')}`);
+    const lektionenDrift = erg.drift;
+    // B6: freigegebene Skills aus dem Dashboard. Scheitert nur dieser Teil, bleibt alles
+    // Bestehende stehen (nichts wird als "verschwunden" geloescht).
+    let promptDrift = false;
+    if (!argv.includes('--lessons-only')) {
+      try {
+        const eintraege = await holeFreigegebeneSkills(API_URL, apiKey, instanceId);
+        const pplan = planePromptSkills(eintraege, { nurOrg: argv.includes('--only-org') });
+        const perg = await wendePromptSkillsAn(wurzel, ziel, pplan, !pruefen && !trocken);
+        promptDrift = perg.drift;
+        console.log(`\n🧩 dashboard skills (${ziel}): ${pplan.skills.length} skill${pplan.skills.length === 1 ? '' : 's'} planned`);
+        for (const a of perg.aenderungen) if (a.art !== 'gleich') console.log(`   ${a.art}: ${a.pfad}`);
+      } catch (e) {
+        console.log(`\n⚠️  Dashboard skills not synced (nothing was changed there): ${(e as Error).message}`);
+      }
+    }
     if (pruefen) {
-      console.log(erg.drift ? '\n❌ Skills are out of date. Run: npx @cachly-dev/mcp-server@latest skills sync\n' : '\n✅ Skills are up to date.\n');
-      process.exit(erg.drift ? 1 : 0);
+      const drift = lektionenDrift || promptDrift;
+      console.log(drift ? '\n❌ Skills are out of date. Run: npx @cachly-dev/mcp-server@latest skills sync\n' : '\n✅ Skills are up to date.\n');
+      process.exit(drift ? 1 : 0);
     }
     console.log(trocken ? '\n   Dry run: nothing written.\n' : '');
   } catch (e) {

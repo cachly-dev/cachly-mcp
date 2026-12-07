@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.24] – 2026-12-07 — *"Approved skills from the dashboard land in your repo, for Claude Code, Antigravity and Codex."*
+
+- `skills sync` now also fetches the skills from Team > Prompts (your own and the approved ones of the organization that owns the Brain) and writes each as `.claude/skills/cachly-skill-<slug>/SKILL.md`. With `--target agents` it writes `.agents/skills/cachly-skill-<slug>/SKILL.md`, which Antigravity and Codex read.
+- The prefix `cachly-skill-` and an own marker (`generated-by: cachly prompts sync`) keep these folders apart from the lesson skills `cachly-<topic>`. Neither sync overwrites or deletes the other's files. Hand-written folders are skipped.
+- A skill that is withdrawn or archived in the dashboard loses its folder at the next sync. The slug holds only `a-z`, `0-9` and `-` (no `../`), at most 64 characters.
+- Without key, without network or on a server error nothing is deleted. The command prints a warning and the lesson skills still sync. New flags: `--only-org`, `--lessons-only`. `--check` covers both kinds.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.23] – 2026-12-07 — *"With more than one Brain, autopilot sets up the one you name."*
 
 - `autopilot` and `setup` now read `--instance-id <id>`. Until 0.14.22 they always took your newest Brain and only printed a hint to that flag. With several Brains, the editors were wired to the wrong one.

@@ -177,3 +177,147 @@ describe('skills-sync: Dateien', () => {
     expect((await readdir(basis)).sort()).toEqual(['cachly-billing']);
   });
 });
+
+// ── B6: freigegebene Skills aus dem Dashboard ─────────────────────────────
+
+import {
+  planePromptSkills, wendePromptSkillsAn, sichererSlug, holeFreigegebeneSkills,
+  PROMPT_MARKER, PROMPT_ORDNER_PRAEFIX,
+} from './skills-sync.js';
+import type { PromptEintrag } from './prompts-ausliefern.js';
+
+function eintrag(name: string, extra: Partial<PromptEintrag> = {}): PromptEintrag {
+  return { name, titel: name, beschreibung: `Beschreibung ${name}`, art: 'skill', ebene: 'org', version: 1, inhalt: `Schritt 1 fuer ${name}\nSchritt 2`, ...extra };
+}
+
+describe('skills-sync B6: Praefix und Inhalt', () => {
+  it('legt Ordner cachly-skill-<slug> mit Frontmatter und Marker an', () => {
+    const p = planePromptSkills([eintrag('release-check')]);
+    expect(p.skills).toHaveLength(1);
+    expect(p.skills[0].name).toBe('cachly-skill-release-check');
+    expect(PROMPT_ORDNER_PRAEFIX).toBe('cachly-skill-');
+    expect(p.skills[0].inhalt).toContain('name: cachly-skill-release-check');
+    expect(p.skills[0].inhalt).toContain(PROMPT_MARKER);
+    expect(p.skills[0].inhalt).toContain('Schritt 1 fuer release-check');
+  });
+
+  it('nimmt nur Skills, keine Prompts; --only-org laesst person-Ebene weg', () => {
+    const liste = [eintrag('a'), eintrag('b', { art: 'prompt' }), eintrag('c', { ebene: 'person' })];
+    expect(planePromptSkills(liste).skills.map((s) => s.slug)).toEqual(['a', 'c']);
+    expect(planePromptSkills(liste, { nurOrg: true }).skills.map((s) => s.slug)).toEqual(['a']);
+  });
+
+  it('ersetzt einen eigenen Frontmatter-Block durch den eigenen', () => {
+    const p = planePromptSkills([eintrag('x', { inhalt: '---\nname: boese\n---\nText' })]);
+    expect(p.skills[0].inhalt).not.toContain('name: boese');
+    expect(p.skills[0].inhalt).toContain('Text');
+  });
+
+  it('macht doppelte Slugs eindeutig', () => {
+    const p = planePromptSkills([eintrag('a b'), eintrag('a-b')]);
+    expect(p.skills.map((s) => s.slug)).toEqual(['a-b', 'a-b-2']);
+  });
+});
+
+describe('skills-sync B6: Slug-Sicherheit', () => {
+  it('entfernt Pfad-Tricks', () => {
+    expect(sichererSlug('../../etc/passwd')).toBe('etc-passwd');
+    expect(sichererSlug('..\\windows\\system32')).toBe('windows-system32');
+    expect(sichererSlug('/abs/pfad')).toBe('abs-pfad');
+    expect(sichererSlug('..')).toBe('');
+  });
+  it('loest Umlaute auf und kuerzt auf 64 Zeichen', () => {
+    expect(sichererSlug('Größe Ärger')).toBe('groesse-aerger');
+    expect(sichererSlug('a'.repeat(100))).toHaveLength(64);
+  });
+  it('ueberspringt Eintraege ohne verwertbaren Namen, nie ein Ordner ausserhalb', () => {
+    const p = planePromptSkills([eintrag('../..', { titel: '///' })]);
+    expect(p.skills).toHaveLength(0);
+    expect(p.uebersprungen).toBe(1);
+    const q = planePromptSkills([eintrag('../../evil')]);
+    expect(q.skills[0].name).toBe('cachly-skill-evil');
+  });
+});
+
+describe('skills-sync B6: Dateisystem', () => {
+  async function wurzel(): Promise<string> {
+    return mkdtemp(join(tmpdir(), 'cachly-b6-'));
+  }
+
+  it('schreibt in beide Ziele', async () => {
+    const w = await wurzel();
+    const plan = planePromptSkills([eintrag('deploy')]);
+    await wendePromptSkillsAn(w, 'claude', plan, true);
+    await wendePromptSkillsAn(w, 'agents', plan, true);
+    expect(existsSync(join(w, '.claude/skills/cachly-skill-deploy/SKILL.md'))).toBe(true);
+    expect(existsSync(join(w, '.agents/skills/cachly-skill-deploy/SKILL.md'))).toBe(true);
+  });
+
+  it('--check/--dry-run schreibt nichts, meldet aber Drift; zweiter Lauf ist gleich', async () => {
+    const w = await wurzel();
+    const plan = planePromptSkills([eintrag('deploy')]);
+    const trocken = await wendePromptSkillsAn(w, 'claude', plan, false);
+    expect(trocken.drift).toBe(true);
+    expect(existsSync(join(w, '.claude/skills'))).toBe(false);
+    await wendePromptSkillsAn(w, 'claude', plan, true);
+    expect((await wendePromptSkillsAn(w, 'claude', plan, true)).drift).toBe(false);
+  });
+
+  it('ueberschreibt nie die Lektions-Skills cachly-<topic> und handgeschriebene Ordner', async () => {
+    const w = await wurzel();
+    const basis = join(w, '.claude/skills');
+    // Lektions-Skill mit seinem Marker
+    await mkdir(join(basis, 'cachly-billing'), { recursive: true });
+    await writeFile(join(basis, 'cachly-billing', 'SKILL.md'), `x\n${MARKER} | updated: 2026-12-01 -->\n`);
+    // Lektions-Skill, dessen Name zufaellig cachly-skill-deploy lautet (Thema "skill-deploy:")
+    await mkdir(join(basis, 'cachly-skill-deploy'), { recursive: true });
+    await writeFile(join(basis, 'cachly-skill-deploy', 'SKILL.md'), `lektion\n${MARKER} | updated: 2026-12-01 -->\n`);
+    // handgeschrieben
+    await mkdir(join(basis, 'cachly-skill-hand'), { recursive: true });
+    await writeFile(join(basis, 'cachly-skill-hand', 'SKILL.md'), 'meins');
+    const erg = await wendePromptSkillsAn(w, 'claude', planePromptSkills([eintrag('deploy'), eintrag('hand')]), true);
+    expect(erg.aenderungen.filter((a) => a.art === 'fremd-uebersprungen')).toHaveLength(2);
+    expect(await readFile(join(basis, 'cachly-skill-deploy', 'SKILL.md'), 'utf-8')).toContain('lektion');
+    expect(await readFile(join(basis, 'cachly-skill-hand', 'SKILL.md'), 'utf-8')).toBe('meins');
+    expect(existsSync(join(basis, 'cachly-billing', 'SKILL.md'))).toBe(true);
+  });
+
+  it('entfernt zurueckgezogene Skills, aber nur eigene', async () => {
+    const w = await wurzel();
+    const basis = join(w, '.claude/skills');
+    await wendePromptSkillsAn(w, 'claude', planePromptSkills([eintrag('alt'), eintrag('bleibt')]), true);
+    await mkdir(join(basis, 'fremd'), { recursive: true });
+    await writeFile(join(basis, 'fremd', 'SKILL.md'), 'x');
+    await mkdir(join(basis, 'cachly-skill-handnotiz'), { recursive: true });
+    await writeFile(join(basis, 'cachly-skill-handnotiz', 'SKILL.md'), 'ohne marker');
+    await mkdir(join(basis, 'cachly-lektion'), { recursive: true });
+    await writeFile(join(basis, 'cachly-lektion', 'SKILL.md'), `a\n${MARKER} -->`);
+    const erg = await wendePromptSkillsAn(w, 'claude', planePromptSkills([eintrag('bleibt')]), true);
+    expect(erg.aenderungen.filter((a) => a.art === 'entfernt')).toHaveLength(1);
+    const namen = (await readdir(basis)).sort();
+    expect(namen).toEqual(['cachly-lektion', 'cachly-skill-bleibt', 'cachly-skill-handnotiz', 'fremd']);
+  });
+
+  it('der Lektions-Abgleich loescht Dashboard-Skills nicht', async () => {
+    const w = await wurzel();
+    await wendePromptSkillsAn(w, 'claude', planePromptSkills([eintrag('deploy')]), true);
+    await wendeSkillsAn(w, 'claude', planeSkills([], { heute: HEUTE }), true);
+    expect(existsSync(join(w, '.claude/skills/cachly-skill-deploy/SKILL.md'))).toBe(true);
+  });
+});
+
+describe('skills-sync B6: Abruf', () => {
+  const antwort = (status: number, body: unknown): typeof fetch =>
+    (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+  it('liest die Liste', async () => {
+    const l = await holeFreigegebeneSkills('https://x', 'k', 'i', antwort(200, { prompts: [eintrag('a')] }));
+    expect(l.map((e) => e.name)).toEqual(['a']);
+  });
+  it('wirft bei HTTP-Fehler, Netzfehler und kaputter Antwort (nie still leer)', async () => {
+    await expect(holeFreigegebeneSkills('https://x', 'k', 'i', antwort(500, {}))).rejects.toThrow(/500/);
+    await expect(holeFreigegebeneSkills('https://x', 'k', 'i', antwort(200, { foo: 1 }))).rejects.toThrow();
+    const netz = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    await expect(holeFreigegebeneSkills('https://x', 'k', 'i', netz)).rejects.toThrow('offline');
+  });
+});
