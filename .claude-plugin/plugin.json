@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "cachly-brain",
   "displayName": "cachly",
-  "version": "0.14.26",
+  "version": "0.14.27",
   "description": "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted.",
   "author": {
     "name": "cachly",
@@ -30,7 +30,7 @@
     "api_key": {
       "type": "string",
       "title": "API key",
-      "description": "Optional. Leave it empty unless you already have a key (starts with cky_). Without one, cachly creates a trial key for you on first use and stores it in ~/.cachly/credentials.json.",
+      "description": "Optional. Leave it empty unless you already have a key (starts with cky_). Without one, cachly opens the browser once on first use to sign in and stores your key in ~/.cachly/credentials.json.",
       "sensitive": true
     }
   },

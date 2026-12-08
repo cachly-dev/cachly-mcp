@@ -196,11 +196,15 @@ describe('Der Server findet den Schluessel im Heimordner (echter Prozess)', () =
     await rufeBefehl(g.url, heim, projekt, ['join', 'TOKEN123']);
 
     const windsurf = join(heim, '.codeium', 'windsurf', 'mcp_config.json');
-    for (const pfad of [join(projekt, '.mcp.json'), join(projekt, '.cursor', 'mcp.json'), join(projekt, '.vscode', 'mcp.json'), windsurf]) {
+    const vscode = join(projekt, '.vscode', 'mcp.json');
+    for (const pfad of [join(projekt, '.mcp.json'), join(projekt, '.cursor', 'mcp.json'), vscode, windsurf]) {
       expect(existsSync(pfad), pfad).toBe(true);
       const text = readFileSync(pfad, 'utf8');
       expect(text, pfad).not.toContain(SCHLUESSEL);
-      expect(JSON.parse(text).mcpServers.cachly.env.CACHLY_BRAIN_INSTANCE_ID, pfad).toBe(INSTANZ);
+      const parsed = JSON.parse(text);
+      const eintrag = pfad === vscode ? parsed.servers.cachly : parsed.mcpServers.cachly;
+      expect(eintrag.env.CACHLY_BRAIN_INSTANCE_ID, pfad).toBe(INSTANZ);
+      if (pfad === vscode) expect(eintrag.type, pfad).toBe('stdio');
     }
     expect(existsSync(join(projekt, '.windsurf', 'mcp.json')), 'Windsurf liest .windsurf/mcp.json nicht').toBe(false);
     // Die globale Datei im Heimordner darf ihn tragen (verlaesst den Rechner nicht).

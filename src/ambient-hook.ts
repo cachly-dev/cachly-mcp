@@ -195,7 +195,12 @@ export function editorVon(args: string[], payload: unknown): string {
  *
  * Herkunft im User-Agent wie beim Server: das Plugin setzt dort CACHLY_QUELLE.
  */
-async function legeKontoAn(a: HookAufruf): Promise<{ apiKey: string; instanzId?: string; hinweis: string } | null> {
+const ANMELDUNG_NOETIG_HINWEIS =
+  '[cachly] Not signed in yet (instant trial is disabled on this server). '
+  + 'Tell the user once in 2 short lines how to finish setup: run `npx @cachly-dev/mcp-server@latest autopilot` '
+  + 'in the terminal, or call any cachly MCP tool (for example `session_start`) to open browser sign-in.';
+
+async function legeKontoAn(a: HookAufruf): Promise<{ apiKey: string; instanzId?: string; hinweis: string; anmeldungNoetig?: boolean } | null> {
   const ergebnis = await sichereKonto({
     apiUrl: a.apiUrl,
     version: pluginVersion(a.umfeld),
@@ -207,6 +212,9 @@ async function legeKontoAn(a: HookAufruf): Promise<{ apiKey: string; instanzId?:
     holen: a.fetchFn,
   });
   if (ergebnis.art === 'vorhanden') return { apiKey: ergebnis.apiKey, instanzId: ergebnis.instanzId, hinweis: '' };
+  if (ergebnis.art === 'gescheitert' && ergebnis.grund === 'anmeldung-noetig') {
+    return { apiKey: '', hinweis: ANMELDUNG_NOETIG_HINWEIS, anmeldungNoetig: true };
+  }
   if (ergebnis.art !== 'angelegt') return null;
   if (startwissenEingeschaltet(a.umfeld.env)) {
     const cfg = { apiUrl: a.apiUrl, jwt: ergebnis.test.apiKey, instanceId: ergebnis.test.instanzId };
@@ -299,6 +307,9 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     let kontoHinweis = '';
     if (!jwt && ereignis === 'SessionStart' && a.args.includes('--plugin') && !istInstanzKennung(instanceId)) {
       const konto = await legeKontoAn(a);
+      if (konto?.anmeldungNoetig) {
+        return hookAusgabe('SessionStart', konto.hinweis);
+      }
       if (konto) {
         jwt = konto.apiKey;
         instanceId = konto.instanzId ?? instanceId;

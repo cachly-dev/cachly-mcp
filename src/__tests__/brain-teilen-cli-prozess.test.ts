@@ -201,7 +201,8 @@ describe('Brain teilen: invite, refer, join (echter Prozess, nachgebildete API)'
     expect(g.anfragen.some((x) => x.pfad === '/api/v1/orgs/accept-invite')).toBe(false);
     expect(r.code).toBe(0);
     const cfg = JSON.parse(readFileSync(join(projekt, '.vscode', 'mcp.json'), 'utf8'));
-    expect(cfg.mcpServers.cachly.env.CACHLY_BRAIN_INSTANCE_ID).toBe(FREMD);
+    expect(cfg.servers.cachly.type).toBe('stdio');
+    expect(cfg.servers.cachly.env.CACHLY_BRAIN_INSTANCE_ID).toBe(FREMD);
   }, 90_000);
 
   it('join --brain ohne Zugriff (404): klare Meldung, nichts geschrieben', async () => {

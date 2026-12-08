@@ -103,6 +103,8 @@ export interface SofortTestOptionen {
   holen?: typeof fetch;
   /** Zum Einspeisen in Tests. */
   speichern?: (key: string) => void;
+  /** Wird gerufen, wenn die Gegenstelle 403 sign_in_required meldet (Sofort-Test aus). */
+  onAnmeldungNoetig?: () => void;
   env?: Record<string, string | undefined>;
   /**
    * Frist der Anfrage in Millisekunden. Der MCP-Server wartet bis zu 8 s
@@ -136,7 +138,15 @@ export async function holeSofortTest(opt: SofortTestOptionen): Promise<SofortTes
       body: '{}',
       signal: AbortSignal.timeout(opt.fristMs ?? SOFORT_TEST_FRIST_MS),
     });
-    if (!antwort.ok) return null;
+    if (!antwort.ok) {
+      if (antwort.status === 403) {
+        try {
+          const body = await antwort.json() as { error?: unknown };
+          if (body?.error === 'sign_in_required') opt.onAnmeldungNoetig?.();
+        } catch { /* kein JSON */ }
+      }
+      return null;
+    }
     const test = leseAntwort(await antwort.json());
     if (!test) return null;
     speichern(test.apiKey);

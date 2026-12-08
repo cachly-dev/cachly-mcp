@@ -106,7 +106,7 @@ export type KontoErgebnis =
   /** Ein Schluessel lag schon da (oder ein anderer Prozess war schneller). */
   | { art: 'vorhanden'; apiKey: string; instanzId?: string }
   /** Kein Konto: `grund` sagt warum. Es wurde nichts angelegt, das nicht gespeichert ist. */
-  | { art: 'gescheitert'; grund: 'kein-test' | 'sperre-belegt' | 'kein-schreibzugriff' | 'abgekuehlt' };
+  | { art: 'gescheitert'; grund: 'kein-test' | 'anmeldung-noetig' | 'sperre-belegt' | 'kein-schreibzugriff' | 'abgekuehlt' };
 
 function vorhandenes(opt: CredentialsHomeOptions): { apiKey?: string; instanzId?: string } {
   return { apiKey: readSavedApiKey(opt), instanzId: readInstanceId(opt) };
@@ -200,6 +200,7 @@ export async function sichereKonto(opt: KontoOptionen): Promise<KontoErgebnis> {
             if (abgekuehlt(fehlerMarke, opt.abkuehlungMs ?? 0, jetzt())) return { art: 'gescheitert', grund: 'abgekuehlt' };
 
             const rest = Math.max(500, ende - jetzt());
+            let anmeldungNoetig = false;
             const test = await holeSofortTest({
               apiUrl: opt.apiUrl,
               version: opt.version,
@@ -207,10 +208,11 @@ export async function sichereKonto(opt: KontoOptionen): Promise<KontoErgebnis> {
               env: opt.env,
               fristMs: Math.min(rest, opt.anfrageMs ?? SOFORT_TEST_FRIST_MS),
               speichern: (key) => saveApiKey(key, opt),
+              onAnmeldungNoetig: () => { anmeldungNoetig = true; },
             });
             if (!test) {
               merkeFehlschlag(fehlerMarke, jetzt());
-              return { art: 'gescheitert', grund: 'kein-test' };
+              return { art: 'gescheitert', grund: anmeldungNoetig ? 'anmeldung-noetig' : 'kein-test' };
             }
             saveInstanceId(test.instanzId, { ...opt, apiKey: test.apiKey });
             gibFrei(fehlerMarke);

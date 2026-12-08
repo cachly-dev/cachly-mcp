@@ -619,6 +619,7 @@ interface DeviceFlowState {
   pollInterval: number; // ms
   deadline: number;     // epoch ms
   polling: boolean;
+  codeVon?: 'cachly' | 'keycloak';
 }
 let _deviceFlow: DeviceFlowState | null = null;
 
@@ -652,6 +653,7 @@ async function startDeviceFlow(): Promise<DeviceFlowState | null> {
         // Code, waehrend der Server ihn noch annaehme.
         deadline: Date.now() + fristMs(data.expires_in),
         polling: false,
+        codeVon: 'cachly',
       };
     }
   } catch { /* fall through to Keycloak */ }
@@ -676,6 +678,7 @@ async function startDeviceFlow(): Promise<DeviceFlowState | null> {
       pollInterval: (data.interval ?? 5) * 1000,
       deadline: Date.now() + fristMs(data.expires_in),
       polling: false,
+      codeVon: 'keycloak',
     };
   } catch { return null; }
 }
@@ -697,6 +700,7 @@ function uebernimmGemerkteAnmeldung(): DeviceFlowState | null {
     pollInterval: gemerkt.pollInterval,
     deadline: gemerkt.deadline,
     polling: false,
+    codeVon: gemerkt.verifyUrl.includes('auth.cachly.dev') ? 'keycloak' : 'cachly',
   };
 }
 
@@ -705,7 +709,9 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
     vergissAnmeldung(flow.deviceCode);
     return 'expired';
   }
-  // Try the cachly API device flow first, then direct Keycloak as fallback.
+  // Poll ONLY the issuer that handed out the code — never send a cachly code
+  // to Keycloak. Der cachly-Server meldet Ablauf (400) und Absage (403) mit
+  // einem JSON-Feld `error`; 5xx bleibt ein Aussetzer (weiter abfragen).
   const tryProxy = async () => {
     const res = await fetch(`${API_URL}/auth/device/token`, {
       method: 'POST',
@@ -713,7 +719,7 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
       body: JSON.stringify({ device_code: flow.deviceCode }),
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return null;
+    if (res.status >= 500) return null;
     return res.json() as Promise<{ access_token?: string; error?: string }>;
   };
   const tryKeycloak = async () => {
@@ -724,27 +730,33 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
       body: `client_id=cachly-cli&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${flow.deviceCode}`,
       signal: AbortSignal.timeout(8000),
     });
+    if (res.status >= 500) return null;
     return res.json() as Promise<{ access_token?: string; error?: string }>;
   };
   try {
-    let data = await tryProxy().catch(() => null);
-    if (!data) data = await tryKeycloak().catch(() => null);
+    const data = flow.codeVon === 'keycloak'
+      ? await tryKeycloak().catch(() => null)
+      : await tryProxy().catch(() => null);
     if (!data) return 'pending';
     if (data.access_token) {
-      // Exchange Keycloak JWT → long-lived API key
+      // Exchange Keycloak JWT → long-lived API key. The cachly /auth/device/token
+      // endpoint already returns a cky_live_ API key directly — calling /api-keys
+      // with it triggers 403 key_management_needs_login.
       let apiKey = data.access_token;
-      try {
-        const keyRes = await fetch(`${API_URL}/api/v1/api-keys`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({ name: 'cachly-mcp-smithery', scope: 'read_write' }),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (keyRes.ok) {
-          const keyBody = await keyRes.json() as { key: string };
-          if (keyBody.key) apiKey = keyBody.key;
-        }
-      } catch { /* use raw JWT as fallback */ }
+      if (apiKey.startsWith('eyJ')) {
+        try {
+          const keyRes = await fetch(`${API_URL}/api/v1/api-keys`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+            body: JSON.stringify({ name: 'cachly-mcp-smithery', scope: 'read_write' }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (keyRes.ok) {
+            const keyBody = await keyRes.json() as { key: string };
+            if (keyBody.key) apiKey = keyBody.key;
+          }
+        } catch { /* use raw JWT as fallback */ }
+      }
       JWT = apiKey;
       setEmbedJwt(apiKey); // keep embeddings.ts in sync
       _deviceFlow = null;
@@ -775,7 +787,15 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
       if (_defaultInstanceId) void persistInstanceIdToConfig(_defaultInstanceId);
       return 'done';
     }
-    if (data.error === 'slow_down') flow.pollInterval = Math.min(flow.pollInterval + 2000, 15000);
+    if (data.error === 'slow_down') {
+      flow.pollInterval = Math.min(flow.pollInterval + 2000, 15000);
+      return 'pending';
+    }
+    if (data.error && data.error !== 'authorization_pending') {
+      vergissAnmeldung(flow.deviceCode);
+      sendFunnelEvent('device_flow_failed', { reason: data.error });
+      return 'expired';
+    }
     return 'pending';
   } catch { return 'pending'; }
 }
@@ -3474,44 +3494,128 @@ if (process.argv[2] === 'join') {
     process.exit(1);
   }
 
-  // ── Step 1: Ensure a key (existing device flow) ───────────────────────────
+  // ── Step 1: Ensure a key (same /auth/device flow as setup & startDeviceFlow) ──
   let joinJwt = JWT;
   if (!joinJwt) {
-    console.log('\n  No API key found — starting sign-in (10 seconds)...\n');
+    console.log('\n  No API key found — starting sign-in...\n');
+    let deviceCode = '', userCode = '', verifyUri = '', pollInterval = 5000;
+    let expiresIn: unknown;
+    let codeVon: 'cachly' | 'keycloak' = 'cachly';
+    let flowOk = false;
+
     try {
-      const dcRes = await fetch(`${API_URL}/api/v1/auth/device/code`, {
+      const dcRes = await fetch(`${API_URL}/auth/device`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: 'cachly-mcp-cli' }),
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(8000),
       });
       if (dcRes.ok) {
-        const dc = await dcRes.json() as { verification_uri: string; user_code: string; device_code: string; interval: number };
-        console.log(`  👉 Open: \x1b[36m${dc.verification_uri}\x1b[0m`);
-        console.log(`     Code: \x1b[1m${dc.user_code}\x1b[0m\n`);
-        // Poll for token
-        const pollInterval = (dc.interval ?? 5) * 1000;
-        for (let i = 0; i < 24; i++) {
-          await new Promise(r => setTimeout(r, pollInterval));
-          try {
-            const tokRes = await fetch(`${API_URL}/api/v1/auth/device/token`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ device_code: dc.device_code, client_id: 'cachly-mcp-cli' }),
-              signal: AbortSignal.timeout(8000),
-            });
-            if (tokRes.ok) {
-              const tok = await tokRes.json() as { access_token?: string };
-              if (tok.access_token) { joinJwt = tok.access_token; break; }
-            }
-          } catch { /* polling — keep going */ }
-        }
-        if (!joinJwt) { console.log('\n❌ Sign-in timed out. Run the command again.\n'); process.exit(1); }
-        console.log('  ✅ Signed in!\n');
+        const dc = await dcRes.json() as {
+          verification_uri?: string; user_code: string; device_code: string; interval?: number; expires_in?: number;
+        };
+        deviceCode = dc.device_code;
+        userCode = dc.user_code;
+        const basis = dc.verification_uri || cachlyUrl('/device', 'join');
+        verifyUri = `${basis}${basis.includes('?') ? '&' : '?'}code=${encodeURIComponent(userCode)}`;
+        pollInterval = (dc.interval ?? 5) * 1000;
+        expiresIn = dc.expires_in;
+        flowOk = Boolean(deviceCode);
       }
-    } catch (e) {
-      console.log(`\n  ⚠️  Could not start sign-in: ${(e as Error).message}`);
+    } catch { /* fall through to Keycloak */ }
+
+    if (!flowOk) {
+      try {
+        const AUTH_BASE = 'https://auth.cachly.dev/realms/cachly/protocol/openid-connect';
+        const kcRes = await fetch(`${AUTH_BASE}/auth/device`, {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: 'client_id=cachly-cli&scope=openid',
+          signal: AbortSignal.timeout(8000),
+        });
+        if (kcRes.ok) {
+          const dc = await kcRes.json() as {
+            verification_uri_complete: string; user_code: string; device_code: string; interval?: number; expires_in?: number;
+          };
+          deviceCode = dc.device_code;
+          userCode = dc.user_code;
+          verifyUri = dc.verification_uri_complete;
+          pollInterval = (dc.interval ?? 5) * 1000;
+          expiresIn = dc.expires_in;
+          codeVon = 'keycloak';
+          flowOk = Boolean(deviceCode);
+        }
+      } catch { /* handled below */ }
+    }
+
+    if (!flowOk) {
+      console.log('\n  ⚠️  Could not start sign-in.');
       console.log(`   Set CACHLY_JWT manually from ${cachlyUrl('/setup-ai', 'join')}\n`);
       process.exit(1);
     }
+
+    console.log(`  👉 Code: \x1b[1m${userCode}\x1b[0m`);
+    console.log('     Open this URL and confirm the code:');
+    console.log(`${verifyUri}\n`);
+    openInBrowser(verifyUri, (ok, err) => {
+      if (ok) {
+        sendFunnelEvent('device_browser_opened', { stelle: 'join' });
+        return;
+      }
+      sendFunnelEvent('device_browser_failed', { reason: err ?? 'unknown', stelle: 'join' });
+      if (istOhneBrowserGrund(err)) return;
+      console.log(`     ℹ️  No browser could be opened here (${err ?? 'unknown'}) — please open the URL yourself.\n`);
+    });
+
+    const deadline = Date.now() + fristMs(expiresIn);
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, pollInterval));
+      try {
+        type TokResp = { access_token?: string; error?: string };
+        let tok: TokResp | null = null;
+        if (codeVon === 'cachly') {
+          const tokRes = await fetch(`${API_URL}/auth/device/token`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_code: deviceCode }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (tokRes.status < 500) tok = await tokRes.json() as TokResp;
+        } else {
+          const AUTH_BASE = 'https://auth.cachly.dev/realms/cachly/protocol/openid-connect';
+          const tokRes = await fetch(`${AUTH_BASE}/token`, {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `client_id=cachly-cli&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${deviceCode}`,
+            signal: AbortSignal.timeout(8000),
+          });
+          if (tokRes.status < 500) tok = await tokRes.json() as TokResp;
+        }
+        if (tok?.access_token) {
+          joinJwt = tok.access_token;
+          if (joinJwt.startsWith('eyJ')) {
+            try {
+              const keyRes = await fetch(`${API_URL}/api/v1/api-keys`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${joinJwt}` },
+                body: JSON.stringify({ name: 'cachly-mcp-join', scope: 'read_write' }),
+                signal: AbortSignal.timeout(8000),
+              });
+              if (keyRes.ok) {
+                const keyBody = await keyRes.json() as { key?: string };
+                if (keyBody.key) joinJwt = keyBody.key;
+              }
+            } catch { /* fall back to JWT */ }
+          }
+          break;
+        }
+        if (tok?.error === 'slow_down') pollInterval = Math.min(pollInterval + 2000, 15000);
+        else if (tok?.error && tok.error !== 'authorization_pending') {
+          console.log(`\n❌ Sign-in failed (${tok.error}). Run the command again.\n`);
+          process.exit(1);
+        }
+      } catch { /* polling — keep going */ }
+    }
+    if (!joinJwt) { console.log('\n❌ Sign-in timed out. Run the command again.\n'); process.exit(1); }
+    JWT = joinJwt;
+    sendFunnelEvent('device_flow_completed');
+    console.log('  ✅ Signed in!\n');
   }
   if (!joinJwt) { console.log('\n❌ Sign-in did not return a key. Run the command again.\n'); process.exit(1); }
   const joinAuth = { Authorization: `Bearer ${joinJwt}` };
@@ -3612,19 +3716,19 @@ if (process.argv[2] === 'join') {
   // fuer neue Mitglieder brauchte darum `mkdir .cursor` (02.12.2026). Jetzt reicht,
   // dass Cursor auf dem Rechner installiert ist (~/.cursor).
   const mitCursor = cursorGewuenscht(cwd, home);
-  const editorFiles: Array<{ label: string; path: string; global?: boolean; anlegen?: boolean }> = [
+  const editorFiles: Array<{ label: string; path: string; global?: boolean; anlegen?: boolean; vsCode?: boolean }> = [
     { label: '.mcp.json (Claude Code project)',    path: resJ(cwd, '.mcp.json') },
     { label: '.cursor/mcp.json',                   path: resJ(cwd, '.cursor', 'mcp.json'), anlegen: mitCursor },
     // Windsurf und Cline lesen eine Datei beim Nutzer (projektdateien.ts); sie
     // wird nur geschrieben, wenn das Programm seinen Ordner schon angelegt hat.
     { label: '~/.codeium/windsurf/mcp_config.json (Windsurf)', path: globaleMcpDatei('windsurf', diesesHeim())! },
     { label: 'cline_mcp_settings.json (Cline)',    path: globaleMcpDatei('cline', diesesHeim())! },
-    { label: '.vscode/mcp.json (Copilot)',         path: resJ(cwd, '.vscode', 'mcp.json') },
+    { label: '.vscode/mcp.json (Copilot)',         path: resJ(cwd, '.vscode', 'mcp.json'), vsCode: true },
     { label: '~/.claude/mcp.json (global)',         path: resJ(home, '.claude', 'mcp.json'), global: true },
   ];
 
   let written = 0;
-  for (const { label: eLabel, path: ePath, global: isGlobal, anlegen } of editorFiles) {
+  for (const { label: eLabel, path: ePath, global: isGlobal, anlegen, vsCode } of editorFiles) {
     // Only write project configs if the directory exists (or global, or the editor is installed)
     const dir = dirJ(ePath);
     if (!isGlobal && !anlegen && !exJ(dir) && !exJ(ePath)) continue;
@@ -3639,7 +3743,9 @@ if (process.argv[2] === 'join') {
         }
       }
       // Update or create the cachly entry with the shared instance ID
-      const servers = (cfg['mcpServers'] ?? {}) as Record<string, unknown>;
+      // VS Code `.vscode/mcp.json` uses top-level `servers` + `type: "stdio"`, not `mcpServers`.
+      const topKey = vsCode ? 'servers' : 'mcpServers';
+      const servers = (cfg[topKey] ?? {}) as Record<string, unknown>;
       const existing = (servers['cachly'] ?? {}) as Record<string, unknown>;
       const env = (existing['env'] ?? {}) as Record<string, string>;
       env['CACHLY_BRAIN_INSTANCE_ID'] = instance_id;
@@ -3650,8 +3756,13 @@ if (process.argv[2] === 'join') {
       if (joinJwt && isGlobal && !env['CACHLY_JWT']) env['CACHLY_JWT'] = joinJwt;
       // Only persist a self-hosted backend URL; leave default-cloud configs clean.
       if (API_URL !== DEFAULT_API_URL) env['CACHLY_API_URL'] = API_URL;
-      servers['cachly'] = { ...existing, ...behalteStarter(existing, { command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] }), env };
-      cfg['mcpServers'] = servers;
+      servers['cachly'] = {
+        ...existing,
+        ...(vsCode ? { type: 'stdio' } : {}),
+        ...behalteStarter(existing, { command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] }),
+        env,
+      };
+      cfg[topKey] = servers;
       await wfJ(ePath, mitZeilenende(JSON.stringify(cfg, null, 2)), 'utf-8');
       console.log(`  ✅ ${eLabel}`);
       written++;
@@ -5011,6 +5122,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     // nie an Keycloak: Keycloak kennt ihn nicht, antwortet mit einem Fehler, und
     // die Schleife unten bricht bei jedem Fehler ausser "pending" ab.
     let deviceCode = '', userCode = '', verifyUri = '', pollInterval = 5000;
+    let expiresIn: unknown;
     let deviceFlowOk = false;
     let codeVon: 'cachly' | 'keycloak' = 'cachly';
 
@@ -5025,7 +5137,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       if (deviceRes.ok) {
         const data = await deviceRes.json() as {
           device_code: string; user_code: string;
-          verification_uri: string; interval: number;
+          verification_uri: string; interval: number; expires_in?: number;
         };
         deviceCode   = data.device_code;
         userCode     = data.user_code;
@@ -5034,6 +5146,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         const basis  = data.verification_uri || cachlyUrl('/device', cliSource);
         verifyUri    = `${basis}${basis.includes('?') ? '&' : '?'}code=${encodeURIComponent(userCode)}`;
         pollInterval = (data.interval ?? 5) * 1000;
+        expiresIn    = data.expires_in;
         deviceFlowOk = Boolean(deviceCode);
       }
     } catch { /* fall through */ }
@@ -5051,12 +5164,13 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         if (deviceRes.ok) {
           const data = await deviceRes.json() as {
             device_code: string; user_code: string;
-            verification_uri_complete: string; interval: number;
+            verification_uri_complete: string; interval: number; expires_in?: number;
           };
           deviceCode   = data.device_code;
           userCode     = data.user_code;
           verifyUri    = data.verification_uri_complete;
           pollInterval = (data.interval ?? 5) * 1000;
+          expiresIn    = data.expires_in;
           deviceFlowOk = true;
           codeVon      = 'keycloak';
         }
@@ -5122,9 +5236,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         console.log(`   ℹ️  No browser could be opened here (${err ?? 'unknown'}) — please open the URL yourself.\n`);
       });
 
-      // Poll for token with proper timeouts
+      // Poll for token with the server-returned expiry (30 min since 19.11.2026)
+      // so users verifying email don't time out in CLI while /device still succeeds.
       process.stdout.write('   Waiting for authorization');
-      const deadline = Date.now() + 10 * 60 * 1000;
+      const deadline = Date.now() + fristMs(expiresIn);
       while (Date.now() < deadline) {
         await new Promise(r => setTimeout(r, pollInterval));
         process.stdout.write('.');
@@ -5159,6 +5274,9 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
           }
           if (tokenData?.access_token) {
             token = tokenData.access_token;
+            // Set JWT immediately so setup_auth_completed, device_flow_completed
+            // and setup_instance_ready carry the authenticated tenant_id.
+            JWT = token;
             console.log(' \x1b[32m✓ Authorized!\x1b[0m\n');
             sendFunnelEvent('setup_auth_completed');
             sendFunnelEvent('device_flow_completed');
@@ -5200,6 +5318,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       } else {
         token = await ask('   Paste API key (cky_live_...): ');
         if (!token) { console.error('\nAPI key is required. Aborting.\n'); rl.close(); process.exit(1); }
+        JWT = token;
         sendFunnelEvent('setup_auth_completed');
         console.log('');
       }
@@ -5221,6 +5340,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       const keyBody = await keyRes.json() as { key: string };
       if (!keyBody.key) throw new Error('no key in response');
       token = keyBody.key; // swap JWT → cky_live_...
+      JWT = token;
       console.log(' ✓\n');
     } catch {
       console.log(' (skipped)\n');
@@ -5265,13 +5385,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       });
       if (!autoRes.ok) throw new Error(`HTTP ${autoRes.status}`);
       const autoBody = await autoRes.json() as { instance?: { id: string; name: string; status: string; tier: string; region: string }; instance_id?: string; status?: string; created?: boolean };
-      if (autoBody.instance) {
-        // Returned an existing instance.
+      if (autoBody.instance && autoBody.instance.status === 'running') {
+        // Returned an existing running instance.
         instances = [autoBody.instance];
-      } else if (autoBody.instance_id) {
-        // Newly created — poll until running or give up after 30 s.
-        const newId = autoBody.instance_id;
-        console.log(` ✓ created (${newId.slice(0, 8)}…)\n`);
+      } else if (autoBody.instance?.id || autoBody.instance_id) {
+        // Newly created OR existing instance still provisioning — poll until running.
+        const newId = autoBody.instance?.id ?? autoBody.instance_id!;
+        if (autoBody.instance_id) console.log(` ✓ created (${newId.slice(0, 8)}…)\n`);
+        else console.log(` ✓ found (${newId.slice(0, 8)}…, ${autoBody.instance?.status ?? 'provisioning'})\n`);
         // 45 attempts × 3s = 135s — generous for free-tier in slow regions.
         process.stdout.write('⏳ Waiting for instance to start');
         for (let attempt = 0; attempt < 45; attempt++) {
