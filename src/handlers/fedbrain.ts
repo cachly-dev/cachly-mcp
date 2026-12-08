@@ -415,15 +415,8 @@ export async function handleFedbrainTool(
         lines.push(`- name: cachly CLS — record CI outcome`);
         lines.push(`  if: always()`);
         lines.push(`  run: |`);
-        lines.push(`    node -e "`);
-        lines.push(`    const r=require('https');`);
-        lines.push(`    const d=JSON.stringify({instance_id:'${instance_id}',source:'ci_outcome',payload:{`);
-        lines.push(`      status:'\${{ job.status }}',prev_status:'unknown',job:'\${{ github.job }}',`);
-        lines.push(`      context:'github-actions run \${{ github.run_number }}'}});`);
-        lines.push(`    r.request({hostname:'api.cachly.dev',path:'/api/v1/cls/ingest',method:'POST',`);
-        lines.push(`      headers:{'Content-Type':'application/json','Authorization':'Bearer $CACHLY_JWT',`);
-        lines.push(`        'Content-Length':d.length}},()=>{}).end(d);`);
-        lines.push(`    " 2>/dev/null || true`);
+        lines.push(`    npx -y @cachly-dev/mcp-server@latest cls-ingest \\`);
+        lines.push(`      "{\\"instance_id\\":\\"${instance_id}\\",\\"source\\":\\"ci_outcome\\",\\"payload\\":{\\"status\\":\\"\${{ job.status }}\\",\\"prev_status\\":\\"unknown\\",\\"job\\":\\"\${{ github.job }}\\",\\"context\\":\\"github-actions run \${{ github.run_number }}\\"}}" || true`);
         lines.push(`  env:`);
         lines.push(`    CACHLY_JWT: \${{ secrets.CACHLY_JWT }}`);
         lines.push('```');

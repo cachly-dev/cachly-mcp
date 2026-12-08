@@ -201,7 +201,7 @@ export async function handleInstanceTool(
 
     case 'invite_member': {
       const { org_id, email, role = 'member' } = args as { org_id: string; email: string; role?: string };
-      await apiFetch(`/api/v1/orgs/${org_id}/members`, {
+      await apiFetch(`/api/v1/orgs/${org_id}/invite`, {
         method: 'POST',
         body: JSON.stringify({ email, role }),
       });
