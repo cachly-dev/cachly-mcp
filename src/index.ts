@@ -5443,7 +5443,15 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Datei, die Windsurf liest (mcpZiel).
   const heimInfo = diesesHeim();
   if (existsSync(resolve(cwd, '.windsurf')) || globalerEditorDa('windsurf', heimInfo, existsSync)) detected.push('windsurf');
-  if (existsSync(resolve(cwd, '.vscode')))   detected.push('copilot');
+  // GitHub Copilot (VS Code & Copilot CLI): Projektordner .vscode ODER im VS-Code-Terminal
+  // ODER VS Code (~/.vscode) / Copilot CLI (~/.copilot) auf diesem Rechner. Sonst ueberspringt
+  // autopilot frische Repos ohne .vscode/ komplett.
+  if (
+    existsSync(resolve(cwd, '.vscode'))
+    || process.env.TERM_PROGRAM === 'vscode'
+    || existsSync(resolve(home, '.vscode'))
+    || existsSync(resolve(home, '.copilot'))
+  ) detected.push('copilot');
   if (existsSync(resolve(cwd, '.continue'))) detected.push('continue');
   // Cline: sein eigener Speicherordner in VS Code. Bis 0.10.257 reichte unter
   // Windows und Linux ~/.vscode/extensions — den hat jeder VS-Code-Nutzer.

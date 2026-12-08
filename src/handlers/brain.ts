@@ -6970,7 +6970,7 @@ async function handleBrainToolInner(
             mcpServers: {
               cachly: {
                 command: 'npx',
-                args: ['@cachly-dev/mcp-server@latest'],
+                args: ['-y', '@cachly-dev/mcp-server@latest'],
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             },
@@ -6986,7 +6986,7 @@ async function handleBrainToolInner(
               cachly: {
                 type: 'stdio',
                 command: 'npx',
-                args: ['@cachly-dev/mcp-server@latest'],
+                args: ['-y', '@cachly-dev/mcp-server@latest'],
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             },
@@ -7001,7 +7001,7 @@ async function handleBrainToolInner(
             mcpServers: {
               cachly: {
                 command: 'npx',
-                args: ['@cachly-dev/mcp-server@latest'],
+                args: ['-y', '@cachly-dev/mcp-server@latest'],
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             },
@@ -7015,7 +7015,7 @@ async function handleBrainToolInner(
           configBlock: JSON.stringify({
             context_servers: {
               cachly: {
-                command: { path: 'npx', args: ['@cachly-dev/mcp-server@latest'] },
+                command: { path: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] },
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             },
