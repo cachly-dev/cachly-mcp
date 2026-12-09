@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 // @ts-expect-error — reines JS-Modul ohne Typdatei, bewusst wie push-ci-outcome.mjs
 import {
+  fetchMitWiederholung,
   lektionAusLauf,
   lektionAusGitlabPipeline,
+  outcomeNutzlastAusJobs,
   themenTeil,
 } from "../ci-integration/fehlschlag-lektion.mjs";
 
@@ -304,5 +306,87 @@ describe("GEGENPROBEN", () => {
     }
     expect(l.outcome).toBe("failure");
     expect(l.source).toBe("github_actions");
+  });
+});
+
+describe("CI-Outcome nutzt echte Job-Themen statt Workflow-Namen", () => {
+  it("rote Jobs landen als ci:<job> in topics UND scan_topics", () => {
+    const body = outcomeNutzlastAusJobs({
+      jobs: [
+        job("Disk Cleanup", "success"),
+        job("Capability Drift Guard", "failure"),
+      ],
+      jobName: "CI",
+      jobStatus: "failure",
+      prevStatus: "",
+    });
+    expect(body.topics).toEqual(["ci:disk-cleanup", "ci:capability-drift-guard"]);
+    expect(body.scan_topics).toEqual(["ci:capability-drift-guard"]);
+    expect(body.topics).not.toContain("CI");
+  });
+
+  it("gruener Re-Run nach Fehlschlag kalibriert alle Job-Themen herunter", () => {
+    const body = outcomeNutzlastAusJobs({
+      jobs: [job("Web (Next.js)", "success"), job("API (Go)", "success")],
+      jobName: "CI",
+      jobStatus: "success",
+      prevStatus: "failure",
+    });
+    expect(body.topics).toEqual(["ci:web-next-js", "ci:api-go"]);
+    expect(body.scan_topics).toEqual(["ci:web-next-js", "ci:api-go"]);
+  });
+
+  it("normaler gruener Lauf ohne Vor-Fehlschlag laesst scan_topics leer", () => {
+    const body = outcomeNutzlastAusJobs({
+      jobs: [job("Web (Next.js)", "success")],
+      jobName: "CI",
+      jobStatus: "success",
+      prevStatus: "",
+    });
+    expect(body.topics).toEqual(["ci:web-next-js"]);
+    expect(body.scan_topics).toEqual([]);
+  });
+
+  it("ohne Jobliste greift die Rueckfallebene jobName", () => {
+    const body = outcomeNutzlastAusJobs({
+      jobs: [],
+      jobName: "CI",
+      jobStatus: "failure",
+      prevStatus: "",
+    });
+    expect(body.topics).toEqual(["CI"]);
+    expect(body.scan_topics).toEqual(["CI"]);
+  });
+});
+
+describe("Retry bei fluechtigen Gateway-Fehlern (502/503/504)", () => {
+  it("wiederholt einmal bei 502 und liefert 200 zurueck", async () => {
+    let aufrufe = 0;
+    const fakeFetch = async () => {
+      aufrufe++;
+      return { ok: aufrufe === 2, status: aufrufe === 1 ? 502 : 200 };
+    };
+    const res = await fetchMitWiederholung(
+      "https://api.cachly.dev/test",
+      { method: "POST" },
+      { versuche: 2, warteMs: 0, fetchFn: fakeFetch, sleepFn: async () => {} },
+    );
+    expect(aufrufe).toBe(2);
+    expect(res.status).toBe(200);
+  });
+
+  it("wiederholt NICHT bei 401", async () => {
+    let aufrufe = 0;
+    const fakeFetch = async () => {
+      aufrufe++;
+      return { ok: false, status: 401 };
+    };
+    const res = await fetchMitWiederholung(
+      "https://api.cachly.dev/test",
+      { method: "POST" },
+      { versuche: 2, warteMs: 0, fetchFn: fakeFetch, sleepFn: async () => {} },
+    );
+    expect(aufrufe).toBe(1);
+    expect(res.status).toBe(401);
   });
 });

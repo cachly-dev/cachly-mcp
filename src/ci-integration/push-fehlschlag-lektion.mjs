@@ -39,6 +39,7 @@
  */
 
 import {
+  fetchMitWiederholung,
   lektionAusLauf,
   lektionAusGitlabPipeline,
 } from "./fehlschlag-lektion.mjs";
@@ -120,7 +121,7 @@ try {
 if (!lektion) ende("Nichts zu melden.");
 
 try {
-  const antwort = await fetch(
+  const antwort = await fetchMitWiederholung(
     `${API_URL}/api/v1/instances/${INSTANCE_ID}/learn`,
     {
       method: "POST",

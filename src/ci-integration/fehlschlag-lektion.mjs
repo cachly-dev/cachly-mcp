@@ -212,3 +212,100 @@ export function lektionAusGitlabPipeline({ jobs, projectName, branch, pipelineUr
     source: "gitlab_ci",
   };
 }
+
+const WIEDERHOLBARE_STATUS = new Set([502, 503, 504]);
+
+/**
+ * Baut die Nutzlast fuer POST /ci-outcome aus echten Jobnamen statt aus dem
+ * Workflow-Namen ("CI").
+ *
+ * Hintergrund: push-fehlschlag-lektion.mjs speichert Lektionen unter
+ * `ci:<job-slug>` (z. B. `ci:capability-drift-guard`). Schickt /ci-outcome
+ * stattdessen `topics: ["CI"]`, findet das Backend keinen Valkey-Schluessel
+ * `cachly:lesson:best:ci` und meldet immer 0 confidence deltas.
+ *
+ * @param {object} eingabe
+ * @param {Array}  [eingabe.jobs]       Jobliste aus der GitHub-API
+ * @param {string} [eingabe.jobName]    Rueckfallebene wenn keine Jobliste vorliegt
+ * @param {string} eingabe.jobStatus    "success" | "failure" | "cancelled"
+ * @param {string} [eingabe.prevStatus] Vorheriger Abschluss ("failure" bei Re-Run)
+ * @param {string} [eingabe.source]     Quelle (Vorgabe "github_actions")
+ */
+export function outcomeNutzlastAusJobs({
+  jobs = [],
+  jobName = "unknown",
+  jobStatus,
+  prevStatus = "",
+  source = "github_actions",
+}) {
+  const alleThemen = [];
+  const roteThemen = [];
+  const gesehenAlle = new Set();
+  const gesehenRot = new Set();
+
+  for (const job of jobs ?? []) {
+    const teil = themenTeil(job?.name);
+    if (!teil) continue;
+    const thema = `ci:${teil}`;
+    if (!gesehenAlle.has(thema)) {
+      gesehenAlle.add(thema);
+      alleThemen.push(thema);
+    }
+    if (job?.conclusion === "failure" && !gesehenRot.has(thema)) {
+      gesehenRot.add(thema);
+      roteThemen.push(thema);
+    }
+  }
+
+  const topics = alleThemen.length > 0 ? alleThemen : [jobName];
+
+  let scanTopics = [];
+  if (jobStatus === "failure") {
+    // Wiederkehrender Fehlschlag desselben Jobs bestaetigt die bestehende
+    // Brain-Lektion (+0.15 confidence). Beim allerersten Fehlschlag existiert
+    // sie noch nicht — das Backend ueberspringt sie dann sauber.
+    scanTopics = roteThemen.length > 0 ? roteThemen : topics;
+  } else if (jobStatus === "success" && prevStatus === "failure") {
+    // Re-Run nach rotem Lauf jetzt gruen -> bestehende Warnungen kalibrieren.
+    scanTopics = topics;
+  }
+
+  return {
+    job_status: jobStatus,
+    topics,
+    scan_topics: scanTopics,
+    source,
+  };
+}
+
+/**
+ * Fuehrt fetch mit kurzem Retry bei fluechtigen Gateway-Fehlern (502/503/504)
+ * oder Netzwerkabbruch aus — z. B. waehrend eines laufenden API-Deploys.
+ * 4xx-Antworten werden NICHT wiederholt.
+ */
+export async function fetchMitWiederholung(
+  url,
+  init,
+  {
+    versuche = 2,
+    warteMs = 5000,
+    fetchFn = fetch,
+    sleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {},
+) {
+  let letzterFehler;
+  for (let versuch = 1; versuch <= versuche; versuch++) {
+    try {
+      const antwort = await fetchFn(url, init);
+      if (!WIEDERHOLBARE_STATUS.has(antwort.status) || versuch === versuche) {
+        return antwort;
+      }
+      await sleepFn(warteMs);
+    } catch (fehler) {
+      letzterFehler = fehler;
+      if (versuch === versuche) throw fehler;
+      await sleepFn(warteMs);
+    }
+  }
+  throw letzterFehler;
+}

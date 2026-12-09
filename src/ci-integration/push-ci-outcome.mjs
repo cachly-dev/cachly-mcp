@@ -20,6 +20,11 @@
  * Exit: always 0 — CI must not fail because of Brain push errors.
  */
 
+import {
+  fetchMitWiederholung,
+  outcomeNutzlastAusJobs,
+} from './fehlschlag-lektion.mjs';
+
 const API_URL = process.env.CACHLY_API_URL ?? 'https://api.cachly.dev';
 const API_KEY = process.env.CACHLY_API_KEY ?? '';
 const JWT = process.env.CACHLY_JWT ?? '';
@@ -40,20 +45,44 @@ if (!validStatuses.includes(JOB_STATUS)) {
   process.exit(0);
 }
 
-// Derive scan_topics: if previous run failed on this job, the Brain would
-// have predicted it; send it so the backend can score the prediction.
-const scanTopics = PREV_STATUS === 'failure' ? [JOB_NAME] : [];
+async function holeGithubJobs() {
+  const repo = process.env.GITHUB_REPOSITORY ?? '';
+  const runId = process.env.RUN_ID ?? '';
+  const token = process.env.GH_TOKEN ?? '';
+  if (process.env.GITHUB_ACTIONS !== 'true' || !repo || !runId || !token) {
+    return [];
+  }
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/actions/runs/${runId}/jobs?per_page=100`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+        },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!res.ok) return [];
+    const daten = await res.json();
+    return Array.isArray(daten?.jobs) ? daten.jobs : [];
+  } catch {
+    return [];
+  }
+}
 
-const body = {
-  job_status: JOB_STATUS,
-  topics: [JOB_NAME],
-  scan_topics: scanTopics,
+const jobs = await holeGithubJobs();
+const body = outcomeNutzlastAusJobs({
+  jobs,
+  jobName: JOB_NAME,
+  jobStatus: JOB_STATUS,
+  prevStatus: PREV_STATUS,
   source: 'github_actions',
-};
+});
 
 try {
   const url = `${API_URL}/api/v1/instances/${INSTANCE_ID}/ci-outcome`;
-  const res = await fetch(url, {
+  const res = await fetchMitWiederholung(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -65,7 +94,9 @@ try {
 
   if (res.ok) {
     const data = await res.json();
-    console.log(`[cachly-ci] Brain updated: ${data.updated ?? 0} confidence delta(s) for job="${JOB_NAME}" status="${JOB_STATUS}".`);
+    console.log(
+      `[cachly-ci] Brain updated: ${data.updated ?? 0} confidence delta(s) for topics=${body.topics.join(',')} status="${JOB_STATUS}".`,
+    );
   } else {
     const text = await res.text().catch(() => '');
     console.warn(`[cachly-ci] Brain push returned HTTP ${res.status}: ${text.slice(0, 200)}`);
