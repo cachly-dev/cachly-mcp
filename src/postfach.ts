@@ -35,7 +35,8 @@
  * (`quittieren`). Scheitert die Quittung, kommt sie noch einmal.
  *
  * Abschalten: CACHLY_POSTFACH=0. Andere Adresse als der Editorname:
- * CACHLY_POSTFACH_NAME=<name> (z. B. antigravity im Gemini-Hook).
+ * CACHLY_POSTFACH_NAME=<name> (z. B. antigravity im Gemini-Hook). Mit dem
+ * Schalter liest der Hook zusaetzlich die Team-Adresse `team`.
  */
 
 import { createHash } from 'node:crypto';
@@ -158,6 +159,32 @@ export function postfachNameFuerEditor(
   const schalter = String(env[POSTFACH_NAME_SCHALTER] ?? '').trim().toLowerCase();
   if (schalter && NAME_RE.test(schalter)) return schalter;
   return postfachName(editor);
+}
+
+/** Gemeinsame Adresse eines Teams: Post an `team` erreicht jede Person. */
+export const POSTFACH_TEAM = 'team';
+
+/**
+ * Alle Adressen, unter denen der Hook Post abholt (09.12.2026).
+ *
+ * Mit gesetztem Schalter CACHLY_POSTFACH_NAME (eine Person im Team-Brain,
+ * z. B. marc) zusaetzlich `team`: Im Kanzlei-Kompass-Team schreiben die
+ * Sitzungen von Heinrich, Marc und Vitali an Personen UND an alle. Ohne
+ * Schalter bleibt es bei der einen Adresse des Editors: so liest Heinrichs
+ * Haupt-Brain weiter nur `inbox:claude`, und Werkzeug-Post kommt nicht doppelt.
+ * Der Editorname kommt bewusst NICHT dazu, wenn der Schalter gesetzt ist:
+ * Zwei Personen mit Claude im selben Brain saehen sonst dieselbe
+ * `inbox:claude`-Post, die nur einer von beiden gemeint ist.
+ */
+export function postfachAdressen(
+  editor?: string,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const name = postfachNameFuerEditor(editor, env);
+  if (!name) return [];
+  const schalter = String(env[POSTFACH_NAME_SCHALTER] ?? '').trim().toLowerCase();
+  const mitSchalter = !!schalter && NAME_RE.test(schalter);
+  return mitSchalter && name !== POSTFACH_TEAM ? [name, POSTFACH_TEAM] : [name];
 }
 
 /**
@@ -301,8 +328,29 @@ export async function holePostfach(
 ): Promise<PostfachErgebnis> {
   try {
     if (postfachAus() || !cfg.jwt || !cfg.instanceId) return LEER;
-    const name = postfachNameFuerEditor(editor);
-    if (!name) return LEER;
+    const namen = postfachAdressen(editor);
+    if (namen.length === 0) return LEER;
+    const teile = (await Promise.all(namen.map((n) => holeEinPostfach(cfg, n, opt)))).filter((t) => t.text);
+    if (teile.length === 0) return LEER;
+    if (teile.length === 1) return teile[0];
+    return {
+      text: teile.map((t) => t.text).join('\n\n'),
+      quittieren: async () => {
+        await Promise.all(teile.map((t) => t.quittieren()));
+      },
+    };
+  } catch {
+    return LEER;
+  }
+}
+
+/** Holt neue Post fuer genau eine Adresse. Wirft nie. */
+async function holeEinPostfach(
+  cfg: PostfachConfig,
+  name: string,
+  opt: PostfachOptionen,
+): Promise<PostfachErgebnis> {
+  try {
     const jetzt = opt.jetzt ?? Date.now();
     const leser = postfachLeser(name, opt.session, opt.rechner);
     const pfad = postfachPfad(cfg.instanceId, name, leser);

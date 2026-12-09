@@ -16,6 +16,7 @@ import { bestandPfad, sicherungsPfad, vektorPfad } from '../einblendung.js';
 import { RAHMEN_ETIKETT } from '../einblendung-rahmen.js';
 import {
   holePostfach,
+  postfachAdressen,
   postfachLeser,
   postfachNameFuerEditor,
   postfachPfad,
@@ -34,7 +35,7 @@ function cfg(name: string) {
 afterAll(() => {
   for (const id of benutzt) {
     for (const pfad of [bestandPfad(id), sicherungsPfad(id), vektorPfad(id)]) rmSync(pfad, { force: true });
-    for (const n of ['claude', 'cursor', 'gemini', 'antigravity']) {
+    for (const n of ['claude', 'cursor', 'gemini', 'antigravity', 'marc', 'team']) {
       for (const s of [null, 's', 'sitzung-a', 'sitzung-b', 'sitzung-neu']) rmSync(postfachPfad(id, n, postfachLeser(n, s)), { force: true });
     }
   }
@@ -323,9 +324,60 @@ describe('Adresse aus dem Schalter CACHLY_POSTFACH_NAME ([H2])', () => {
       const c = cfg('schalter');
       const { fetchFn, aufrufe } = netz(() => []);
       await holePostfach(c, 'gemini', { fetchFn, jetzt: T0 });
-      expect(aufrufe).toHaveLength(1);
-      expect(aufrufe[0]).toContain('?an=antigravity&');
-      expect(aufrufe[0]).toContain(`leser=${postfachLeser('antigravity', null)}`);
+      // Mit Schalter kommt die Team-Adresse dazu (09.12.2026).
+      expect(aufrufe).toHaveLength(2);
+      const eigen = aufrufe.find((u) => u.includes('?an=antigravity&'));
+      expect(eigen).toBeDefined();
+      expect(eigen).toContain(`leser=${postfachLeser('antigravity', null)}`);
+      expect(aufrufe.some((u) => u.includes('?an=team&'))).toBe(true);
+    } finally {
+      if (alt === undefined) delete process.env.CACHLY_POSTFACH_NAME;
+      else process.env.CACHLY_POSTFACH_NAME = alt;
+    }
+  });
+});
+
+describe('Team-Adresse team neben der Person (09.12.2026)', () => {
+  it('mit Schalter: Person und team; ohne Schalter nur der Editor; team nie doppelt', () => {
+    expect(postfachAdressen('claude', { CACHLY_POSTFACH_NAME: 'marc' })).toEqual(['marc', 'team']);
+    expect(postfachAdressen('cursor', { CACHLY_POSTFACH_NAME: 'Vitali' })).toEqual(['vitali', 'team']);
+    // Heinrichs Haupt-Brain: kein Schalter, also nur inbox:claude wie bisher.
+    expect(postfachAdressen('claude', {})).toEqual(['claude']);
+    expect(postfachAdressen('claude', { CACHLY_POSTFACH_NAME: 'team' })).toEqual(['team']);
+    // Ungueltiger Schalter zaehlt nicht: dann auch keine Team-Adresse.
+    expect(postfachAdressen('claude', { CACHLY_POSTFACH_NAME: '../x' })).toEqual(['claude']);
+  });
+
+  it('Post an marc und an team kommt in einem Prompt, beide werden quittiert', async () => {
+    const alt = process.env.CACHLY_POSTFACH_NAME;
+    process.env.CACHLY_POSTFACH_NAME = 'marc';
+    try {
+      const c = cfg('team');
+      const quittungen: string[] = [];
+      const fetchFn = (async (url: string | URL, init?: RequestInit) => {
+        const u = String(url);
+        if (u.endsWith('/postfach/quittung')) {
+          quittungen.push(String(init?.body));
+          return new Response('{}', { status: 200 });
+        }
+        if (u.includes('/postfach?')) {
+          const an = new URL(u).searchParams.get('an');
+          const n = nachricht(`fuer-${an}`, '2026-12-09T09:00:00.000Z', {
+            topic: `inbox:${an}:2026-12-09-fuer-${an}`,
+            id: `id-${an}`,
+            gezeigt_in: 0,
+          });
+          return new Response(JSON.stringify({ an, nachrichten: [n] }), { status: 200 });
+        }
+        return new Response('', { status: 404 });
+      }) as typeof fetch;
+      const r = await holePostfach(c, 'claude', { fetchFn, jetzt: T0 });
+      expect(r.text).toContain('inbox:marc:2026-12-09-fuer-marc');
+      expect(r.text).toContain('inbox:team:2026-12-09-fuer-team');
+      await r.quittieren();
+      expect(quittungen).toHaveLength(2);
+      expect(quittungen.some((b) => b.includes('"an":"marc"'))).toBe(true);
+      expect(quittungen.some((b) => b.includes('"an":"team"'))).toBe(true);
     } finally {
       if (alt === undefined) delete process.env.CACHLY_POSTFACH_NAME;
       else process.env.CACHLY_POSTFACH_NAME = alt;
