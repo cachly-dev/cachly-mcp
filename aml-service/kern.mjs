@@ -1,5 +1,6 @@
 // Gemeinsamer Kern fuer den AML-Dienst: Brain laden, Text in Stuecke teilen, auf Vektoren warten.
 // Die Bruecke (bench/omnimemeval/bruecke.mjs) enthaelt dieselben Schritte als Einzelkopie.
+import { homedir } from 'node:os';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -29,6 +30,12 @@ export async function ladeBrain() {
       process.env.CACHLY_API_URL ??= s.CACHLY_API_URL ?? 'https://api.cachly.dev';
       process.env.CACHLY_JWT ??= s.CACHLY_JWT;
     }
+  }
+  // Seit 09.12.2026 steht der Schluessel nicht mehr in .mcp.json, sondern nur in
+  // ~/.cachly/credentials.json (Klartext in Projektdateien wurde 85-mal kopiert).
+  if (!process.env.CACHLY_JWT) {
+    const c = join(homedir(), '.cachly', 'credentials.json');
+    if (existsSync(c)) process.env.CACHLY_JWT = JSON.parse(readFileSync(c, 'utf8')).apiKey;
   }
   process.env.CACHLY_EMBED_TIMEOUT_MS ??= '30000';
   const { handleBrainTool } = await import(pathToFileURL(join(MCP, 'src', 'handlers', 'brain.ts')).href);
