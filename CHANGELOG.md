@@ -7,6 +7,11 @@
 
 ---
 
+## [0.14.31] – 2026-12-09 — *"One-step web-to-terminal pairing (`--pair <code>`) for `autopilot` and `init`."*
+
+- `autopilot --pair <code>` and `init --pair <code>` (`pairing.ts`, #1586) redeem a single-use 15-minute pairing code from `/setup-ai` or `/connections` via `POST /auth/device/token` — connecting all detected editors in one command without a second browser sign-in and without storing a plaintext `cky_live_` secret in shell history.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.30] – 2026-12-09 — *"With CACHLY_POSTFACH_NAME set, the mailbox hook also reads the team address."*
 
 - The mailbox hook (`postfach.ts`, #1583) reads two addresses when `CACHLY_POSTFACH_NAME` is set: the person (for example `marc`) and `team`. Messages sent with `agent_inbox(action="send", to="team")` now reach every team member without a second call.
