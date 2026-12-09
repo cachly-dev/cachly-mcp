@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.30] – 2026-12-09 — *"With CACHLY_POSTFACH_NAME set, the mailbox hook also reads the team address."*
+
+- The mailbox hook (`postfach.ts`, #1583) reads two addresses when `CACHLY_POSTFACH_NAME` is set: the person (for example `marc`) and `team`. Messages sent with `agent_inbox(action="send", to="team")` now reach every team member without a second call.
+- Without `CACHLY_POSTFACH_NAME` nothing changes: the hook reads only the editor name, as before.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.26] – 2026-12-07 — *"Faster smart_recall and learn_from_attempts, no cross-project I-Was-Wrong false positives, less no-evidence tail noise."*
 
 - **Batched Redis reads (latency):** Eliminated N+1 sequential `redis.get` loops over remote connections: `leseKlartextSchichtenBatch` fetches all plain-language layers in one `mget` (up to 20 roundtrips → 1), superseded `ersetzt_durch` lookups run in one `mget` instead of two serial GETs per hit, `recall_count` pre-reads run in one `mget`, and `learn_from_attempts` batches `"I Was Wrong"` candidates, CKG edge reads, and vector-backfill `sadd` calls.
