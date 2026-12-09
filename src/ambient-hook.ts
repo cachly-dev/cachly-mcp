@@ -46,12 +46,15 @@ import {
   cursorHatHook,
   grokHatHook,
   findeInstanz,
+  findePostfachName,
+  findePostfachWecken,
   findeSchluessel,
   hookUmfeld,
   pluginVersion,
   projektHatHook,
   type HookUmfeld,
 } from './hook-zugang.js';
+import { ermittleProjektIdentitaet, projektHeader } from './projekt-id.js';
 import { ABKUEHLUNG_HOOK_MS, schreibeAuftrag, sichereKonto, startwissenEingeschaltet } from './konto-anlegen.js';
 import { istInstanzKennung, sofortTestHinweis } from './zugang.js';
 import {
@@ -341,7 +344,11 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       const lernen = obs
         ? (a.fetchFn ?? fetch)(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/learn`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.jwt}` },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cfg.jwt}`,
+            ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
+          },
           body: JSON.stringify(stopLernanfrage(obs)),
           signal: AbortSignal.timeout(8000),
         }).then((r) => (r && r.ok ? melden('auto_learn_saved') : undefined)).catch(() => undefined)
@@ -352,11 +359,20 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       return '';
     }
 
+    const pfName = findePostfachName(a.umfeld);
+    const pfWecken = findePostfachWecken(a.umfeld);
+    const aufgeloesteEnv: Record<string, string | undefined> = {
+      ...a.umfeld.env,
+      ...(pfName ? { CACHLY_POSTFACH_NAME: pfName } : {}),
+      ...(pfWecken ? { CACHLY_POSTFACH_WECKEN: pfWecken } : {}),
+    };
+
     let gemeldet: Promise<void> | undefined;
     const out = await (a.einblenden ?? runEinblendung)(a.raw, {
       cfg,
       nebenlauf: a.selbst ? [a.selbst, AUFFRISCHEN] : undefined,
       editor: a.editor,
+      env: aufgeloesteEnv,
       fetchFn: a.fetchFn,
       onInject: (tokens, event) => {
         const entry = { ts: new Date().toISOString(), event, injected: tokens, prevented: 0, instanz: cfg.instanceId };

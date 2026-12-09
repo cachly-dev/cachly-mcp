@@ -210,6 +210,8 @@ export interface EinblendDeps {
   protokoll?: boolean;
   /** Which editor runs the hook ('claude', 'cursor', 'copilot', 'codex', 'gemini', 'vscode'). */
   editor?: string;
+  /** Aufgeloeste Umgebung (z. B. inklusive CACHLY_POSTFACH_NAME / CACHLY_POSTFACH_WECKEN aus .mcp.json). */
+  env?: Record<string, string | undefined>;
   /** Tests only. */
   fetchFn?: typeof fetch;
 }
@@ -230,25 +232,27 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     let post: PostfachErgebnis | null = null;
     if (event === 'SessionStart') {
       // Fetch fresh — this warms the stock for every prompt of the session.
-      // Die Firmenregeln kommen parallel zum Bestand (hoechstens 4 s, wie das Wissen im Prompt) und stehen zuerst.
-      const [{ lessons }, regeln] = await Promise.all([
+      // Die Firmenregeln und wartende Post kommen parallel zum Bestand (hoechstens 4 s) — keine Stille Post beim Oeffnen!
+      const [{ lessons }, regeln, startPost] = await Promise.all([
         holeBestand(deps.cfg, { force: true, fetchFn: deps.fetchFn }),
         holeRegeln(deps.cfg.instanceId, regelAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, REGEL_HOOK_MS), { zeitlimitMs: REGEL_HOOK_MS }),
+        holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env }),
       ]);
+      post = startPost;
       kontext = sitzungsKontext(lessons, regeln);
       // Marke: die erste Werkzeugantwort des Servers laesst den Block dann weg.
       if (regelBlock(regeln) && kontext) merkeRegelLieferung(deps.cfg.instanceId, regeln.hash, payload.cwd ?? process.cwd());
       // KI-Postfach Welle C: nur mit Einwilligung (CACHLY_POSTFACH_WECKEN=1) der
       // Befehl, der diese Sitzung im Leerlauf weckt. Sonst kein Wort davon.
-      const wecken = weckHinweis(deps.editor, payload.session_id ?? null);
-      if (wecken) kontext = [kontext, wecken].filter(Boolean).join('\n\n');
+      const wecken = weckHinweis(deps.editor, payload.session_id ?? null, deps.env);
+      kontext = [kontext, post?.text, wecken].filter(Boolean).join('\n\n');
     } else {
       const query = recallQueryFor(payload);
       if (query === null) return '';
       // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
       // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
       const postfach = event === 'UserPromptSubmit'
-        ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null })
+        ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env })
         : Promise.resolve(null);
       // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
       // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.

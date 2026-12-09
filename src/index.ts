@@ -1091,6 +1091,19 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
 
 // ── API helper ────────────────────────────────────────────────────────────────
 
+let _projektCacheOrdner = '';
+let _projektCacheHeader: Record<string, string> = {};
+
+function aktuelleProjektHeader(): Record<string, string> {
+  if (istMehrmandant()) return {};
+  const ordner = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  if (ordner !== _projektCacheOrdner) {
+    _projektCacheOrdner = ordner;
+    _projektCacheHeader = projektHeader(ermittleProjektIdentitaet(ordner));
+  }
+  return _projektCacheHeader;
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = false): Promise<T> {
   // Self-healing pass: proactively refresh a near-expiry token into a long-lived
   // key *before* it can fail. On the first call only (the heal is internally
@@ -1110,6 +1123,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${schluessel}`,
+      ...aktuelleProjektHeader(),
       ...options.headers,
     },
   });
@@ -1141,6 +1155,8 @@ import { handleCacheTool } from './handlers/cache.js';
 import { handleTeamTool } from './handlers/team.js';
 import { handleRoadmapTool } from './handlers/roadmap.js';
 import { handlePostfachTool } from './handlers/postfach.js';
+import { ermittleProjektIdentitaet, projektHeader } from './projekt-id.js';
+import { ermittleTeamPostfachEnv } from './team-postfach-setup.js';
 import { handleAdvancedTool } from './handlers/advanced.js';
 import { handleSyndicateTool } from './handlers/syndicate.js';
 import { handleFedbrainTool, _lastBrainFromGitCounts } from './handlers/fedbrain.js';
@@ -2729,21 +2745,45 @@ const DEFAULT_API_URL = 'https://api.cachly.dev';
 export function buildServerEnv(
   apiKey: string,
   instanceId: string,
-  opts: { includeApiKey?: boolean } = {},
+  opts: { includeApiKey?: boolean; extraEnv?: Record<string, string> } = {},
 ): Record<string, string> {
-  const env: Record<string, string> = { CACHLY_BRAIN_INSTANCE_ID: instanceId };
+  const env: Record<string, string> = {
+    ...(opts.extraEnv ?? {}),
+    CACHLY_BRAIN_INSTANCE_ID: instanceId,
+  };
   if (opts.includeApiKey) env.CACHLY_JWT = apiKey;
   if (API_URL && API_URL !== DEFAULT_API_URL) env.CACHLY_API_URL = API_URL;
   return env;
 }
 
-export function buildMcpConfig(apiKey: string, instanceId: string, editor: string): string {
+/**
+ * Team-Vorgaben (CACHLY_POSTFACH_NAME / CACHLY_POSTFACH_WECKEN) sollen nur dann
+ * greifen, wenn der vorhandene Eintrag keinen eigenen Wert dafuer gesetzt hat.
+ */
+function behalteEnvMitTeamVorgaben(
+  alt: unknown,
+  neuBasis: Record<string, string>,
+  teamVorgaben: Record<string, string> = {},
+): Record<string, string> {
+  const zusammen = behalteEnv(alt, neuBasis);
+  for (const [k, v] of Object.entries(teamVorgaben)) {
+    if (!zusammen[k]) zusammen[k] = v;
+  }
+  return zusammen;
+}
+
+export function buildMcpConfig(
+  apiKey: string,
+  instanceId: string,
+  editor: string,
+  extraEnv: Record<string, string> = {},
+): string {
   if (editor === 'continue') {
     return JSON.stringify({
       experimental: {
         modelContextProtocolServers: [{
           transport: { type: 'stdio', command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] },
-          env: buildServerEnv(apiKey, instanceId),
+          env: buildServerEnv(apiKey, instanceId, { extraEnv }),
         }],
       },
     }, null, 2) + '\n';
@@ -2755,7 +2795,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
           command: {
             path: 'npx',
             args: ['-y', '@cachly-dev/mcp-server@latest'],
-            env: buildServerEnv(apiKey, instanceId),
+            env: buildServerEnv(apiKey, instanceId, { extraEnv }),
           },
           settings: {},
         },
@@ -2769,7 +2809,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
           type: 'stdio',
           command: 'npx',
           args: ['-y', '@cachly-dev/mcp-server@latest'],
-          env: buildServerEnv(apiKey, instanceId),
+          env: buildServerEnv(apiKey, instanceId, { extraEnv }),
         },
       },
     }, null, 2) + '\n';
@@ -2779,7 +2819,7 @@ export function buildMcpConfig(apiKey: string, instanceId: string, editor: strin
       cachly: {
         command: 'npx',
         args: ['-y', '@cachly-dev/mcp-server@latest'],
-        env: buildServerEnv(apiKey, instanceId),
+        env: buildServerEnv(apiKey, instanceId, { extraEnv }),
       },
     },
   }, null, 2) + '\n';
@@ -2836,6 +2876,7 @@ export async function mergeMcpConfig(
   editor: string,
   fsOps: { readFile: (p: string, enc: BufferEncoding) => Promise<string>; existsSync: (p: string) => boolean },
   credOpts: CredentialsHomeOptions = {},
+  teamVorgaben: Record<string, string> = {},
 ): Promise<string> {
   const standardStarter = { command: 'npx', args: ['-y', '@cachly-dev/mcp-server@latest'] };
   const cachlyEntry = {
@@ -2843,7 +2884,7 @@ export async function mergeMcpConfig(
     env: buildServerEnv(apiKey, instanceId),
   };
 
-  if (!fsOps.existsSync(configPath)) return buildMcpConfig(apiKey, instanceId, editor);
+  if (!fsOps.existsSync(configPath)) return buildMcpConfig(apiKey, instanceId, editor, teamVorgaben);
 
   let existing: Record<string, unknown> = {};
   try {
@@ -2874,7 +2915,7 @@ export async function mergeMcpConfig(
     const altEnv = servers.find(istCachly)?.['env'];
     const filtered = servers.filter((s) => !istCachly(s));
     const altTransport = servers.find(istCachly)?.['transport'];
-    filtered.push({ transport: { type: 'stdio', ...behalteStarter(altTransport, standardStarter) }, env: behalteEnv(altEnv, cachlyEntry.env) });
+    filtered.push({ transport: { type: 'stdio', ...behalteStarter(altTransport, standardStarter) }, env: behalteEnvMitTeamVorgaben(altEnv, cachlyEntry.env, teamVorgaben) });
     existing['experimental'] = { ...exp, modelContextProtocolServers: filtered };
     return mitZeilenende(JSON.stringify(existing, null, 2));
   }
@@ -2886,7 +2927,7 @@ export async function mergeMcpConfig(
     const legacyKey = previousCachly?.command?.env?.['CACHLY_JWT'];
     if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
     const zedStarter = behalteStarter({ command: previousCachly?.command?.path, args: previousCachly?.command?.args }, standardStarter);
-    cs['cachly'] = { command: { path: zedStarter.command, args: zedStarter.args, env: behalteEnv(previousCachly?.command?.env, cachlyEntry.env) }, settings: {} };
+    cs['cachly'] = { command: { path: zedStarter.command, args: zedStarter.args, env: behalteEnvMitTeamVorgaben(previousCachly?.command?.env, cachlyEntry.env, teamVorgaben) }, settings: {} };
     existing['context_servers'] = cs;
     return mitZeilenende(JSON.stringify(existing, null, 2));
   }
@@ -2909,7 +2950,7 @@ export async function mergeMcpConfig(
     if (bisherSchluessel) uebernimmProjektSchluessel(bisherSchluessel, credOpts);
     // Die VS-Code-Erweiterung legt den Schluessel per `envFile` daneben
     // (~/.cachly/vscode-mcp.env). Der Verweis bleibt erhalten.
-    const vsEintrag = { ...cachlyEntry, ...behalteStarter(bisher ?? altCachly, standardStarter), env: behalteEnv(bisher?.env ?? altCachly?.env, cachlyEntry.env) };
+    const vsEintrag = { ...cachlyEntry, ...behalteStarter(bisher ?? altCachly, standardStarter), env: behalteEnvMitTeamVorgaben(bisher?.env ?? altCachly?.env, cachlyEntry.env, teamVorgaben) };
     vsServer['cachly'] = bisher?.envFile
       ? { type: 'stdio', ...vsEintrag, envFile: bisher.envFile }
       : { type: 'stdio', ...vsEintrag };
@@ -2922,7 +2963,7 @@ export async function mergeMcpConfig(
   const previousCachly = servers['cachly'] as { command?: string; args?: string[]; env?: Record<string, string> } | undefined;
   const legacyKey = previousCachly?.env?.['CACHLY_JWT'];
   if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-  servers['cachly'] = { ...cachlyEntry, ...behalteStarter(previousCachly, standardStarter), env: behalteEnv(previousCachly?.env, cachlyEntry.env) };
+  servers['cachly'] = { ...cachlyEntry, ...behalteStarter(previousCachly, standardStarter), env: behalteEnvMitTeamVorgaben(previousCachly?.env, cachlyEntry.env, teamVorgaben) };
   existing['mcpServers'] = servers;
   return mitZeilenende(JSON.stringify(existing, null, 2));
 }
@@ -4544,10 +4585,17 @@ if (process.argv[2] === 'init') {
     if (!readInstanceId()) saveInstanceId(instanceId, { apiKey });
   };
 
+  const teamPostfachInit = await ermittleTeamPostfachEnv({
+    apiUrl: API_URL,
+    apiKey,
+    instanceId,
+    projektOrdner: projectDir,
+  });
+
   if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok') {
     sichereSchluessel();
     console.log('');
-    await installEditorMcp(editor, projectDir, buildServerEnv(apiKey, instanceId), '');
+    await installEditorMcp(editor, projectDir, buildServerEnv(apiKey, instanceId, { extraEnv: teamPostfachInit }), '');
   } else {
     const ziel = mcpZiel(editor, projectDir);
     const configFile = ziel.anzeige;
@@ -4557,7 +4605,7 @@ if (process.argv[2] === 'init') {
     const configExisted = exInit(configPath);
     const prevConfig = configExisted ? await readFile(configPath, 'utf-8').catch(() => '') : '';
     sichereSchluessel();
-    const merged = await mergeMcpConfig(configPath, apiKey, instanceId, ziel.format, { readFile, existsSync: exInit });
+    const merged = await mergeMcpConfig(configPath, apiKey, instanceId, ziel.format, { readFile, existsSync: exInit }, {}, teamPostfachInit);
     // Idempotent: only write when the content actually changes.
     if (merged !== prevConfig) {
       await writeFile(configPath, merged, 'utf-8');
@@ -5514,6 +5562,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Das Brain daneben: `init` ohne Argumente und die Hooks lesen beides hier.
   // Bis 0.10.225 fand `init` die Instanz nur in ~/.claude/mcp.json (Step 4b).
   saveInstanceId(instance.id, { apiKey: token });
+  const teamPostfachSetup = await ermittleTeamPostfachEnv({
+    apiUrl: API_URL,
+    apiKey: token,
+    instanceId: instance.id,
+    projektOrdner: cwd,
+    heimOrdner: home,
+    tier: instance.tier,
+  });
   // Antigravity hat eine eigene Datei und einen eigenen Schreiber (unten, installEditorMcp).
   for (const editor of editorsToSetup.filter((e) => e !== 'antigravity' && e !== 'grok')) {
     const ziel = mcpZiel(editor, cwd);
@@ -5522,7 +5578,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     try {
       await mkdir(dirname(configPath), { recursive: true });
       const wasExisting = exSetup(configPath);
-      const merged = await mergeMcpConfig(configPath, token, instance.id, ziel.format, { readFile, existsSync: exSetup });
+      const merged = await mergeMcpConfig(configPath, token, instance.id, ziel.format, { readFile, existsSync: exSetup }, {}, teamPostfachSetup);
       await writeFile(configPath, merged, 'utf-8');
       console.log(`✅ ${wasExisting ? 'Updated' : 'Written'}: ${configFile}`);
       configWriteSuccesses++;
@@ -5711,22 +5767,22 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // here — not part of the MCP config loop above (no .mcp.json of their own).
   if (existsSync(resolve(home, '.codex')) || existsSync(resolve(cwd, '.codex'))) {
     await installEditorHooks('codex', process.cwd(), instance.id, ' ');
-    await installEditorMcp('codex', process.cwd(), buildServerEnv('', instance.id), ' ');
+    await installEditorMcp('codex', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
   }
   if (existsSync(resolve(home, '.gemini')) || existsSync(resolve(cwd, '.gemini'))) {
     await installEditorHooks('gemini', process.cwd(), instance.id, ' ');
-    await installEditorMcp('gemini', process.cwd(), buildServerEnv('', instance.id), ' ');
+    await installEditorMcp('gemini', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
   }
   // Google Antigravity (agy / IDE): MCP-Datei im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('antigravity')) {
-    await installEditorMcp('antigravity', process.cwd(), buildServerEnv('', instance.id), ' ');
+    await installEditorMcp('antigravity', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
     await installEditorHooks('antigravity', process.cwd(), instance.id, ' ');
     // Die IDE liest die Projektdatei nicht (02.12.2026): auch die globale Datei, aber nur wenn das Programm auf diesem Rechner ist.
     if (antigravityAufRechner) await installAntigravityGlobal(home, buildServerEnv('', instance.id), ' ');
   }
   // Grok Build (xAI): .grok/config.toml im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('grok')) {
-    await installEditorMcp('grok', process.cwd(), buildServerEnv('', instance.id), ' ');
+    await installEditorMcp('grok', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
     await installEditorHooks('grok', process.cwd(), instance.id, ' ');
   }
 

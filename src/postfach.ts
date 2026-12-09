@@ -130,8 +130,8 @@ function sha1(s: string): string {
   return createHash('sha1').update(s).digest('hex');
 }
 
-export function postfachAus(): boolean {
-  return ['0', 'off', 'aus', 'false'].includes(String(process.env.CACHLY_POSTFACH || '').trim().toLowerCase());
+export function postfachAus(env: Record<string, string | undefined> = process.env): boolean {
+  return ['0', 'off', 'aus', 'false'].includes(String(env.CACHLY_POSTFACH || '').trim().toLowerCase());
 }
 
 /** Empfaengername aus dem Editor des Hooks ('claude', 'cursor', ...). '' wenn unbrauchbar. */
@@ -275,8 +275,9 @@ export function postfachBlock(nachrichten: PostfachNachricht[], name: string, ti
     zeilen.push(`📬 ${nachrichten.length} new message${nachrichten.length === 1 ? '' : 's'} for ${name} (inbox:${name}):`);
     for (const n of nachrichten.slice(0, POSTFACH_ZEIGEN)) {
       const andere = n.gezeigt_in ?? 0;
+      const handoff = (n.tags ?? []).includes('kind-handoff') ? ' · 🤝 team handoff' : '';
       const zusatz = andere > 0 ? ` · also shown in ${andere} other session${andere === 1 ? '' : 's'}` : '';
-      zeilen.push(`- from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${zusatz}`);
+      zeilen.push(`- from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${zusatz}`);
       const bitte = kurz(n.what_worked ?? '');
       if (bitte) zeilen.push(`  ${bitte}`);
     }
@@ -304,6 +305,8 @@ export interface PostfachOptionen {
   session?: string | null;
   /** Tests: Rechnername. */
   rechner?: string;
+  /** Aufgeloeste Umgebung (inkl. .mcp.json aus hook-zugang.ts). */
+  env?: Record<string, string | undefined>;
 }
 
 /** Topic passt zum Empfaenger, Zeit da, keine Marke des Tuerstehers. */
@@ -327,8 +330,9 @@ export async function holePostfach(
   opt: PostfachOptionen = {},
 ): Promise<PostfachErgebnis> {
   try {
-    if (postfachAus() || !cfg.jwt || !cfg.instanceId) return LEER;
-    const namen = postfachAdressen(editor);
+    const env = opt.env ?? process.env;
+    if (postfachAus(env) || !cfg.jwt || !cfg.instanceId) return LEER;
+    const namen = postfachAdressen(editor, env);
     if (namen.length === 0) return LEER;
     const teile = (await Promise.all(namen.map((n) => holeEinPostfach(cfg, n, opt)))).filter((t) => t.text);
     if (teile.length === 0) return LEER;

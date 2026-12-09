@@ -156,6 +156,30 @@ export function findeInstanz(u: HookUmfeld): string {
 }
 
 /**
+ * Liest CACHLY_POSTFACH_NAME aus Umgebung oder MCP-Konfiguration (.mcp.json etc.),
+ * damit nackte Hook-Prozesse und `postfach warten` automatisch auf die Personen-Adresse
+ * (z. B. `marc` + `team`) hoeren, ohne dass der Nutzer seine Shell-Profile anfassen muss.
+ */
+export function findePostfachName(u: HookUmfeld): string {
+  return erster(
+    u.env.CACHLY_POSTFACH_NAME,
+    ...antigravityUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
+    ...projektMcpUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
+    ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
+  );
+}
+
+/** Liest CACHLY_POSTFACH_WECKEN aus Umgebung oder MCP-Konfiguration (.mcp.json etc.). */
+export function findePostfachWecken(u: HookUmfeld): string {
+  return erster(
+    u.env.CACHLY_POSTFACH_WECKEN,
+    ...antigravityUmgebungen(u).map((e) => e.CACHLY_POSTFACH_WECKEN),
+    ...projektMcpUmgebungen(u).map((e) => e.CACHLY_POSTFACH_WECKEN),
+    ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_POSTFACH_WECKEN),
+  );
+}
+
+/**
  * Die Nummer des Plugins, aus `.claude-plugin/plugin.json` neben `hooks/`.
  * Sie steht im User-Agent des Sofort-Tests (sofort-test.ts) und damit in
  * `tenants.signup_client`. Eine eigene Nummer im Buendel braeuchte eine

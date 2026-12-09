@@ -78,6 +78,44 @@ describe('agent_inbox: Senden', () => {
     const { apiFetch } = gegenstelle({});
     expect(await handlePostfachTool('team_recall', {}, null, apiFetch)).toBeNull();
   });
+
+  it('unterstuetzt kind="handoff" (schickt art="handoff" und kennzeichnet beim Lesen kind-handoff)', async () => {
+    const { aufrufe, apiFetch } = gegenstelle({
+      'POST /api/v1/instances/': { ok: true, topic: 'inbox:marc:2026-12-09-api-fertig', room: 'team' },
+      'GET /api/v1/instances/': {
+        an: 'marc',
+        nachrichten: [
+          {
+            id: '1111222233334444',
+            topic: 'inbox:marc:2026-12-09-api-fertig',
+            author: 'heinrich',
+            tags: ['for-marc', 'from-heinrich', 'kind-handoff'],
+            what_worked: 'API-Route steht auf Zweig feat/x, bitte UI anbinden.',
+            erstellt: '2026-12-09T14:00:00Z',
+            gezeigt_in: 0,
+            schon_gelesen: false,
+          },
+        ],
+      },
+    });
+    const sendOut = await handlePostfachTool(
+      'agent_inbox',
+      { instance_id: INSTANZ, action: 'send', to: 'marc', as: 'heinrich', kind: 'handoff', message: 'API-Route steht' },
+      null,
+      apiFetch,
+    );
+    expect(aufrufe[0].koerper).toEqual({
+      an: 'marc',
+      von: 'heinrich',
+      betreff: '',
+      text: 'API-Route steht',
+      art: 'handoff',
+    });
+    expect(sendOut).toContain('team handoff');
+
+    const readOut = await handlePostfachTool('agent_inbox', { instance_id: INSTANZ, action: 'read', as: 'marc' }, null, apiFetch);
+    expect(readOut).toContain('🤝 team handoff');
+  });
 });
 
 describe('agent_inbox: Lesen', () => {

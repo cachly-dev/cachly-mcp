@@ -8,7 +8,7 @@
  */
 
 import { leseFlag } from './cli-argumente.js';
-import { findeInstanz, findeSchluessel, hookUmfeld, type HookUmfeld } from './hook-zugang.js';
+import { findeInstanz, findePostfachName, findeSchluessel, hookUmfeld, type HookUmfeld } from './hook-zugang.js';
 import { postfachLeser, postfachName } from './postfach.js';
 import { leseDauer, wartePost, wartenBefehl, WARTEN_HOECHSTENS_MS, type WartenOptionen } from './postfach-warten.js';
 
@@ -56,7 +56,7 @@ export async function postfachKommando(argv: readonly string[], d: KommandoAbhae
       fehler('postfach warten: no cachly API key or Brain found. Run: npx @cachly-dev/mcp-server@latest autopilot');
       return 2;
     }
-    const an = postfachName(leseFlag(argv, 'an') ?? 'claude');
+    const an = postfachName(leseFlag(argv, 'an') ?? (findePostfachName(u) || 'claude'));
     if (!an) {
       fehler("postfach warten: --an must be a tool name (a-z, 0-9, '-')");
       return 2;

@@ -920,6 +920,7 @@ const TOOLS = [
         message: { type: 'string', description: 'send: request first, max 4000 chars' },
         subject: { type: 'string', description: 'send: a few words for the topic' },
         reply_to: { type: 'string', description: 'send: topic you answer' },
+        kind: { type: 'string', enum: ['info', 'handoff'] },
         as: { type: 'string', description: 'your name; default from your client' },
         all: { type: 'boolean', description: 'read: include read ones (7 days)' },
       },

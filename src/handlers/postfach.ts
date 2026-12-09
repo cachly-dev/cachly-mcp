@@ -51,8 +51,10 @@ export function absenderAusClient(client: string): string {
 }
 
 function eigenerName(as: unknown): string {
-  const roh = typeof as === 'string' && as.trim() ? as : clientName();
-  return absenderAusClient(roh);
+  if (typeof as === 'string' && as.trim()) return absenderAusClient(as);
+  const ausSchalter = String(process.env.CACHLY_POSTFACH_NAME ?? '').trim().toLowerCase();
+  if (ausSchalter && NAME_RE.test(ausSchalter)) return ausSchalter;
+  return absenderAusClient(clientName());
 }
 
 /** Leser dieses Werkzeugs: je Server-Prozess und Konto, nur als Hashwert. */
@@ -78,15 +80,27 @@ async function senden(instanz: string, args: Record<string, unknown>, ich: strin
   const text = String(args.message ?? '').trim();
   const betreff = String(args.subject ?? '').trim();
   const antwortAuf = String(args.reply_to ?? '').trim();
+  const artRoh = String(args.kind ?? '').trim().toLowerCase();
+  if (artRoh && artRoh !== 'info' && artRoh !== 'handoff') {
+    return fehlt('`kind` must be "info" or "handoff".');
+  }
   if (!NAME_RE.test(an)) return fehlt('`to` is required: the recipient tool, e.g. claude, cursor, antigravity, grok.');
   if (!text) return fehlt('`message` is required. Put the request in the first 100 characters.');
   if ([...text].length > POSTFACH_TEXT_MAX) return fehlt(`\`message\` has ${[...text].length} characters, at most ${POSTFACH_TEXT_MAX}.`);
 
   const r = await apiFetch<SendenAntwort>(`/api/v1/instances/${encodeURIComponent(instanz)}/postfach`, {
     method: 'POST',
-    body: JSON.stringify({ an, von: ich, betreff, text, ...(antwortAuf ? { antwort_auf: antwortAuf } : {}) }),
+    body: JSON.stringify({
+      an,
+      von: ich,
+      betreff,
+      text,
+      ...(antwortAuf ? { antwort_auf: antwortAuf } : {}),
+      ...(artRoh === 'handoff' ? { art: 'handoff' } : {}),
+    }),
   });
-  const zeilen = [`📮 Message for **${an}** saved (from ${ich}).`, `Topic: \`${r.topic ?? '?'}\``];
+  const handoffHinweis = artRoh === 'handoff' ? ' (🤝 team handoff)' : '';
+  const zeilen = [`📮 Message for **${an}** saved (from ${ich})${handoffHinweis}.`, `Topic: \`${r.topic ?? '?'}\``];
   if (r.proposed) {
     zeilen.push('⏳ Your role needs approval: an admin of this Brain must approve it before anyone sees it.');
   } else {
@@ -115,8 +129,9 @@ async function lesen(instanz: string, args: Record<string, unknown>, ich: string
 
   const zeilen = [`📬 ${post.length} message${post.length === 1 ? '' : 's'} for ${ich} (inbox:${ich}), newest first:`];
   for (const n of post) {
+    const handoff = (n.tags ?? []).includes('kind-handoff') ? ' · 🤝 team handoff' : '';
     const gelesen = n.schon_gelesen ? ' · already read' : '';
-    zeilen.push('', `### from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${gelesen}`);
+    zeilen.push('', `### from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${gelesen}`);
     zeilen.push(schwaerze(String(n.what_worked ?? '')).text.trim() || '(empty)');
   }
   zeilen.push('', `Reply: agent_inbox(action="send", to="<sender>", reply_to="<topic>", message="...")`);

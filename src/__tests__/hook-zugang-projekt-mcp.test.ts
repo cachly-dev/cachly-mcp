@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findeInstanz, findeSchluessel } from '../hook-zugang.js';
+import { findeInstanz, findePostfachName, findePostfachWecken, findeSchluessel } from '../hook-zugang.js';
 
 const tempDirs: string[] = [];
 
@@ -145,5 +145,27 @@ describe('hook-zugang: Projekt-.mcp.json hat Vorrang vor globalem Brain & unters
     };
     expect(findeInstanz(u)).toBe('env-brain');
     expect(findeSchluessel(u)).toBe('cky_live_env');
+  });
+
+  it('liest CACHLY_POSTFACH_NAME und CACHLY_POSTFACH_WECKEN aus Projekt-.mcp.json fuer nackte Hook-Prozesse', () => {
+    const heim = makeTempDir('hz-heim-');
+    const projekt = makeTempDir('hz-proj-');
+    writeFileSync(
+      join(projekt, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          cachly: {
+            env: {
+              CACHLY_BRAIN_INSTANCE_ID: 'team-brain-ad81',
+              CACHLY_POSTFACH_NAME: 'marc',
+              CACHLY_POSTFACH_WECKEN: '1',
+            },
+          },
+        },
+      }),
+    );
+    expect(findePostfachName({ env: {}, heim, projekt })).toBe('marc');
+    expect(findePostfachWecken({ env: {}, heim, projekt })).toBe('1');
+    expect(findePostfachName({ env: { CACHLY_POSTFACH_NAME: 'vitali' }, heim, projekt })).toBe('vitali');
   });
 });
