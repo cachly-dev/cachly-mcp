@@ -3,6 +3,7 @@ import { setzeClientKennung } from './herkunft.js';
 import { jwtExpiryMs, checkJwt, handleApiError, diagnoseAuth, planAuthHeal,
          readClientCredentialsFromEnv, buildClientCredentialsBody, clientCredentialsTokenUrl } from './auth.js';
 import { cachlyUrl } from './cachly-url.js';
+import { loesePairingCodeEin } from './pairing.js';
 import { nutzungsSchluessel } from './werkzeug-nutzung.js';
 import { istLieferung, lieferSchluessel, tokenDerAntwort, hatTreffer, trefferSchluessel } from './geliefert.js';
 import type { FunnelEventName, DashboardMetrics } from './telemetry-types.js';
@@ -4444,7 +4445,7 @@ if (process.argv[2] === 'init') {
   const argv = process.argv.slice(3);
   // cli-1 (03.11.2026): ein folgendes --flag ist kein Wert (sonst wurde "--api-key" die Instanz).
   const flag = (name: string) => leseFlag(argv, name);
-  const ohneWert = flagsOhneWert(argv, ['instance-id', 'api-key', 'editor', 'project-dir', 'api-url']);
+  const ohneWert = flagsOhneWert(argv, ['instance-id', 'api-key', 'pair', 'editor', 'project-dir', 'api-url']);
   if (ohneWert.length > 0) {
     console.error(`\nMissing value for ${ohneWert.map((n) => `--${n}`).join(', ')}. Nothing was written.\n`);
     process.exit(1);
@@ -4452,11 +4453,27 @@ if (process.argv[2] === 'init') {
 
   let instanceId = flag('instance-id') ?? process.env.CACHLY_BRAIN_INSTANCE_ID;
   let apiKey     = flag('api-key')     ?? process.env.CACHLY_JWT;
+  const pairCode = flag('pair');
   const editor     = (flag('editor') ?? 'claude').toLowerCase();
   const projectDir = resolve(flag('project-dir') ?? '.');
   // Self-hosting: --api-url overrides the backend baked into the written config.
   const apiUrlFlag = flag('api-url');
   if (apiUrlFlag) { API_URL = apiUrlFlag.replace(/\/+$/, ''); }
+
+  if (pairCode && !flag('api-key')) {
+    const eingeloest = await loesePairingCodeEin(API_URL, pairCode);
+    if (!eingeloest.ok) {
+      console.error(`\n❌ ${eingeloest.grund}\n`);
+      process.exit(1);
+    }
+    apiKey = eingeloest.apiKey;
+    console.log('✓  Paired with your logged-in cachly dashboard (single-use code redeemed)');
+    if (!instanceId) {
+      JWT = apiKey;
+      const autoId = await autoProvisionInstance();
+      if (autoId) instanceId = autoId;
+    }
+  }
 
   // Zero-arg path: fall back to credentials saved by a previous `setup`
   // (~/.cachly/credentials.json, from older versions ~/.claude/mcp.json). Makes
@@ -5065,12 +5082,13 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Welches Brain? --instance-id vor CACHLY_BRAIN_INSTANCE_ID vor dem neuesten (waehleInstanz).
   // Ohne Wert wird vor der Anmeldung abgebrochen, damit nichts halb geschrieben wird.
   const _setupArgv = process.argv.slice(3);
-  const _ohneWert = flagsOhneWert(_setupArgv, ['instance-id', 'api-url']);
+  const _ohneWert = flagsOhneWert(_setupArgv, ['instance-id', 'api-url', 'pair']);
   if (_ohneWert.length > 0) {
     console.error(`\nMissing value for ${_ohneWert.map((n) => `--${n}`).join(', ')}. Nothing was written.\n`);
     process.exit(1);
   }
   const _wunschInstanz = leseFlag(_setupArgv, 'instance-id');
+  const _pairCode = leseFlag(_setupArgv, 'pair');
   // Self-hosting: `setup --api-url https://cachly.mycorp.internal` points the whole
   // wizard (auth, provisioning, config writes) at a private backend.
   const _apiUrlIdx = process.argv.indexOf('--api-url');
@@ -5102,9 +5120,19 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   console.log('\n🧠  cachly AI Brain — Setup');
   console.log('────────────────────────────────────────\n');
 
-  // ── Step 1: Authenticate via OAuth Device Flow ────────────────────────────
+  // ── Step 1: Authenticate via one-time Web Pairing Code OR OAuth Device Flow ─
   let token = process.env.CACHLY_JWT ?? '';
-  if (token) {
+  if (_pairCode) {
+    const eingeloest = await loesePairingCodeEin(API_URL, _pairCode);
+    if (!eingeloest.ok) {
+      console.error(`\n❌ ${eingeloest.grund}\n`);
+      rl.close();
+      process.exit(1);
+    }
+    token = eingeloest.apiKey;
+    console.log('✓  Paired with your logged-in cachly dashboard (single-use code redeemed — no second sign-in needed)\n');
+    sendFunnelEvent('device_flow_completed', { source: 'web-pair' });
+  } else if (token) {
     console.log('✓  Using token from CACHLY_JWT env var\n');
   } else {
     console.log('Step 1: Sign in to cachly (free, no credit card)\n');
