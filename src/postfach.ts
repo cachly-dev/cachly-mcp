@@ -259,6 +259,36 @@ function kurz(text: string): string {
   return t.length > POSTFACH_ZEICHEN ? `${t.slice(0, POSTFACH_ZEICHEN)}…` : t;
 }
 
+export interface PqBriefMetadaten {
+  env: string;
+  fp: string;
+  alg: string;
+}
+
+/**
+ * Erkennt einen verschluesselten `cachly-pq-v1` Geheimnis-Umschlag im Postfach, damit
+ * weder der Prompt-Hook noch `agent_inbox(action="read")` 1.800 Zeichen Base64-Chiffrat
+ * in das Kontextfenster kippen, sondern direkt die blinde `.env`-Uebernahme anbieten.
+ */
+export function lesePqBriefMetadaten(n: Pick<PostfachNachricht, 'tags' | 'what_worked'>): PqBriefMetadaten | null {
+  const roh = String(n.what_worked ?? '').trim();
+  const hatTag = (n.tags ?? []).includes('kind-pq-secret');
+  if (!hatTag && !roh.includes('"cachly-pq-v1"')) return null;
+  try {
+    const start = roh.indexOf('{');
+    const ende = roh.lastIndexOf('}');
+    if (start < 0 || ende <= start) return null;
+    const obj = JSON.parse(roh.slice(start, ende + 1)) as Record<string, unknown>;
+    if (obj.v !== 'cachly-pq-v1') return null;
+    const env = typeof obj.env === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(obj.env) ? obj.env : 'SECRET';
+    const fp = typeof obj.fp === 'string' && /^pq_[0-9a-f]{16}$/.test(obj.fp) ? obj.fp : 'pq_unknown';
+    const alg = typeof obj.alg === 'string' && obj.alg.length <= 64 ? obj.alg : 'X25519-ML-KEM-768-AES-256-GCM';
+    return { env, fp, alg };
+  } catch {
+    return null;
+  }
+}
+
 export function zeitText(erstellt: string): string {
   return erstellt.slice(0, 16).replace('T', ' ') + (erstellt.endsWith('Z') ? ' UTC' : '');
 }
@@ -275,11 +305,22 @@ export function postfachBlock(nachrichten: PostfachNachricht[], name: string, ti
     zeilen.push(`📬 ${nachrichten.length} new message${nachrichten.length === 1 ? '' : 's'} for ${name} (inbox:${name}):`);
     for (const n of nachrichten.slice(0, POSTFACH_ZEIGEN)) {
       const andere = n.gezeigt_in ?? 0;
-      const handoff = (n.tags ?? []).includes('kind-handoff') ? ' · 🤝 team handoff' : '';
+      const pqMeta = lesePqBriefMetadaten(n);
+      const handoff = pqMeta
+        ? ' · 🔐 pq-secret'
+        : (n.tags ?? []).includes('kind-handoff')
+          ? ' · 🤝 team handoff'
+          : '';
       const zusatz = andere > 0 ? ` · also shown in ${andere} other session${andere === 1 ? '' : 's'}` : '';
       zeilen.push(`- from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${zusatz}`);
-      const bitte = kurz(n.what_worked ?? '');
-      if (bitte) zeilen.push(`  ${bitte}`);
+      if (pqMeta) {
+        zeilen.push(
+          `  🔐 Sealed secret ${pqMeta.env} (for ${pqMeta.fp}) — write blindly to .env.local: agent_inbox(action="pq_receive_env", subject="${n.topic}")`,
+        );
+      } else {
+        const bitte = kurz(n.what_worked ?? '');
+        if (bitte) zeilen.push(`  ${bitte}`);
+      }
     }
     const rest = nachrichten.length - POSTFACH_ZEIGEN;
     if (rest > 0) zeilen.push(`(+${rest} more: team_recall(topic="inbox:${name}", sort="recent"))`);

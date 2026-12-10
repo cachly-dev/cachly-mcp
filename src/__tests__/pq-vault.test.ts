@@ -13,6 +13,7 @@
  *      Schreibt Geheimnis atomar auf Platte, Rueckgabe-Objekt & CLI-Stdout enthalten 0 Byte Klartext!
  */
 
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -126,6 +127,37 @@ describe('NIST FIPS 203 ML-KEM-768 Kern', () => {
     kaputt[0] = 0xff;
     kaputt[1] = kaputt[1]! | 0x0f;
     expect(() => mlKem768Encaps(kaputt)).toThrow(/modulus check/);
+  });
+
+  it('NIST FIPS 203 KAT-Vektor (gegen Go 1.26 crypto/mlkem verifiziert, laeuft auf jeder Node-Version)', () => {
+    const d = Buffer.from('030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc', 'hex');
+    const z = Buffer.from('e3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bc', 'hex');
+    const erwarteterEkSha256 = '206c5fecc20b8f890f6954a9f5cfbfa83bb649cd97efa8df5688f0fd8c8f8b5f';
+    const erwartetesGoSharedSecret = '43eedb92ea246446c82d5f75259fb92dc9254a63ad38358d386da5a5cb79220f';
+    const goCiphertext = Buffer.from(
+      'Vyd1d75ciBAkWsgK/eXG+d84sZz80B5Nk5tmbiN1geAIyahR/ocn0VO3p34F5eePFyylotrRloFEFTgmE/d1Hl4JH1pm82ndjt7DZ2Ogwd93'
+      + 'k8EMnroGRs6cKQk3ZT45mabwSKGsxbflPljRBsxLX2GlF5xW/tx1e8caD1daUtMK9kcNF0ZXW9HKoL8J44ZXHZtPXZaI6lAtgf4Sqiwq6dXK'
+      + 'UcW9uqtTzoX9pfK5MAwN0Y1HSGZ/ZBg/kyn7HnCAWUFRQkimBgYe7YQ/rCSzGpWLyYTcY2z+rtNI5JVwcPyhWLDbjmkN5Gg60IcwM2/5G+PY'
+      + 'S0PpSlvtkdpEH/qRoKN53B7zMMoeejdrEv4D5e07OnGqG4oeuTHV1lENCLPEVjmwks2WNAMZ3kT8Mum4sI0farpuZ7syZKWfBCZh9ruLi8t0'
+      + 'SGUK8oNtDQ3Uj6GLsJVIKW5h9qraWyAiGfVIRmMUQK55QIgVeQR4amBWkSqdEt+EvU+CH2nPshX3wb/tHpaP/DB7W5GekbsVW8QamIXz9wSg'
+      + '+kaLo2Hoj+JD9A4PZeOTqzLDdPbwmf0iI/SSgd5r7v/R0c8S1LQp/n4atRYn+Gx5vJm3sT0rceVt6qBsfG3iBXtWMP0bUqR7VxA6CTkGuQlb'
+      + 'DmqpaSuXdeRqV/AovrMbmt5TKTCsNrv729uegXRnVl7XTBwMh6cZ+UQCm9Z1zf7oNDwIq0lSZFT1oU/0Ya1Kcy6qOXBoPRsZlQ/XfrKZedhF'
+      + 'LVF1Lg1Ud6irNCQ2sGSZLZtvi/aSMkOP9wrJv3fyiW+AlohHf3yw6EGlBCF8bh3GGxN5oNCd62qmC8+2H+TNW9gi6mBQw1v9eB7c6VH69f7z'
+      + 'KjBGHTSCN/Lu/GswEPhaOHMjvQkcQmK6vN9g3FbrxQ7X6nUIabXzBG6VAdNfUlOQmsxyNl9mwqzjBwETAIhMn/HlHETaNKmOfY3sQNNrsFQV'
+      + '4bV/au22rM19AL/h/3k6fLgumoYpTJIUx4twT7TsyHMfSygvIYuOCogRG+rOHbkR2TVhtdc/noBuxzEeJFa2KiUi2ThY//5haNAU2k+rwe7D'
+      + 'c0y+XlKr1DvHwqZ2cKR7RicrsgfRzP+8P/ARN0ly7c/ilitHdP79g8bJYfvfKCL0EpHRL9g8aA0PltBCCdwyyPtXRmxVYUlH4UP89SfwT0zh'
+      + 'quiZflslEdNEiA3gddbZZdmpoyaPR/ESGYWcYcG7DNMnNtdykvwJiWfp/JxtGUf7a6g+Yjlt+t+P34MlgWKGjoDzP2rNd6xZdpfMZzTRxLQp'
+      + 'xGv2cv3dbYcqYCpYzLUtkw2r+FeR3U827TSHH6l/ks6j/2oOy/o5XXoKq/Few1OkLqX4bgyXtTupi+lhZvcBtVcZmxUtQpyuASf59MNGuV8x'
+      + 'FbfkmX+Yn0E3yFUHjyXj0xpcEC26cvMfumz6Ojy1khlaDog=',
+      'base64',
+    );
+
+    const { encapsulationKey, decapsulationKey } = mlKem768KeyGenInternal(d, z);
+    const ekSha256 = createHash('sha256').update(encapsulationKey).digest('hex');
+    expect(ekSha256).toBe(erwarteterEkSha256);
+
+    const ss = mlKem768Decaps(decapsulationKey, goCiphertext);
+    expect(ss.toString('hex')).toBe(erwartetesGoSharedSecret);
   });
 });
 

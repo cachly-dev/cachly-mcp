@@ -5,8 +5,13 @@
  * und antwortet wie die API ab Stufe 3 (postfach_handler.go, postfach_senden.go).
  */
 
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { absenderAusClient, handlePostfachTool, werkzeugLeser } from '../handlers/postfach.js';
+import { postfachBlock } from '../postfach.js';
+import { setzeMehrmandant } from '../remote-zugang.js';
 import { TOOLS } from '../tools.js';
 import { KERNWERKZEUGE } from '../werkzeug-auswahl.js';
 
@@ -183,5 +188,170 @@ describe('agent_inbox: Name und Katalog', () => {
     expect(KERNWERKZEUGE).toContain('agent_inbox');
     const bytes = Buffer.byteLength(JSON.stringify({ name: t!.name, description: t!.description, input_schema: t!.inputSchema }));
     expect(bytes).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe('agent_inbox: Post-Quantum Blind Vault (pq_init, pq_keys, pq_send_env, pq_receive_env)', () => {
+  const tempDirs: string[] = [];
+  const altVaultEnv = process.env.CACHLY_PQ_VAULT_PATH;
+
+  function makeTemp(): string {
+    const d = mkdtempSync(join(tmpdir(), 'cachly-inbox-pq-'));
+    tempDirs.push(d);
+    return d;
+  }
+
+  afterEach(() => {
+    if (altVaultEnv === undefined) delete process.env.CACHLY_PQ_VAULT_PATH;
+    else process.env.CACHLY_PQ_VAULT_PATH = altVaultEnv;
+    while (tempDirs.length > 0) {
+      try {
+        rmSync(tempDirs.pop()!, { recursive: true, force: true });
+      } catch {
+        // Windows file lock
+      }
+    }
+  });
+
+  it('übertraegt ein .env-Geheimnis Ende-zu-Ende mit 0 Byte Klartext in Sende-, Lese-, Hook- und Empfangs-Output', async () => {
+    const dir = makeTemp();
+    const marcVault = join(dir, 'marc-vault.json');
+    const quellEnv = join(dir, '.env.sender');
+    const zielEnv = join(dir, '.env.local');
+    const geheimWert = 'whsec_live_ZERO_PLAINTEXT_IN_ANY_AI_PROMPT_778899';
+    writeFileSync(quellEnv, `OTHER_VAR=keep_me\nSTRIPE_WEBHOOK_SECRET="${geheimWert}"\n`, 'utf8');
+    writeFileSync(zielEnv, 'EXISTING=1\n', 'utf8');
+
+    let registrierterMarcKey: Record<string, unknown> | undefined;
+    let gesendeterPostfachBody: Record<string, unknown> | undefined;
+
+    const apiFetch = async <T,>(pfad: string, opt: RequestInit = {}): Promise<T> => {
+      const m = opt.method ?? 'GET';
+      if (m === 'PUT' && pfad.endsWith('/pq-keys/marc')) {
+        registrierterMarcKey = JSON.parse(String(opt.body));
+        return { ok: true } as T;
+      }
+      if (m === 'GET' && pfad.endsWith('/pq-keys')) {
+        return { keys: [{ handle: 'marc', fingerprint: registrierterMarcKey?.fingerprint, updated_at: '2026-12-10T08:00:00Z' }] } as T;
+      }
+      if (m === 'GET' && pfad.endsWith('/pq-keys/marc')) {
+        return registrierterMarcKey as T;
+      }
+      if (m === 'POST' && pfad.endsWith('/postfach')) {
+        gesendeterPostfachBody = JSON.parse(String(opt.body));
+        return { ok: true, topic: 'inbox:marc:2026-12-10-pq-secret-stripe' } as T;
+      }
+      if (m === 'GET' && pfad.includes('/postfach?an=marc')) {
+        return {
+          an: 'marc',
+          nachrichten: [
+            {
+              id: 'pqmsg00000000001',
+              topic: 'inbox:marc:2026-12-10-pq-secret-stripe',
+              author: 'heinrich',
+              tags: ['for-marc', 'from-heinrich', 'kind-pq-secret'],
+              what_worked: String(gesendeterPostfachBody?.text ?? ''),
+              erstellt: '2026-12-10T08:05:00Z',
+              gezeigt_in: 0,
+              schon_gelesen: false,
+            },
+          ],
+        } as T;
+      }
+      if (m === 'POST' && pfad.endsWith('/postfach/quittung')) {
+        return { quittiert: 1 } as T;
+      }
+      throw new Error(`unerwartet: ${m} ${pfad}`);
+    };
+
+    // 1. Marc registriert seinen lokalen PQ-Vault
+    process.env.CACHLY_PQ_VAULT_PATH = marcVault;
+    const initText = (await handlePostfachTool('agent_inbox', { instance_id: INSTANZ, action: 'pq_init', as: 'marc' }, null, apiFetch)) ?? '';
+    expect(initText).toContain('Post-Quantum Vault ready');
+    expect(registrierterMarcKey?.fingerprint).toMatch(/^pq_[0-9a-f]{16}$/);
+
+    // 2. Schluesselverzeichnis zeigt @marc
+    const keysText = (await handlePostfachTool('agent_inbox', { instance_id: INSTANZ, action: 'pq_keys' }, null, apiFetch)) ?? '';
+    expect(keysText).toContain('@marc');
+
+    // 3. Heinrichs KI sendet STRIPE_WEBHOOK_SECRET blind direkt aus .env.sender -> 0 Klartext!
+    const sendText = (await handlePostfachTool('agent_inbox', {
+      instance_id: INSTANZ,
+      action: 'pq_send_env',
+      as: 'heinrich',
+      to: 'marc',
+      env_name: 'STRIPE_WEBHOOK_SECRET',
+      env_file: quellEnv,
+    }, null, apiFetch)) ?? '';
+    expect(sendText).toContain('0 plaintext bytes');
+    expect(sendText).not.toContain(geheimWert);
+    expect(JSON.stringify(gesendeterPostfachBody)).not.toContain(geheimWert);
+    expect(gesendeterPostfachBody?.art).toBe('pq-secret');
+
+    // 4. Sowohl `agent_inbox(action="read")` als auch der Prompt-Hook (`postfachBlock`) zeigen ein kompaktes Badge statt 1.800 Zeichen Base64
+    const readText = (await handlePostfachTool('agent_inbox', { instance_id: INSTANZ, action: 'read', as: 'marc' }, null, apiFetch)) ?? '';
+    expect(readText).toContain('Post-Quantum Sealed Secret:');
+    expect(readText).toContain('STRIPE_WEBHOOK_SECRET');
+    expect(readText).toContain('pq_receive_env');
+    expect(readText.length).toBeLessThan(900);
+    expect(readText).not.toContain(geheimWert);
+
+    const hookText = postfachBlock([{
+      topic: 'inbox:marc:2026-12-10-pq-secret-stripe',
+      author: 'heinrich',
+      tags: ['for-marc', 'from-heinrich', 'kind-pq-secret'],
+      what_worked: String(gesendeterPostfachBody?.text ?? ''),
+      erstellt: '2026-12-10T08:05:00Z',
+    }], 'marc');
+    expect(hookText).toContain('Sealed secret STRIPE_WEBHOOK_SECRET');
+    expect(hookText).not.toContain(geheimWert);
+
+    // 5. Marcs KI empfängt blind in .env.local -> 0 Klartext im Tool-Output, exakter Wert auf Platte!
+    const recvText = (await handlePostfachTool('agent_inbox', {
+      instance_id: INSTANZ,
+      action: 'pq_receive_env',
+      as: 'marc',
+      subject: 'inbox:marc:2026-12-10-pq-secret-stripe',
+      env_file: zielEnv,
+    }, null, apiFetch)) ?? '';
+    expect(recvText).toContain('0 plaintext bytes');
+    expect(recvText).not.toContain(geheimWert);
+    expect(readFileSync(zielEnv, 'utf8')).toContain(`STRIPE_WEBHOOK_SECRET=${geheimWert}`);
+    expect(readFileSync(zielEnv, 'utf8')).toContain('EXISTING=1');
+  });
+
+  it('GEGENPROBE: blockiert Path-Traversal auf Nicht-.env-Dateien sowie Remote-Mehrmandanten-Aufrufe', async () => {
+    const dir = makeTemp();
+    const verboten = join(dir, 'package.json');
+    writeFileSync(verboten, '{"secret":"nope"}', 'utf8');
+    const { apiFetch } = gegenstelle({});
+
+    // 1. Nicht-.env-Dateiname wird abgelehnt (weder lesen noch ueberschreiben moeglich!)
+    const traversalSend = await handlePostfachTool('agent_inbox', {
+      instance_id: INSTANZ,
+      action: 'pq_send_env',
+      as: 'heinrich',
+      to: 'marc',
+      env_name: 'TOKEN',
+      env_file: verboten,
+    }, null, apiFetch);
+    expect(traversalSend).toContain('must be a .env file');
+
+    const traversalRecv = await handlePostfachTool('agent_inbox', {
+      instance_id: INSTANZ,
+      action: 'pq_receive_env',
+      as: 'marc',
+      env_file: join(dir, 'id_rsa'),
+    }, null, apiFetch);
+    expect(traversalRecv).toContain('must be a .env file');
+
+    // 2. Im HTTP-Mehrmandanten-Betrieb (mcp.cachly.dev) sind lokale Festplatten-Zugriffe strikt gesperrt
+    setzeMehrmandant(true);
+    try {
+      const remoteAntwort = await handlePostfachTool('agent_inbox', { instance_id: INSTANZ, action: 'pq_init', as: 'marc' }, null, apiFetch);
+      expect(remoteAntwort).toContain('require local stdio MCP');
+    } finally {
+      setzeMehrmandant(false);
+    }
   });
 });

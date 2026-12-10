@@ -581,7 +581,7 @@ export function istRemoteErlaubt(name: string): boolean {
 }
 
 /** Argumente, die einen Pfad auf dem Server benennen. Im HTTP-Modus werden sie entfernt. */
-export const PFAD_ARGUMENTE: readonly string[] = ['workspace_path', 'repo_path', 'dir', 'project_dir'];
+export const PFAD_ARGUMENTE: readonly string[] = ['workspace_path', 'repo_path', 'dir', 'project_dir', 'env_file'];
 
 export function nurLokalText(name: string): string {
   return (

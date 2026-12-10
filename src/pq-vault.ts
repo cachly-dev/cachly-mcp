@@ -26,7 +26,7 @@ import {
 } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { leseFlag } from './cli-argumente.js';
 import { findeInstanz, findePostfachName, findeSchluessel, hookUmfeld, type HookUmfeld } from './hook-zugang.js';
 import {
@@ -355,6 +355,52 @@ export function aktualisiereEnvDateiInhalt(bestehend: string, envName: string, k
   }
   const zusammen = aus.join('\n');
   return zusammen.endsWith('\n') ? zusammen : `${zusammen}\n`;
+}
+
+const SICHERER_ENV_DATEINAME_RE = /^\.env(?:\.[A-Za-z0-9._-]+)?$/;
+
+/**
+ * Stellt sicher, dass MCP-Werkzeuge (`pq_send_env` / `pq_receive_env`) ausschliesslich
+ * `.env` oder `.env.<zusatz>` Dateien lesen/schreiben (verhindert Path-Traversal auf
+ * beliebige Projekt- oder Systemdateien wie `~/.ssh/id_rsa` oder `package.json`).
+ */
+export function pruefeSicherenEnvPfad(dateiPfad: string, basisOrdner: string = process.cwd()): string {
+  const roh = String(dateiPfad || '.env.local').trim();
+  const aufgeloest = resolve(basisOrdner, roh);
+  const dateiname = basename(aufgeloest);
+  if (!SICHERER_ENV_DATEINAME_RE.test(dateiname) || dateiname === '.env.') {
+    throw new Error(`env_file must be a .env file (e.g. .env or .env.local), got "${dateiname}"`);
+  }
+  return aufgeloest;
+}
+
+/**
+ * Liest den Wert einer einzelnen Umgebungsvariable lokal aus dem Text einer `.env`-Datei,
+ * ohne dass der Inhalt in den LLM-Kontext geladen werden muss.
+ */
+export function leseEnvWertAusText(inhalt: string, envName: string): string | null {
+  if (!ENV_NAME_RE.test(envName)) return null;
+  const muster = new RegExp(`^\\s*(?:export\\s+)?${envName}\\s*=\\s*(.*)$`);
+  for (const rohZeile of String(inhalt ?? '').split(/\r?\n/)) {
+    const getrimmt = rohZeile.trim();
+    if (!getrimmt || getrimmt.startsWith('#')) continue;
+    const m = muster.exec(rohZeile);
+    if (!m) continue;
+    const rohWert = m[1]!.trim();
+    if (rohWert.startsWith('"') && rohWert.endsWith('"') && rohWert.length >= 2) {
+      return rohWert
+        .slice(1, -1)
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, '\\');
+    }
+    if (rohWert.startsWith("'") && rohWert.endsWith("'") && rohWert.length >= 2) {
+      return rohWert.slice(1, -1);
+    }
+    return rohWert.replace(/\s+#.*$/, '').trim();
+  }
+  return null;
 }
 
 /**

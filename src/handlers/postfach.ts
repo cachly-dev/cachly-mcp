@@ -15,13 +15,26 @@
  */
 
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { rahmeEin } from '../einblendung-rahmen.js';
 import { schwaerze } from '../geheimnis-filter.js';
 import { clientName, ermittleQuelle } from '../herkunft.js';
 import {
-  POSTFACH_HINWEIS, absenderVon, zeitText, zustellbar, type PostfachNachricht,
+  POSTFACH_HINWEIS, absenderVon, lesePqBriefMetadaten, zeitText, zustellbar, type PostfachNachricht,
 } from '../postfach.js';
+import {
+  empfangeGeheimnisBlindInEnv,
+  extrahierePqEnvelope,
+  ladeOderErzeugePqVault,
+  leseEnvWertAusText,
+  PQ_ALGORITHM,
+  pruefeSicherenEnvPfad,
+  standardPqVaultPfad,
+  versiegleGeheimnisPq,
+  type PqPublicIdentity,
+} from '../pq-vault.js';
+import { istMehrmandant } from '../remote-zugang.js';
 
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
 
@@ -129,10 +142,22 @@ async function lesen(instanz: string, args: Record<string, unknown>, ich: string
 
   const zeilen = [`📬 ${post.length} message${post.length === 1 ? '' : 's'} for ${ich} (inbox:${ich}), newest first:`];
   for (const n of post) {
-    const handoff = (n.tags ?? []).includes('kind-handoff') ? ' · 🤝 team handoff' : '';
+    const pqMeta = lesePqBriefMetadaten(n);
+    const handoff = pqMeta
+      ? ' · 🔐 pq-secret'
+      : (n.tags ?? []).includes('kind-handoff')
+        ? ' · 🤝 team handoff'
+        : '';
     const gelesen = n.schon_gelesen ? ' · already read' : '';
     zeilen.push('', `### from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${gelesen}`);
-    zeilen.push(schwaerze(String(n.what_worked ?? '')).text.trim() || '(empty)');
+    if (pqMeta) {
+      zeilen.push(
+        `🔐 **Post-Quantum Sealed Secret:** \`${pqMeta.env}\` (recipient \`${pqMeta.fp}\` · \`${pqMeta.alg}\`)`,
+        `Write blindly to \`.env.local\` (0 plaintext bytes in AI context): \`agent_inbox(action="pq_receive_env", subject="${n.topic}", env_file=".env.local")\``,
+      );
+    } else {
+      zeilen.push(schwaerze(String(n.what_worked ?? '')).text.trim() || '(empty)');
+    }
   }
   zeilen.push('', `Reply: agent_inbox(action="send", to="<sender>", reply_to="<topic>", message="...")`);
 
@@ -147,6 +172,141 @@ async function lesen(instanz: string, args: Record<string, unknown>, ich: string
   return rahmeEin(zeilen.join('\n'), POSTFACH_HINWEIS);
 }
 
+const PQ_HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
+const PQ_ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+function vaultPfadAusUmgebung(): string {
+  const ueberschrieben = String(process.env.CACHLY_PQ_VAULT_PATH ?? '').trim();
+  return ueberschrieben || standardPqVaultPfad();
+}
+
+async function pqInitUndRegistrieren(instanz: string, ich: string, apiFetch: ApiFetch): Promise<string> {
+  if (!PQ_HANDLE_RE.test(ich)) {
+    return fehlt('`as` must be a valid handle (2..32 lowercase letters, digits, "-") to register a PQ public key.');
+  }
+  const paar = ladeOderErzeugePqVault(vaultPfadAusUmgebung());
+  await apiFetch(`/api/v1/instances/${encodeURIComponent(instanz)}/pq-keys/${encodeURIComponent(ich)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      fingerprint: paar.fingerprint,
+      x25519_pub: paar.x25519_pub,
+      mlkem768_ek: paar.mlkem768_ek,
+    }),
+  });
+  return [
+    `🔐 Post-Quantum Vault ready & public key registered for **@${ich}**.`,
+    `Fingerprint: \`${paar.fingerprint}\` · Algorithm: \`${PQ_ALGORITHM}\``,
+    'Your private ML-KEM-768 + X25519 key stays local in `~/.cachly/pq-vault.json` (mode 0600).',
+  ].join('\n');
+}
+
+async function pqSchluesselListe(instanz: string, apiFetch: ApiFetch): Promise<string> {
+  const r = await apiFetch<{ keys?: Array<{ handle: string; fingerprint: string; updated_at?: string }> }>(
+    `/api/v1/instances/${encodeURIComponent(instanz)}/pq-keys`,
+  );
+  const liste = Array.isArray(r?.keys) ? r.keys : [];
+  if (liste.length === 0) {
+    return '🔑 No Post-Quantum public keys registered on this Brain yet. Each teammate runs `agent_inbox(action="pq_init", as="<handle>")` once.';
+  }
+  const zeilen = [`🔑 **${liste.length} Post-Quantum recipient key${liste.length === 1 ? '' : 's'}** on this Brain:`];
+  for (const k of liste) {
+    zeilen.push(`- **@${k.handle}** · \`${k.fingerprint}\`${k.updated_at ? ` · updated ${zeitText(k.updated_at)}` : ''}`);
+  }
+  return zeilen.join('\n');
+}
+
+async function pqSendeAusEnv(instanz: string, args: Record<string, unknown>, ich: string, apiFetch: ApiFetch): Promise<string> {
+  const an = String(args.to ?? '').trim().toLowerCase();
+  const envName = String(args.env_name ?? '').trim();
+  if (!PQ_HANDLE_RE.test(an)) return fehlt('`to` is required for `pq_send_env`: recipient handle (e.g. marc).');
+  if (!PQ_ENV_NAME_RE.test(envName)) return fehlt('`env_name` is required for `pq_send_env` (e.g. STRIPE_WEBHOOK_SECRET, max 64 chars).');
+
+  let quellPfad: string;
+  try {
+    quellPfad = pruefeSicherenEnvPfad(String(args.env_file ?? '.env.local'));
+  } catch (e) {
+    return fehlt((e as Error).message);
+  }
+  if (!existsSync(quellPfad)) {
+    return fehlt(`Source file \`${quellPfad}\` does not exist.`);
+  }
+  const klartext = leseEnvWertAusText(readFileSync(quellPfad, 'utf8'), envName);
+  if (klartext === null || klartext === '') {
+    return fehlt(`Variable \`${envName}\` not found or empty in \`${quellPfad}\`.`);
+  }
+
+  const empfaenger = await apiFetch<PqPublicIdentity>(
+    `/api/v1/instances/${encodeURIComponent(instanz)}/pq-keys/${encodeURIComponent(an)}`,
+  );
+  const umschlag = versiegleGeheimnisPq(klartext, empfaenger, envName);
+  const r = await apiFetch<SendenAntwort>(`/api/v1/instances/${encodeURIComponent(instanz)}/postfach`, {
+    method: 'POST',
+    body: JSON.stringify({
+      an,
+      von: ich,
+      betreff: `pq-secret-${envName.toLowerCase()}`,
+      art: 'pq-secret',
+      text: JSON.stringify(umschlag),
+    }),
+  });
+  return [
+    `🔐 Sealed & delivered \`${envName}\` (${Buffer.byteLength(klartext, 'utf8')} bytes) to **@${an}** (\`${umschlag.fp}\`, \`${PQ_ALGORITHM}\`).`,
+    `Topic: \`${r.topic ?? '?'}\` · **0 plaintext bytes** exposed to AI context or server.`,
+  ].join('\n');
+}
+
+async function pqEmpfangeInEnv(instanz: string, args: Record<string, unknown>, ich: string, apiFetch: ApiFetch): Promise<string> {
+  let zielPfad: string;
+  try {
+    zielPfad = pruefeSicherenEnvPfad(String(args.env_file ?? '.env.local'));
+  } catch (e) {
+    return fehlt((e as Error).message);
+  }
+
+  const paar = ladeOderErzeugePqVault(vaultPfadAusUmgebung());
+  const wunschTopic = String(args.subject ?? args.reply_to ?? '').trim();
+  const leser = werkzeugLeser(ich);
+  const basis = `/api/v1/instances/${encodeURIComponent(instanz)}/postfach`;
+  const r = await apiFetch<{ nachrichten?: PostfachNachricht[] }>(
+    `${basis}?an=${ich}&leser=${leser}&voll=1&limit=${LESEN_LIMIT}&alle=1`,
+  );
+  const post = (Array.isArray(r?.nachrichten) ? r.nachrichten : []).filter((n) => zustellbar(n, `inbox:${ich}:`));
+
+  const treffer = wunschTopic
+    ? post.find((n) => n.topic === wunschTopic)
+    : post.find((n) => {
+        const meta = lesePqBriefMetadaten(n);
+        return meta !== null && meta.fp === paar.fingerprint;
+      });
+
+  if (!treffer) {
+    return wunschTopic
+      ? fehlt(`No PQ secret message with topic \`${wunschTopic}\` found in \`inbox:${ich}\`.`)
+      : fehlt(`No PQ secret addressed to your local vault (\`${paar.fingerprint}\`) found in \`inbox:${ich}\`.`);
+  }
+
+  let quittung;
+  try {
+    const envelope = extrahierePqEnvelope(String(treffer.what_worked ?? ''));
+    quittung = empfangeGeheimnisBlindInEnv(envelope, paar, zielPfad);
+  } catch (e) {
+    return fehlt(`Could not open PQ envelope: ${(e as Error).message}`);
+  }
+
+  if (!treffer.schon_gelesen && typeof treffer.id === 'string' && treffer.id) {
+    try {
+      await apiFetch(`${basis}/quittung`, { method: 'POST', body: JSON.stringify({ an: ich, leser, ids: [treffer.id] }) });
+    } catch {
+      // Quittung ist best-effort
+    }
+  }
+
+  return [
+    `✅ Secret \`${quittung.env_name}\` verified & written blindly to \`${quittung.target_file}\` (${quittung.value_bytes} bytes, \`${quittung.algorithm}\`).`,
+    '🔒 **0 plaintext bytes** exposed to AI context.',
+  ].join('\n');
+}
+
 export async function handlePostfachTool(
   name: string,
   args: Record<string, unknown>,
@@ -156,10 +316,21 @@ export async function handlePostfachTool(
   if (!POSTFACH_TOOL_NAMES.has(name)) return null;
   const instanz = String(args.instance_id ?? '').trim();
   if (!instanz) return fehlt('no Brain configured. Run `npx @cachly-dev/mcp-server setup` or pass instance_id.');
+  const aktion = String(args.action ?? '').trim().toLowerCase();
+  if (aktion.startsWith('pq_')) {
+    if (istMehrmandant()) {
+      return fehlt('Post-Quantum local vault actions require local stdio MCP (private keys and .env files never touch remote servers).');
+    }
+    if (aktion === 'pq_keys') return pqSchluesselListe(instanz, apiFetch);
+    const ichPq = eigenerName(args.as);
+    if (!NAME_RE.test(ichPq)) return fehlt('`as` is required here: your own handle, e.g. marc, heinrich.');
+    if (aktion === 'pq_init') return pqInitUndRegistrieren(instanz, ichPq, apiFetch);
+    if (aktion === 'pq_send_env') return pqSendeAusEnv(instanz, args, ichPq, apiFetch);
+    if (aktion === 'pq_receive_env') return pqEmpfangeInEnv(instanz, args, ichPq, apiFetch);
+  }
   const ich = eigenerName(args.as);
   if (!NAME_RE.test(ich)) return fehlt('`as` is required here: your own tool name, e.g. claude, cursor, antigravity.');
-  const aktion = String(args.action ?? '').trim().toLowerCase();
   if (aktion === 'send') return senden(instanz, args, ich, apiFetch);
   if (aktion === 'read') return lesen(instanz, args, ich, apiFetch);
-  return fehlt('`action` must be "send" or "read".');
+  return fehlt('`action` must be "send", "read", "pq_init", "pq_keys", "pq_send_env" or "pq_receive_env".');
 }
