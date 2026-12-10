@@ -5959,6 +5959,11 @@ if (process.argv[2] === 'postfach') {
   process.exit(await postfachKommando(process.argv.slice(3)));
 }
 
+if (process.argv[2] === 'secret') {
+  const { secretKommando } = await import('./pq-vault.js');
+  process.exit(await secretKommando(process.argv.slice(3)));
+}
+
 // ── ambient-auffrischen: detached refresh of the on-disk lesson stock ─────────
 // Started by `ambient-recall` (einblendung.ts starteNebenlauf) when the stock on
 // disk is older than ten minutes. The prompt that started it never waits for it.
