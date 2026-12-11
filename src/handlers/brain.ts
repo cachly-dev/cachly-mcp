@@ -350,7 +350,7 @@ import { kuerzeAnWortgrenze } from '../kuerzen.js';
 import { wartetAufFrischenBestand } from '../bestand-frische.js';
 import { leseZurueckgezogen, ruecknahmeHinweis, ruecknahmeWarnung } from '../zurueckgezogen.js';
 import { titelWiderspruchWarnung } from '../titel-widerspruch.js';
-import { fristZeilen, normalisiereFrist, FRIST_VORLAUF_TAGE, type FristLektion } from '../fristen.js';
+import { fristZeilen, fristHinweis, normalisiereFrist, FRIST_VORLAUF_TAGE, type FristLektion } from '../fristen.js';
 import { holeRegeln, regelBlock, regelHinweisEinmal, passendeRegeln, regelStandImSpeicher, markiereVertraut } from '../firmenregeln.js';
 import { wissensAbschnitt, wissensSucheMitApi, WISSEN_MIN_WOERTER, WISSEN_PLATZ_MAX, type WissensTreffer } from '../wissenssuche.js';
 
@@ -2745,6 +2745,8 @@ async function handleBrainToolInner(
         return [
           ersetztBanner,
           abgelaufen,
+          // Karte rm_mx5qp38e_g61x Luecke 3: die Frist nicht nur im Briefing.
+          fristHinweis(lesson as unknown as FristLektion),
           // Abhakliste 4.5: gilt die Lektion fuer die Versionen DIESES Projekts?
           versionsBanner((lesson as { gilt_fuer?: unknown }).gilt_fuer),
           aenderung,
@@ -3710,6 +3712,10 @@ async function handleBrainToolInner(
             `⏳ \`${r.key.replace('cachly:lesson:best:', '')}\` was valid until ${String(ld.gilt_bis).slice(0, 10)} — history, not a current fact.`,
           );
         }
+        // Karte rm_mx5qp38e_g61x Luecke 3: eine faellige Frist auch hier zeigen,
+        // nicht nur im Briefing. Leer, solange sie weiter als der Vorlauf weg ist.
+        const frist = fristHinweis({ ...(safeJsonParse<Record<string, unknown>>(r.content, {})), topic: r.key.replace('cachly:lesson:best:', '') } as FristLektion);
+        if (frist) ersetzungsNotizen.push(frist.replace('⏰ ', `⏰ \`${r.key.replace('cachly:lesson:best:', '')}\`: `));
         // Der Lesepfad zu lesson_verified(haelt=false). Jemand hat den
         // Pruefbefehl laufen lassen und etwas anderes vorgefunden. Das gehoert
         // UEBER die Treffer, nicht in die Rangfolge: der Treffer bleibt
