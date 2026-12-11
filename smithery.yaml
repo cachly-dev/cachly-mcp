@@ -1,12 +1,12 @@
 name: cachly AI Brain
-version: 0.14.37
+version: 0.14.38
 description: >
   Explain it once. Every AI knows it. cachly keeps the rules, decisions and
   fixes you explain to your AI and gives them back in every session.
   Hosted in the EU; works with Claude Code, Cursor, Copilot, Windsurf, Codex,
-  Gemini CLI, Google Antigravity, Grok Build, Cline, Zed, JetBrains IDEs and Obsidian. Its tools include causal root-cause analysis (causal_trace), failure
-  prediction (brain_predict), learning from git history (brain_from_git) and a
-  Team Brain, with search in 11 languages.
+  Gemini CLI, Google Antigravity, Grok Build, Cline, Zed, JetBrains IDEs and Obsidian. Capabilities include causal root-cause analysis (causal_trace), failure
+  prediction (brain_predict), learning from git history (brain_from_git), direct AI-to-AI session messaging (agent_inbox), Jira and Confluence knowledge sync, two-way Obsidian vault sync, post-quantum blind .env secret sharing (ML-KEM-768 + X25519), and a
+  Team Brain with search in 11 languages.
   Without a key, the first tool call opens the browser once to sign in (GitHub,
   Google or e-mail); new accounts start on the Free plan.
   Setup with rule files that make your AI use it: npx @cachly-dev/mcp-server@latest autopilot.

@@ -4,14 +4,14 @@
     "name": "cachly",
     "url": "https://github.com/cachly-dev/cachly-mcp"
   },
-  "description": "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted.",
+  "description": "Explain it once. Every AI knows it. Shared team memory across Claude Code, Cursor, Copilot, Codex and Antigravity, with AI-to-AI inbox, Jira/Confluence sync, Obsidian 2-way vault and post-quantum .env secret sharing. EU-hosted.",
   "plugins": [
     {
       "name": "cachly-brain",
       "source": "./",
       "displayName": "cachly",
-      "description": "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted.",
-      "version": "0.14.37",
+      "description": "Explain it once. Every AI knows it. Shared team memory across Claude Code, Cursor, Copilot, Codex and Antigravity, with AI-to-AI inbox, Jira/Confluence sync, Obsidian 2-way vault and post-quantum .env secret sharing. EU-hosted.",
+      "version": "0.14.38",
       "author": {
         "name": "cachly",
         "url": "https://cachly.dev"
@@ -29,9 +29,21 @@
         "knowledge-graph",
         "team-knowledge",
         "claude-code",
-        "coding-agent"
+        "coding-agent",
+        "agent-inbox",
+        "post-quantum",
+        "jira",
+        "confluence",
+        "obsidian"
       ],
-      "tags": ["mcp", "context", "recall", "team-knowledge"]
+      "tags": [
+        "mcp",
+        "context",
+        "recall",
+        "team-knowledge",
+        "agent-inbox",
+        "obsidian"
+      ]
     }
   ]
 }

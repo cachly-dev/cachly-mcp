@@ -462,7 +462,7 @@ const SECRET_HILFE = [
   '  npx @cachly-dev/mcp-server@latest secret pubkey [--vault <path>]',
   '  npx @cachly-dev/mcp-server@latest secret register [--as <handle>] [--vault <path>]',
   '  npx @cachly-dev/mcp-server@latest secret seal --name <ENV_VAR> --from-env <SRC_ENV_OR_FILE> (--pubkey-file <path> | --to <handle> [--send])',
-  '  npx @cachly-dev/mcp-server@latest secret open-to-env --in <envelope.json> [--env-file .env.local] [--vault <path>]',
+  '  npx @cachly-dev/mcp-server@latest secret open-to-env --in <envelope.json> [--out .env.local] [--vault <path>]',
   '',
   'Post-Quantum Hybrid Blind Vault (X25519 + NIST FIPS 203 ML-KEM-768 + AES-256-GCM).',
   'open-to-env writes decrypted secrets directly to disk (mode 0600) and prints 0 plaintext bytes.',
@@ -644,7 +644,9 @@ export async function secretKommando(argv: readonly string[], d: SecretCliDeps =
         err('secret open-to-env: requires --in <envelope.json>');
         return 2;
       }
-      const envDatei = leseFlag(argv, 'env-file') ?? '.env.local';
+      // --out vermeidet die Kollision mit `npm exec` / `npx`, das `--env-file`
+      // sonst vor dem Start von cachly-mcp in NODE_OPTIONS fuer node.exe abfaengt.
+      const envDatei = leseFlag(argv, 'out') ?? leseFlag(argv, 'env-file') ?? '.env.local';
       const paar = ladeOderErzeugePqVault(vaultPfad);
       const envelope = extrahierePqEnvelope(readFileSync(resolve(eingabePfad), 'utf8'));
       const quittung = empfangeGeheimnisBlindInEnv(envelope, paar, envDatei);

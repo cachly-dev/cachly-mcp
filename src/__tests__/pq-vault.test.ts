@@ -270,5 +270,18 @@ describe('Post-Quantum Hybrid Blind Agent Vault (X25519 + ML-KEM-768 + AES-256-G
     expect(aufPlatte).toContain('EXISTING_FLAG=1');
     expect(aufPlatte).toContain(`STRIPE_WEBHOOK_SECRET=${geheimWert}`);
     expect(aufPlatte).not.toContain('old_value');
+
+    // 4. `--out` funktioniert als npx-sicherer Alias fuer `--env-file`:
+    const outPfad = join(dir, '.env.out-alias');
+    const codeAlias = await secretKommando(
+      ['open-to-env', '--in', umschlagPfad, '--out', outPfad, '--vault', vaultPfad],
+      {
+        umfeld: { cwd: dir, heim: dir, env: {} },
+        ausgabe: () => {},
+        fehler: (z) => openErr.push(z),
+      },
+    );
+    expect(codeAlias, openErr.join('\n')).toBe(0);
+    expect(readFileSync(outPfad, 'utf8')).toContain(`STRIPE_WEBHOOK_SECRET=${geheimWert}`);
   });
 });

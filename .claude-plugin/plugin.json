@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "cachly-brain",
   "displayName": "cachly",
-  "version": "0.14.37",
-  "description": "Explain it once. Every AI knows it. Shared team memory between your code, your tickets and your AI. EU-hosted.",
+  "version": "0.14.38",
+  "description": "Explain it once. Every AI knows it. Shared team memory between your code, Jira/Confluence, Obsidian and every AI coding agent, plus AI-to-AI inbox and post-quantum .env secret sharing. EU-hosted.",
   "author": {
     "name": "cachly",
     "url": "https://cachly.dev"
@@ -17,7 +17,12 @@
     "recall",
     "context",
     "lessons",
-    "knowledge-graph"
+    "knowledge-graph",
+    "agent-inbox",
+    "post-quantum",
+    "jira",
+    "confluence",
+    "obsidian"
   ],
   "userConfig": {
     "instance_id": {

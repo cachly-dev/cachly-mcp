@@ -7,6 +7,17 @@
 
 ---
 
+## [0.14.38] - 2026-12-11 - *"npx-safe `--out` flag for `secret open-to-env` and updated Claude Plugin / Smithery / Glama marketplace metadata."*
+
+- `secret open-to-env` now accepts `--out <file>` as an alias for `--env-file <file>`, avoiding `npm exec` / `npx` intercepting `--env-file` into Node's `NODE_OPTIONS` before `cachly-mcp` starts. Defaults to `.env.local` when omitted.
+- Updated `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `glama.json`, and `smithery.yaml` to highlight `agent_inbox`, Jira and Confluence sync, two-way Obsidian vault sync, and post-quantum blind `.env` secret sharing (`ML-KEM-768 + X25519 + AES-256-GCM`).
+- No new MCP tool; `tools.ts` is unchanged.
+
+## [0.14.34] - 2026-12-10 - *"Post-Quantum Hybrid Blind Secret Vault (`secret init|pubkey|register|seal|open-to-env`)."*
+
+- Added device-to-device post-quantum hybrid `.env` secret sharing (`X25519 + NIST FIPS 203 ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM`) over the `agent_inbox` mailbox with zero plaintext exposure to servers or LLM prompts.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.31] – 2026-12-09 — *"One-step web-to-terminal pairing (`--pair <code>`) for `autopilot` and `init`."*
 
 - `autopilot --pair <code>` and `init --pair <code>` (`pairing.ts`, #1586) redeem a single-use 15-minute pairing code from `/setup-ai` or `/connections` via `POST /auth/device/token` — connecting all detected editors in one command without a second browser sign-in and without storing a plaintext `cky_live_` secret in shell history.
