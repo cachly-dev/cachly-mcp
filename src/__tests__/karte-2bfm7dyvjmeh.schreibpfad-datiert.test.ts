@@ -42,7 +42,9 @@ describe('Schreibpfad datiert — nicht nur das Modul kann es', () => {
     // Sonst stuende im Bestand weiter "gestern" und der naechste Abruf
     // haette nichts gewonnen — genau der Fehler, den die Karte behebt.
     const stelleNormalisierung = brain.indexOf('normalisiereZeit(repariertWorked');
-    const stelleSpeichern = brain.indexOf('cachly:lesson:best:');
+    // Gesucht ab dem Schreibpfad: weiter oben steht dieselbe Zeichenkette als
+    // Suchmuster (recallSuchMuster, 11.12.2026), dort wird nichts gespeichert.
+    const stelleSpeichern = brain.indexOf('cachly:lesson:best:', brain.indexOf("case 'learn_from_attempts'"));
     expect(stelleNormalisierung).toBeGreaterThan(0);
     expect(stelleSpeichern).toBeGreaterThan(0);
     expect(stelleNormalisierung).toBeLessThan(stelleSpeichern);

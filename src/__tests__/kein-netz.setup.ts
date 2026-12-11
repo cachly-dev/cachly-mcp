@@ -23,6 +23,9 @@ createRequire(import.meta.url)('../../scripts/kein-netz-vorlauf.cjs');
 // drei fremde cachly-kopie-*.json nach einem Lauf). plattenkopie.test.ts
 // schaltet sie fuer sich selbst wieder ein, mit eigenem Temp-Ordner.
 process.env.CACHLY_PLATTENKOPIE = '0';
+// Kein Vorwaermen nach session_start (index.ts planeVorwaermen): es liefe nach
+// dem Testende weiter und griffe auf schon abgebaute Attrappen zu.
+process.env.CACHLY_VORWAERMEN = '0';
 const sperre = (globalThis as Record<symbol, unknown>)[Symbol.for('cachly.netzsperre')] as Netzsperre | undefined;
 
 if (sperre) {

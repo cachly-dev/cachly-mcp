@@ -1146,7 +1146,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
   return res.json() as Promise<T>;
 }
 
-import { handleBrainTool } from './handlers/brain.js';
+import { handleBrainTool, waermeRecallVor } from './handlers/brain.js';
 import { alsListe, alsNachricht, holePrompts, zaehleAbruf } from './prompts-ausliefern.js';
 import { holeRegeln, regelAbrufMitFetch, regelAnweisungsZeile, regelHinweisEinmal, regelStandImSpeicher, REGEL_FRISCH_MS, type RegelAbruf } from './firmenregeln.js';
 import { handleContextTool } from './handlers/context.js';
@@ -1839,6 +1839,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
   zeitpunkt(`werkzeug ${name}: Zugang und Tarif geklaert`);
   const brainResult = await handleBrainTool(name, args, getConnection, apiFetch);
   zeitpunkt(`werkzeug ${name}: Brain-Werkzeug fertig`);
+  if (name === 'session_start') planeVorwaermen(args.instance_id);
   if (brainResult !== null) {
     // Erst hier steht die Antwort fest — vorher gibt es nichts zu zaehlen.
     if (typeof args.instance_id === 'string' && args.instance_id) {
@@ -2386,6 +2387,25 @@ function merkeClientNachHandshake(s: Server): void {
     clientErkannt(client);
     vorher?.();
   };
+}
+
+/**
+ * Nach session_start den Recall vorwaermen (waermeRecallVor in handlers/brain.ts).
+ *
+ * Erst nach einer kurzen Pause: die Antwort auf session_start soll vorher
+ * hinausgeschrieben sein, denn die Wortzerlegung belegt den Prozess danach
+ * rund 3 s am Stueck. Nur lokal — im Fernbetrieb teilen sich viele Mandanten
+ * einen Prozess, dort baut jeder seinen Bestand erst, wenn er fragt. Aus mit
+ * CACHLY_VORWAERMEN=0 (Tests setzen das in kein-netz.setup.ts).
+ */
+const VORWAERM_PAUSE_MS = 250;
+function planeVorwaermen(instanzId: unknown): void {
+  if (istMehrmandant() || process.env.CACHLY_VORWAERMEN === '0') return;
+  if (typeof instanzId !== 'string' || !instanzId) return;
+  setTimeout(() => {
+    zeitpunkt('vorwaermen: Anfang');
+    void getConnection(instanzId).then(waermeRecallVor).catch(() => { /* das erste smart_recall versucht es selbst */ });
+  }, VORWAERM_PAUSE_MS).unref();
 }
 
 /**

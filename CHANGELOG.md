@@ -7,6 +7,15 @@
 
 ---
 
+## [0.14.41] - 2026-12-11 - *"The first answer comes in under 2 seconds."*
+
+- The first `smart_recall` after `session_start` answered in 33 s on a large brain (3,344 entries). Measured on the same brain, it now answers in 1.7 to 2.0 s when the agent reads its briefing for a few seconds first.
+- A local disk copy of the search indexes (0600, 7 days, separate per access) replaces the full download on a cold start. Turn it off with `CACHLY_PLATTENKOPIE=0`.
+- Key scans read 5,000 keys per round trip instead of 100 to 1,000.
+- After `session_start` the local server builds the search index in the background. A question that arrives early waits for the same build. Turn it off with `CACHLY_VORWAERMEN=0`.
+- Splitting lessons into words takes 2.9 s instead of 5.0 s, with the same result: 3,344 documents and 1.77 million word pair checks, 0 differences.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.40] - 2026-12-11 - *"`secret` works in the terminal again."*
 
 - `npx @cachly-dev/mcp-server secret init` (and every other `secret` subcommand) stopped with "Unknown command" in a terminal, because `secret` was missing from the list of known commands. The command itself was there; the check in front of it refused it. Fixed.

@@ -210,6 +210,43 @@ export function bestaendeFuer(redis: Redis): Bestaende {
 }
 
 /**
+ * Die Suchmuster des Wortbestands von smart_recall. Eine Quelle fuer Suche
+ * und Vorwaermen: der Bestand wird unter diesen Mustern gemerkt, ein
+ * abweichendes Muster baute einen zweiten.
+ */
+export function recallSuchMuster(redis: Redis): string[] {
+  return [kontoSchluessel(redis, 'cachly:ctx:*'), 'cachly:lesson:best:*', 'cachly:idx:*'];
+}
+
+/**
+ * Baut nach session_start im Hintergrund vor, was das erste smart_recall
+ * braucht: Wortbestand und die fuenf Bedeutungsbestaende.
+ *
+ * Gemessen am 11.12.2026 (Haupt-Brain, 3.344 Eintraege): das erste
+ * smart_recall wartete 5 bis 8 s auf genau diese Bestaende, davon rund 3 s
+ * reine Rechenzeit fuer die Wortzerlegung. Zwischen session_start und der
+ * ersten Frage liest die KI das Briefing — diese Zeit nutzt das Vorwaermen.
+ *
+ * Kommt die Frage, waehrend noch gebaut wird, wartet sie auf denselben Bau
+ * (bestandBauenGeteilt, aktualisiere teilt das Laden). Fehler bleiben hier:
+ * das erste smart_recall versucht es dann selbst.
+ */
+export async function waermeRecallVor(redis: Redis): Promise<void> {
+  if (hasEmbedProvider()) {
+    const b = bestaendeFuer(redis);
+    void Promise.allSettled([
+      b.vektor.aktualisiere(redis),
+      b.namen.aktualisiere(redis),
+      b.eingang.aktualisiere(redis),
+      b.seltenheit.aktualisiere(redis),
+      b.zweit.aktualisiere(redis),
+    ]);
+  }
+  await bestandHolen(redis, recallSuchMuster(redis)).catch(() => null);
+  zeitpunkt('vorwaermen: Wortbestand steht');
+}
+
+/**
  * Wie viele Lektionen die Bedeutungs-Tuer in den Topf nominiert.
  *
  * Stand bis zum 21.08.2026 auf 25, ohne dass die Zahl je gemessen worden
@@ -2953,7 +2990,7 @@ async function handleBrainToolInner(
       // die vorher feststeht. Der Bestand ist derselbe, den die Wortsuche
       // gleich darauf aus dem Zwischenspeicher nimmt: fuer ein Brain mit
       // Inhalt kostet diese Pruefung keinen zusaetzlichen Abruf.
-      const suchMuster = [kontoSchluessel(redis, 'cachly:ctx:*'), 'cachly:lesson:best:*', 'cachly:idx:*'];
+      const suchMuster = recallSuchMuster(redis);
       const wortbestand = await bestandHolen(redis, suchMuster);
       zeitpunkt(`smart_recall: Wortbestand da (${wortbestand?.docs.length ?? 0} Eintraege)`);
       if (!wortbestand) {
