@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
+import { BEKANNTE_BEFEHLE, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 import { inspectAmbientHooks, checkHooks } from './doctor.js';
 import { setzeAnweisungsblock, CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END } from './projektdateien.js';
 import { vonRohLektion } from './brain-export.js';
@@ -27,6 +27,16 @@ describe('cli-5: Hilfe, Version, unbekannter Befehl', () => {
     expect(klassiereArgument(undefined, false)).toBe('server');
     expect(klassiereArgument('init', true)).toBe('server');
     expect(klassiereArgument('doctor', true)).toBe('server');
+  });
+  it('jeder Befehl, den index.ts behandelt, steht in BEKANNTE_BEFEHLE', () => {
+    // Beleg 11.12.2026: `secret` fehlte, am Terminal kam "Unknown command",
+    // obwohl index.ts den Befehl kennt und die Doku ihn zeigt.
+    const quelle = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+    const behandelt = [...quelle.matchAll(/(?<!typeof )process\.argv\[2\] === '([a-z-]+)'/g)].map((m) => m[1]);
+    expect(behandelt.length).toBeGreaterThan(20);
+    const fehlt = [...new Set(behandelt)].filter((b) => !BEKANNTE_BEFEHLE.includes(b));
+    expect(fehlt).toEqual([]);
+    expect(klassiereArgument('secret', true)).toBe('server');
   });
 });
 

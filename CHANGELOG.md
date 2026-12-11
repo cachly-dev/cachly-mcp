@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.40] - 2026-12-11 - *"`secret` works in the terminal again."*
+
+- `npx @cachly-dev/mcp-server secret init` (and every other `secret` subcommand) stopped with "Unknown command" in a terminal, because `secret` was missing from the list of known commands. The command itself was there; the check in front of it refused it. Fixed.
+- A new test reads every command `index.ts` handles and fails if one is missing from that list.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.39] - 2026-12-11 - *"Leaner instruction block: a Monday session with cachly costs 27 % less and takes 47 % less time."*
 
 - The block `init`, `autopilot` and `setup_ai_memory` write into CLAUDE.md, AGENTS.md and the other rule files asks for fewer tool turns:
