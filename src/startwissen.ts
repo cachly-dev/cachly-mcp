@@ -114,7 +114,7 @@ export interface StartwissenUmfeld {
    * Laedt den Startvorrat (brain_seed_starter). Fehlt er, bleibt ein Brain in
    * einem Ordner ohne Git leer — wie bis zum 11.10.2026.
    */
-  startvorrat?: (args: { instance_id: string }) => Promise<unknown>;
+  startvorrat?: (args: { instance_id: string; stack?: string }) => Promise<unknown>;
   /** Wird nach dem Startvorrat mit der Zahl seiner Lektionen gerufen (Ereignis). */
   meldeStartvorrat?: (lektionen: number) => void;
   /**
@@ -382,7 +382,7 @@ async function ladeStartvorrat(
 
   log(`cachly: new Brain without git history — loading ${STARTVORRAT_LEKTIONEN} starter lessons in the background.\n`);
   try {
-    await laden({ instance_id: u.instanzId });
+    await laden({ instance_id: u.instanzId, stack: 'universal' });
   } catch (e) {
     const text = e instanceof Error ? e.message : String(e);
     await redis.set(STARTWISSEN_MARKE, JSON.stringify({ stand: 'abgebrochen', am: new Date().toISOString(), grund: text.slice(0, 200) }))

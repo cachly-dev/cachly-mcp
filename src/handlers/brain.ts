@@ -1,6 +1,8 @@
 import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
+import { erkenneProjektStack, stackVaccineBlock, trialClaimBlock } from '../stack-erkennung.js';
+import { resolveApiKey } from '../credentials.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
 import { waehleAnzeigeTreffer } from '../anzeige-filter.js';
@@ -5248,6 +5250,17 @@ async function handleBrainToolInner(
           }
         }
       } catch { /* changelog must never block session_start */ }
+
+      // ── Stack Vaccine + ehrlicher Trial-Claim (nur lokal, wirft nie) ──
+      try {
+        const schluessel = resolveApiKey();
+        const claim = trialClaimBlock(schluessel, lessons.length);
+        const vaccine = lessons.length <= 5 || claim
+          ? stackVaccineBlock(erkenneProjektStack(workspace_path || process.cwd()))
+          : '';
+        if (vaccine) lines.push('', vaccine);
+        if (claim) lines.push('', claim);
+      } catch { /* darf session_start nie stoeren */ }
 
       return lines.join('\n');
     }

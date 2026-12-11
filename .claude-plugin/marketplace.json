@@ -11,7 +11,7 @@
       "source": "./",
       "displayName": "cachly",
       "description": "Explain it once. Every AI knows it. Shared team memory across Claude Code, Cursor, Copilot, Codex and Antigravity, with AI-to-AI inbox, Jira/Confluence sync, Obsidian 2-way vault and post-quantum .env secret sharing. EU-hosted.",
-      "version": "0.14.40",
+      "version": "0.14.41",
       "author": {
         "name": "cachly",
         "url": "https://cachly.dev"

@@ -15,7 +15,10 @@
  * Run: npx vitest run src/__tests__/starter-seed.test.ts
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { handleShareTool } from '../handlers/share.js';
 import { STARTER_CORPUS, STARTER_CORPUS_SIZE } from '../starter-corpus.js';
@@ -117,6 +120,18 @@ describe('STARTER_CORPUS integrity', () => {
 });
 
 // ── brain_seed_starter behavior ───────────────────────────────────────────────
+
+// Seit dem Auto-Stack liest brain_seed_starter ohne stack den Arbeitsordner. Diese Datei
+// prueft den universellen Vorrat und zeigt darum auf einen leeren Ordner.
+let leererOrdner: string;
+beforeEach(() => {
+  leererOrdner = mkdtempSync(join(tmpdir(), 'seed-leer-'));
+  vi.spyOn(process, 'cwd').mockReturnValue(leererOrdner);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(leererOrdner, { recursive: true, force: true });
+});
 
 describe('brain_seed_starter', () => {
   let redis: MockRedis;

@@ -1902,7 +1902,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
             let starterText = '';
             if ((_lastBrainFromGitCounts?.total ?? 0) === 0) {
               try {
-                const seed = await handleShareTool('brain_seed_starter', { instance_id: instanceId }, getConnection, apiFetch);
+                const seed = await handleShareTool('brain_seed_starter', { instance_id: instanceId, stack: 'universal' }, getConnection, apiFetch);
                 if (seed) {
                   sendFunnelEvent('brain_seed_starter', { ...telemetryExtra, auto: true },
                     { seeded_count: 16, auto: true });
@@ -5678,7 +5678,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (gitLessonCount === 0) {
     process.stdout.write('🌱 Seeding 16 universal engineering lessons (first recall works instantly)...');
     try {
-      await handleTool('brain_seed_starter', { instance_id: instance.id });
+      await handleTool('brain_seed_starter', { instance_id: instance.id, stack: 'universal' });
       console.log(' ✓');
       // Bonus, never a blocker: run one real recall against the corpus we just
       // seeded and show the top hit, so the seed path gets a proof too — not

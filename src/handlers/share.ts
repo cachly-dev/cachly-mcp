@@ -1,4 +1,5 @@
 import { merkeVorfassung } from '../vorfassungen.js';
+import { erkenneProjektStack } from '../stack-erkennung.js';
 import type { Redis } from 'ioredis';
 import { safeJsonParse } from '../utils.js';
 import {
@@ -598,19 +599,29 @@ export async function handleShareTool(
     case 'brain_seed_starter': {
       const {
         instance_id,
-        stack,
+        stack: stackArg,
+        workspace_path = '',
         topic_filter,
         dry_run = false,
         force = false,
       } = args as {
         instance_id: string;
         stack?: string;
+        workspace_path?: string;
         topic_filter?: string[];
         dry_run?: boolean;
         force?: boolean;
       };
 
       if (!instance_id) return '⚠️ `brain_seed_starter` requires `instance_id`.';
+
+      // Auto-Stack: leer oder "auto" -> Manifeste im Arbeitsordner lesen.
+      let stack = stackArg;
+      let erkannt: ReturnType<typeof erkenneProjektStack> = null;
+      if (!stackArg || stackArg.trim() === '' || stackArg.trim().toLowerCase() === 'auto') {
+        erkannt = erkenneProjektStack(workspace_path || process.cwd());
+        stack = erkannt ? erkannt.stack : undefined;
+      }
 
       const baseCorpus = getStarterCorpus(stack);
       if (!baseCorpus) {
@@ -717,7 +728,8 @@ export async function handleShareTool(
       return [
         `🌱 **brain_seed_starter** — Brain seeded`,
         ``,
-        `**${seeded}** universal engineering lesson${seeded !== 1 ? 's' : ''} added${skipped > 0 ? ` (${skipped} skipped — your own lessons take priority)` : ''}.`,
+        ...(erkannt ? [`🧬 Auto-detected stack: **${erkannt.stack}** (${erkannt.pakete.join(', ')}) — loaded upstream PR lessons: ${selected.slice(0, 5).map(l => `\`${l.topic}\``).join(', ')}${selected.length > 5 ? ', …' : ''}`, ``] : []),
+        `**${seeded}** ${erkannt ? erkannt.stack : 'universal'} engineering lesson${seeded !== 1 ? 's' : ''} added${skipped > 0 ? ` (${skipped} skipped — your own lessons take priority)` : ''}.`,
         ``,
         `Your Brain now answers common questions out of the box:`,
         `  • \`smart_recall(query="docker build slow")\``,
