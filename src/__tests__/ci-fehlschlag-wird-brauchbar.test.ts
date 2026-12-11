@@ -347,6 +347,18 @@ describe("CI-Outcome nutzt echte Job-Themen statt Workflow-Namen", () => {
     expect(body.scan_topics).toEqual([]);
   });
 
+  it("traegt den Workflow-Pfad mit, wenn er gesetzt ist, sonst bleibt die Nutzlast gleich", () => {
+    const mit = outcomeNutzlastAusJobs({
+      jobs: [job("publish", "success")],
+      jobName: "Publish MCP to npm",
+      jobStatus: "success",
+      workflowPath: " .github/workflows/mcp-publish.yml ",
+    });
+    expect(mit.workflow_path).toBe(".github/workflows/mcp-publish.yml");
+    const ohne = outcomeNutzlastAusJobs({ jobs: [], jobName: "CI", jobStatus: "success", workflowPath: "" });
+    expect(Object.keys(ohne)).not.toContain("workflow_path");
+  });
+
   it("ohne Jobliste greift die Rueckfallebene jobName", () => {
     const body = outcomeNutzlastAusJobs({
       jobs: [],

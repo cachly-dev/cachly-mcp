@@ -16,6 +16,8 @@
  *   JOB_NAME    – name of the CI job (used as topic)
  *   JOB_STATUS  – "success" | "failure" | "cancelled"
  *   PREV_STATUS – previous conclusion from workflow_run context (optional)
+ *   WORKFLOW_PATH – file of the reported workflow, e.g. .github/workflows/mcp-publish.yml
+ *                 (optional; lets a green run mark hand-written failure lessons that name it)
  *
  * Exit: always 0 — CI must not fail because of Brain push errors.
  */
@@ -78,6 +80,7 @@ const body = outcomeNutzlastAusJobs({
   jobStatus: JOB_STATUS,
   prevStatus: PREV_STATUS,
   source: 'github_actions',
+  workflowPath: process.env.WORKFLOW_PATH ?? '',
 });
 
 try {

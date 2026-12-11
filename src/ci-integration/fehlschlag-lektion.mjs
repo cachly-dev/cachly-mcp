@@ -237,6 +237,7 @@ export function outcomeNutzlastAusJobs({
   jobStatus,
   prevStatus = "",
   source = "github_actions",
+  workflowPath = "",
 }) {
   const alleThemen = [];
   const roteThemen = [];
@@ -270,11 +271,17 @@ export function outcomeNutzlastAusJobs({
     scanTopics = topics;
   }
 
+  // Die Datei des Workflows (z. B. ".github/workflows/mcp-publish.yml").
+  // Damit markiert der Server auch von Hand geschriebene Fehler-Lektionen,
+  // die diese Datei in file_paths nennen (Karte rm_mx5qp38e_g61x). Fehlt
+  // sie, bleibt die Nutzlast wie vorher.
+  const pfad = String(workflowPath ?? "").trim();
   return {
     job_status: jobStatus,
     topics,
     scan_topics: scanTopics,
     source,
+    ...(pfad ? { workflow_path: pfad } : {}),
   };
 }
 
