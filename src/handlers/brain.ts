@@ -1,4 +1,5 @@
 import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
+import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
@@ -4492,7 +4493,15 @@ async function handleBrainToolInner(
       const postImBriefing = fragtNachPost(focus);
       const briefingPost: Lesson[] = [];
       if (lessonKeys.length > 0) {
-        const raws = await redis.mget(...lessonKeys);
+        // Aus der Plattenkopie, was sie hat; vom Server nur neue Lektionen
+        // (plattenkopie.ts). Gemessen 11.12.2026: das MGET aller 3.022
+        // Lektionen war der groesste Teil der 8 s von session_start.
+        const { werte } = await werteMitKopie(
+          redis, LEKTIONS_KOPIE, lessonKeys,
+          async (block) => redis.mget(...block),
+          { ersterLauf: true, blockGroesse: 500 },
+        );
+        const raws = lessonKeys.map((k) => werte.get(k) ?? null);
         for (const raw of raws) {
           const l = safeJsonParse<Lesson & { visibility?: string; group?: unknown; ersetzt_durch?: string } | null>(raw ?? null, null);
           if (!l) continue;

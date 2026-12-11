@@ -97,7 +97,7 @@ function maskiere(s: string): string {
 const HEIM_DATEI_MUSTER = new RegExp(`^(?:${HEIM_DATEIEN.map(maskiere).join('|')})(?:\\.[\\w.-]*(?:tmp|genommen))?$`);
 
 const TMP_DATEI_MUSTER =
-  /^cachly-(?:ambient|leser-sicherung|lernen-arme|projektversionen|startwissen-import)-[\w.-]+\.(?:json|jsonl|lock|tmp)$/;
+  /^cachly-(?:ambient|kopie|leser-sicherung|lernen-arme|projektversionen|startwissen-import)-[\w.-]+\.(?:json|jsonl|lock|tmp)$/;
 
 const TMP_ORDNER: readonly string[] = ['cachly-lernen', basename(CURSOR_ABLAGE_ORDNER), basename(COPILOT_ABLAGE_ORDNER)];
 

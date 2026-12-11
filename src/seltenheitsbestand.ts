@@ -25,6 +25,7 @@
  */
 
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
+import { werteMitKopie, LEKTIONS_KOPIE } from './plattenkopie.js';
 import type { Redis } from 'ioredis';
 import { Seltenheit } from './rangfolge.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
@@ -109,24 +110,30 @@ export class Seltenheitsbestand {
 
     if (schluessel.length === 0) return; // Lieber die alte Statistik als gar keine.
 
+    // Erstes Laden in diesem Prozess: aus der Plattenkopie, was sie hat
+    // (plattenkopie.ts). Dieselbe Kopie wie session_start: gleiche Schluessel,
+    // gleiche Rohwerte.
+    const erstesLaden = this.seltenheit === null;
+    const { werte } = await werteMitKopie(
+      redis, LEKTIONS_KOPIE, schluessel,
+      async (block) => redis.mget(...block),
+      { ersterLauf: erstesLaden, blockGroesse: 500 },
+    );
     const texte = new Map<string, string>();
     const leserTexte = new Map<string, string>();
-    for (let i = 0; i < schluessel.length; i += 100) {
-      const block = schluessel.slice(i, i + 100);
-      const werte = await redis.mget(...block);
-      for (const [j, roh] of werte.entries()) {
-        if (!roh) continue;
-        try {
-          const o = JSON.parse(roh) as Record<string, unknown>;
-          const topic = typeof o.topic === 'string' && o.topic
-            ? o.topic
-            : block[j].slice(LEKTION_PRAEFIX.length);
-          if (topic) {
-            texte.set(topic, lektionsText(o));
-            leserTexte.set(topic, leserText(o, this.leserMaxZeichen));
-          }
-        } catch { /* eine kaputte Zeile ist ein Thema fuer doctor, nicht fuer den Recall */ }
-      }
+    for (const k of schluessel) {
+      const roh = werte.get(k);
+      if (!roh) continue;
+      try {
+        const o = JSON.parse(roh) as Record<string, unknown>;
+        const topic = typeof o.topic === 'string' && o.topic
+          ? o.topic
+          : k.slice(LEKTION_PRAEFIX.length);
+        if (topic) {
+          texte.set(topic, lektionsText(o));
+          leserTexte.set(topic, leserText(o, this.leserMaxZeichen));
+        }
+      } catch { /* eine kaputte Zeile ist ein Thema fuer doctor, nicht fuer den Recall */ }
     }
 
     this.texte = texte;

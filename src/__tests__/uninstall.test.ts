@@ -23,6 +23,7 @@ import { bestandPfad, NETZ_PROTOKOLL, sicherungsPfad } from '../einblendung.js';
 import { armePfad, lernOrdner } from '../lernen.js';
 import { ablageDatei } from '../gueltigkeit-version.js';
 import { CURSOR_ABLAGE_ORDNER } from '../cursor-hook.js';
+import { kopiePfad, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { COPILOT_ABLAGE_ORDNER } from '../copilot-hook.js';
 import {
   entferneAnweisungsBlock, entferneGitHookBloecke, entferneHookEintraege, entferneMcpEintrag,
@@ -550,6 +551,8 @@ describe('Heimordner und Temp-Ordner (--global)', () => {
     const dateien = [
       basename(bestandPfad(IID)), basename(sicherungsPfad(IID)), basename(NETZ_PROTOKOLL), basename(armePfad(IID)),
       basename(ablageDatei('/irgendein/ordner')), 'cachly-ambient-auffrischen-0123456789ab.lock', 'cachly-startwissen-import-0123456789ab.lock',
+      basename(kopiePfad('0123456789abcdef', 'vektorcachly:lesson:vec:')), basename(kopiePfad('0123456789abcdef', LEKTIONS_KOPIE)),
+      `${basename(kopiePfad('0123456789abcdef', 'wort-abc'))}.4711.tmp`,
     ];
     for (const n of dateien) expect(istCachlyAblage(n, false), n).toBe(true);
     for (const n of [basename(lernOrdner()), basename(CURSOR_ABLAGE_ORDNER), basename(COPILOT_ABLAGE_ORDNER)]) {

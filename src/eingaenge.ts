@@ -48,6 +48,7 @@
  */
 
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
+import { werteMitKopie } from './plattenkopie.js';
 import type { Redis } from 'ioredis';
 import { kosinus, packe, entpacke } from './bedeutung.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
@@ -238,9 +239,13 @@ export class Eingangsbestand {
   }
 
   private laufend: Promise<void> | null = null;
+  /** Dieser Prozess hat sich schon einmal aus der Plattenkopie gefuellt (oder es versucht). */
+  private kopieVersucht = false;
 
   private async lade(redis: Redis, jetzt: number, praefixe: readonly string[]): Promise<void> {
     const start = Date.now();
+    const erstesLaden = !this.kopieVersucht;
+    this.kopieVersucht = true;
     const frisch = new Map<string, number[][]>();
     for (const praefix of praefixe) {
       const schluessel: string[] = [];
@@ -251,18 +256,27 @@ export class Eingangsbestand {
         schluessel.push(...gefunden);
       } while (cursor !== '0');
 
-      for (let i = 0; i < schluessel.length; i += 100) {
-        const block = schluessel.slice(i, i + 100);
-        const hashes = await Promise.all(block.map((k) => redis.hgetall(k)));
-        for (const [j, hash] of hashes.entries()) {
-          const topic = block[j].slice(praefix.length);
-          const vs = frisch.get(topic) ?? [];
-          for (const roh of Object.values(hash ?? {})) {
-            const v = entpacke(roh);
-            if (v) vs.push(v);
-          }
-          if (vs.length) frisch.set(topic, vs);
+      // Erstes Laden in diesem Prozess: aus der Plattenkopie, was sie hat
+      // (plattenkopie.ts). Ein Hash steht dort als JSON-Text.
+      const { werte } = await werteMitKopie(
+        redis, `eingang-${praefix}`, schluessel,
+        async (block) => (await Promise.all(block.map((k) => redis.hgetall(k))))
+          .map((hash) => JSON.stringify(hash ?? {})),
+        { ersterLauf: erstesLaden },
+      );
+      for (const k of schluessel) {
+        const text = werte.get(k);
+        if (!text) continue;
+        let hash: Record<string, string>;
+        try { hash = JSON.parse(text) as Record<string, string>; } catch { continue; }
+        const topic = k.slice(praefix.length);
+        const vs = frisch.get(topic) ?? [];
+        for (const roh of Object.values(hash ?? {})) {
+          if (typeof roh !== 'string') continue;
+          const v = entpacke(roh);
+          if (v) vs.push(v);
         }
+        if (vs.length) frisch.set(topic, vs);
       }
     }
     this.eingaenge = frisch;

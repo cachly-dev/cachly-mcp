@@ -1,4 +1,6 @@
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
+import { createHash } from 'node:crypto';
+import { werteMitKopie } from './plattenkopie.js';
 import { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 import { istMehrmandant } from './remote-zugang.js';
@@ -1777,6 +1779,11 @@ export interface Wortbestand {
   stand: number;
   /** Stand des Aenderungszaehlers (AENDERUNGS_SCHLUESSEL), als das Bauen begann. */
   aenderung?: string;
+  /**
+   * Teilweise aus der Plattenkopie gebaut (plattenkopie.ts). Das naechste
+   * Nachbauen nach WORTBESTAND_FRISCHE_MS liest wieder alles vom Server.
+   */
+  ausKopie?: boolean;
 }
 
 const WORTBESTAND_FRISCHE_MS = 60_000;
@@ -1924,6 +1931,10 @@ async function bestandNeuBauen(
 ): Promise<Wortbestand | null> {
   // Zaehlerstand VOR dem Lesen: was danach geschrieben wird, macht den Bestand ungueltig.
   const aenderung = await leseAenderung(redis);
+  // Erster Bau in diesem Prozess: die Plattenkopie liefert, was sie hat; vom
+  // Server kommt nur, was neu ist. Jeder spaetere Bau liest alles.
+  const kopieName = `wort-${createHash('sha1').update(bestandsSchluessel).digest('hex').slice(0, 12)}`;
+  const ersterBau = !_wortbestand.get(redis as unknown as object)?.has(bestandsSchluessel);
   // ── Step 1: Collect all matching keys — patterns scanned in parallel ──
   const keyBatches = await Promise.all(patterns.map(pattern => {
     const keys: string[] = [];
@@ -1944,18 +1955,29 @@ async function bestandNeuBauen(
 
   if (allKeys.length === 0) return null;
 
-  // Pipeline GET for speed
-  const pipeline = redis.pipeline();
-  for (const key of allKeys) pipeline.get(key);
-  const results = await pipeline.exec();
+  // Pipeline GET for speed, in Bloecken. Ein Fehler je Schluessel (z. B. die
+  // 8-s-Frist, wenn beim Kaltstart alle Bestaende gleichzeitig laden) fiel bis
+  // 11.12.2026 still heraus: gemessen 2.298 statt 3.344 Eintraege.
+  // werteMitKopie wiederholt ihn einmal.
+  const { werte, ausKopie } = await werteMitKopie(redis, kopieName, allKeys, async (block) => {
+    const pipeline = redis.pipeline();
+    for (const key of block) pipeline.get(key);
+    const results = await pipeline.exec();
+    return block.map((_, i) => {
+      const r = results?.[i];
+      if (!r || r[0]) return undefined;
+      return typeof r[1] === 'string' ? r[1] : null;
+    });
+  }, { ersterLauf: ersterBau, blockGroesse: 1000 });
 
   const paare: Array<{ key: string; content: string }> = [];
-  for (let i = 0; i < allKeys.length; i++) {
-    const content = results?.[i]?.[1] as string | null;
-    if (content) paare.push({ key: allKeys[i], content });
+  for (const key of allKeys) {
+    const content = werte.get(key);
+    if (content) paare.push({ key, content });
   }
   const gebauter = bestandAusDokumenten(paare);
   if (!gebauter) return null;
+  if (ausKopie.size > 0) gebauter.ausKopie = true;
   // Waehrend des Bauens entwertet: dieser Bestand darf die jetzt Wartenden
   // bedienen, gilt danach aber nicht als gueltig — der naechste Aufruf baut neu.
   // Der Stand vom BEGINN zaehlt: wurde unterwegs entwertet, weicht er vom

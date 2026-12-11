@@ -49,6 +49,7 @@
  */
 
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
+import { schreibeKopie, werteMitKopie } from './plattenkopie.js';
 import type { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 
@@ -229,7 +230,15 @@ export function textFuerVektor(lektion: Record<string, unknown>): string {
  */
 export class Vektorbestand {
   private vektoren = new Map<string, number[]>();
+  /** Die Rohwerte zu `vektoren`, genau wie vom Server gelesen — fuer die Plattenkopie. */
+  private roh = new Map<string, string>();
   private geladen = 0;
+  /** Dieser Prozess hat sich schon einmal aus der Plattenkopie gefuellt (oder es versucht). */
+  private kopieVersucht = false;
+  /** Schluessel mit einem Wert aus der Kopie, den der Server noch nicht bestaetigt hat. */
+  private ungeprueft = new Set<string>();
+  /** Der Bestand hat sich seit der letzten geschriebenen Kopie geaendert. */
+  private kopieVeraltet = false;
 
   /**
    * @param frischeMs wie lange ein geladener Bestand als frisch gilt
@@ -302,6 +311,9 @@ export class Vektorbestand {
 
   private async lade(redis: Redis, jetzt: number): Promise<void> {
     const start = Date.now();
+    const erstesLaden = !this.kopieVersucht;
+    this.kopieVersucht = true;
+
     const schluessel: string[] = [];
     let cursor = '0';
     do {
@@ -310,24 +322,55 @@ export class Vektorbestand {
       schluessel.push(...gefunden);
     } while (cursor !== '0');
 
+    // Erstes Laden: was die Plattenkopie hat, kommt aus ihr (plattenkopie.ts).
+    // Spaeter: fehlende Schluessel plus die Werte, die noch aus der Kopie
+    // stammen und damit nie gegen den Server geprueft wurden.
     const fehlend = schluessel.filter((k) => !this.vektoren.has(k));
-    for (let i = 0; i < fehlend.length; i += 100) {
-      const block = fehlend.slice(i, i + 100);
-      const werte = await redis.mget(...block);
-      for (const [j, roh] of werte.entries()) {
-        if (!roh) continue;
-        const v = entpacke(roh);
-        if (v) this.vektoren.set(block[j], v);
-      }
+    const zuHolen = erstesLaden ? fehlend : [...fehlend, ...[...this.ungeprueft].filter((k) => this.vektoren.has(k))];
+    // Nichts zu holen (der Normalfall im laufenden Betrieb): kein Umweg ueber
+    // werteMitKopie, damit das Nachladen so kurz bleibt wie vorher.
+    const ergebnis = !erstesLaden && zuHolen.length === 0
+      ? { werte: new Map<string, string>(), ausKopie: new Set<string>(), vollstaendig: true }
+      : await werteMitKopie(
+        redis, this.kopieName, zuHolen,
+        async (block) => redis.mget(...block),
+        { ersterLauf: erstesLaden },
+      );
+    if (!erstesLaden) this.ungeprueft.clear();
+    let geaendert = 0;
+    for (const [k, roh] of ergebnis.werte) {
+      if (this.roh.get(k) === roh) continue;
+      const v = entpacke(roh);
+      if (!v) continue;
+      this.vektoren.set(k, v);
+      this.roh.set(k, roh);
+      geaendert++;
     }
+    for (const k of ergebnis.ausKopie) this.ungeprueft.add(k);
 
     // Gelöschte Lektionen wieder loswerden.
     if (schluessel.length < this.vektoren.size) {
       const da = new Set(schluessel);
-      for (const k of [...this.vektoren.keys()]) if (!da.has(k)) this.vektoren.delete(k);
+      for (const k of [...this.vektoren.keys()]) {
+        if (!da.has(k)) { this.vektoren.delete(k); this.roh.delete(k); this.ungeprueft.delete(k); geaendert++; }
+      }
     }
     // `jetzt` plus die Ladedauer: das Ende des Ladens, auch unter einer Test-Uhr.
     this.geladen = jetzt + (Date.now() - start);
+
+    // Die Kopie folgt dem Bestand. werteMitKopie schreibt nur, was es selbst
+    // geholt hat; hier steht der ganze Bestand, also schreibt der Bestand.
+    // Nur aus vollstaendig vom Server bestaetigten Werten.
+    if (geaendert > 0) this.kopieVeraltet = true;
+    if (this.kopieVeraltet && ergebnis.vollstaendig && this.ungeprueft.size === 0) {
+      void schreibeKopie(redis, this.kopieName, this.roh, { sofort: erstesLaden })
+        .then((geschrieben) => { if (geschrieben) this.kopieVeraltet = false; });
+    }
+  }
+
+  /** Dateiname der Plattenkopie dieser Sicht. */
+  private get kopieName(): string {
+    return `vektor${this.praefix}`;
   }
 
   /**
