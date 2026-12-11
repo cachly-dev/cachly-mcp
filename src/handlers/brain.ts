@@ -351,6 +351,7 @@ import { wartetAufFrischenBestand } from '../bestand-frische.js';
 import { leseZurueckgezogen, ruecknahmeHinweis, ruecknahmeWarnung } from '../zurueckgezogen.js';
 import { titelWiderspruchWarnung } from '../titel-widerspruch.js';
 import { fristZeilen, fristHinweis, normalisiereFrist, FRIST_VORLAUF_TAGE, type FristLektion } from '../fristen.js';
+import { widerlegtZeile } from '../widerlegt.js';
 import { holeRegeln, regelBlock, regelHinweisEinmal, passendeRegeln, regelStandImSpeicher, markiereVertraut } from '../firmenregeln.js';
 import { wissensAbschnitt, wissensSucheMitApi, WISSEN_MIN_WOERTER, WISSEN_PLATZ_MAX, type WissensTreffer } from '../wissenssuche.js';
 
@@ -2752,6 +2753,8 @@ async function handleBrainToolInner(
           aenderung,
           giltZeile,
           entZeile,
+          // Karte rm_mx5qp38e_g61x Teil 2: ein spaeterer gruener CI-Lauf.
+          widerlegtZeile((lesson as { vermutlich_widerlegt?: unknown }).vermutlich_widerlegt),
           rememberWhen,
           trustBadge,
           `${badge} **Best solution for \`${topic}\`** ${sevEmoji}${lesson.severity ? ` (${lesson.severity})` : ''} · in ${updatedLesson.recall_count} answer${updatedLesson.recall_count === 1 ? '' : 's'} so far`,
@@ -3716,6 +3719,11 @@ async function handleBrainToolInner(
         // nicht nur im Briefing. Leer, solange sie weiter als der Vorlauf weg ist.
         const frist = fristHinweis({ ...(safeJsonParse<Record<string, unknown>>(r.content, {})), topic: r.key.replace('cachly:lesson:best:', '') } as FristLektion);
         if (frist) ersetzungsNotizen.push(frist.replace('⏰ ', `⏰ \`${r.key.replace('cachly:lesson:best:', '')}\`: `));
+        // Karte rm_mx5qp38e_g61x Teil 2: ein gruener CI-Lauf nach dem Fehler.
+        {
+          const marke = widerlegtZeile(safeJsonParse<{ vermutlich_widerlegt?: unknown }>(r.content, {}).vermutlich_widerlegt);
+          if (marke) ersetzungsNotizen.push(marke.replace('🟡 ', `🟡 \`${r.key.replace('cachly:lesson:best:', '')}\`: `));
+        }
         // Der Lesepfad zu lesson_verified(haelt=false). Jemand hat den
         // Pruefbefehl laufen lassen und etwas anderes vorgefunden. Das gehoert
         // UEBER die Treffer, nicht in die Rangfolge: der Treffer bleibt
