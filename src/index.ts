@@ -5,7 +5,7 @@ import { jwtExpiryMs, checkJwt, handleApiError, diagnoseAuth, planAuthHeal,
 import { cachlyUrl } from './cachly-url.js';
 import { loesePairingCodeEin } from './pairing.js';
 import { nutzungsSchluessel } from './werkzeug-nutzung.js';
-import { istLieferung, lieferSchluessel, tokenDerAntwort, hatTreffer, trefferSchluessel } from './geliefert.js';
+import { istLieferung, lieferSchluessel, lieferZeileKurz, tokenDerAntwort, hatTreffer, trefferSchluessel } from './geliefert.js';
 import type { FunnelEventName, DashboardMetrics } from './telemetry-types.js';
 import { notify } from './notifier.js';
 import { fileURLToPath } from 'node:url';
@@ -1437,6 +1437,22 @@ async function zaehleWerkzeug(instanceId: string, name: string): Promise<void> {
  * Keine davon braucht eine Annahme. Fire-and-forget wie die Werkzeugzaehlung —
  * eine Statistik darf eine Antwort nie verzoegern und nie scheitern lassen.
  */
+/**
+ * Die gemessene Summe fuer `digest` und `share`: so viele Token kamen als
+ * Antwort aus dem Brain. null, wenn sie nicht lesbar ist — dann schaetzt
+ * niemand ersatzweise.
+ */
+async function leseGelieferteToken(instanceId: string): Promise<number | null> {
+  try {
+    const redis = await getConnection(instanceId);
+    const roh = await redis.get(lieferSchluessel(instanceId));
+    const n = Number(roh ?? 0);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 async function zaehleLieferung(instanceId: string, name: string, antwort: string): Promise<void> {
   if (!istLieferung(name)) return;
   try {
@@ -3069,7 +3085,7 @@ if (process.argv[2] === 'digest') {
     const score        = Math.round(stats.iq_boost_pct ?? 0);
     const topLessons   = (stats.top_lessons ?? []).slice(0, 5);
     const teamAuthors  = stats.team_authors ?? [];
-    const tokensSaved  = recalls * 1200;
+    const geliefert    = lieferZeileKurz(await leseGelieferteToken(instanceId));
 
     const level = lessons < 10 ? 'Junior Dev 🔧' : lessons < 30 ? 'Mid Dev ⚡' :
       lessons < 60 ? 'Senior Dev 🧠' : lessons < 100 ? 'Staff Eng 🚀' : 'Principal Eng 🏆';
@@ -3083,7 +3099,7 @@ if (process.argv[2] === 'digest') {
     console.log('├─────────────────────────────────────────────────────────────┤');
     console.log(`│  Total lessons  : \x1b[33m${String(lessons).padEnd(8)}\x1b[0m  Brain level : \x1b[32m${level.padEnd(18)}\x1b[0m│`);
     console.log(`│  Total recalls  : \x1b[36m${String(recalls).padEnd(8)}\x1b[0m  Quality score: \x1b[32m${String(score).padEnd(3)}%\x1b[0m              │`);
-    console.log(`│  Tokens saved   : \x1b[32m${String('~' + Math.round(tokensSaved / 1000) + 'K (est.)').padEnd(42)}\x1b[0m│`);
+    console.log(`│  From Brain     : \x1b[32m${geliefert.padEnd(42)}\x1b[0m│`);
 
     if (teamAuthors.length > 0) {
       console.log('├─────────────────────────────────────────────────────────────┤');
@@ -3108,7 +3124,7 @@ if (process.argv[2] === 'digest') {
       `🧠 My AI Brain weekly digest (${fmt(weekStart)} – ${fmt(now)}):`,
       ``,
       `  📚 ${lessons} lessons learned`,
-      `  🔁 ${recalls} recalls · ~${Math.round(tokensSaved / 1000)}K tokens saved`,
+      `  🔁 ${recalls} recalls · ${geliefert} from memory`,
       `  🎯 Brain Level: ${level}`,
       topLesson ? `  🔥 Top lesson: "${topLesson.topic}: ${topLesson.what_worked.slice(0, 60)}${topLesson.what_worked.length > 60 ? '…' : ''}"` : '',
       ``,
@@ -4157,7 +4173,7 @@ if (process.argv[2] === 'share') {
     const lessons  = stats.lesson_count ?? 0;
     const recalls  = stats.total_recall_count ?? 0;
     const score    = Math.round(stats.iq_boost_pct ?? 0);
-    const tokensSaved = recalls * 1200;
+    const geliefert = lieferZeileKurz(await leseGelieferteToken(instanceId));
 
     const level = lessons === 0 ? 'Intern 🌱' :
       lessons < 10  ? 'Junior Dev 🔧' :
@@ -4171,7 +4187,7 @@ if (process.argv[2] === 'share') {
     console.log('├─────────────────────────────────────────────────────────────┤');
     console.log(`│  Lessons stored : \x1b[33m${String(lessons).padEnd(8)}\x1b[0m  Brain level: \x1b[32m${level.padEnd(18)}\x1b[0m│`);
     console.log(`│  Total recalls  : \x1b[36m${String(recalls).padEnd(8)}\x1b[0m  Quality score: \x1b[32m${String(score).padEnd(3)}%\x1b[0m              │`);
-    console.log(`│  Tokens saved   : \x1b[32m${String('~' + (tokensSaved / 1000).toFixed(0) + 'K (est.)').padEnd(42)}\x1b[0m│`);
+    console.log(`│  From Brain     : \x1b[32m${geliefert.padEnd(42)}\x1b[0m│`);
     console.log('├─────────────────────────────────────────────────────────────┤');
     console.log('│  Works with: Claude Code · Cursor · Windsurf · Copilot      │');
     console.log('│  Free · GDPR · EU-hosted                                     │');

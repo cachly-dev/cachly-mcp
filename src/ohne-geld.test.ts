@@ -12,7 +12,8 @@ describe('keine Geldbetraege in der MCP-Ausgabe', () => {
     const src = lies('index.ts');
     expect(src).not.toMatch(/Cost saved/i);
     expect(src).not.toContain('costSaved');
-    expect(src).toContain('K (est.)');
+    // Die Token-Zeile bleibt, seit 0.14.37 gemessen statt geschaetzt.
+    expect(src).toContain('From Brain     :');
   });
 
   it('cache_stats und cache_org_stats zeigen keine gesparten Dollar', () => {

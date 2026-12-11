@@ -139,3 +139,19 @@ export function inWorten(bild: LieferBild): string {
     `Gemessen, nicht gerechnet — es ist die Summe der Antwortlaengen, keine Annahme.`
   );
 }
+
+/**
+ * Die Zeile fuer `digest` und die Teil-Karte (`share`).
+ *
+ * Bis 0.14.36 stand dort "Tokens saved ~583K (est.)" — Abrufe mal 1.200, eine
+ * geratene Zahl, die auch im Tweet-Text landete. Jetzt die gemessene Summe aus
+ * `lieferSchluessel`. Ist sie nicht lesbar (keine Verbindung), steht das da —
+ * es wird nicht ersatzweise wieder geschaetzt.
+ */
+export function lieferZeileKurz(token: number | null): string {
+  if (token === null) return 'not available';
+  const n = Number.isFinite(token) && token > 0 ? Math.floor(token) : 0;
+  const t =
+    n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}K` : `${n}`;
+  return `${t} tokens (measured)`;
+}
