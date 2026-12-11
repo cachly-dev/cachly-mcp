@@ -36,7 +36,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { parseHookPayload, runEinblendung, stopLernanfrage, stopObservation } from './ambient-cli.js';
 import { stopAntwort } from './schreibbeleg.js';
-import { lernRueckfrage, lernaufrufImProtokollEnde, frageIstFrisch, meldeAutoLernen } from './lern-rueckfrage.js';
+import { lernRueckfrage, lernRueckfrageOhneProtokoll, merkeSitzungsstart, autoLernenAus, lernaufrufImProtokollEnde, frageIstFrisch, meldeAutoLernen } from './lern-rueckfrage.js';
 import { holeBestand, hookAusgabe, starteNebenlauf } from './einblendung.js';
 import { STARTWISSEN_IMPORT, hookImportFuerAuftrag, importiereStartwissen } from './startwissen-hook.js';
 import { belohnungMelden } from './lernen.js';
@@ -322,6 +322,12 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     if (!jwt || !instanceId) return '';
     const cfg = { apiUrl: a.apiUrl, jwt, instanceId };
 
+    // Startmarke fuer die Lern-Rueckfrage ohne Protokoll (lern-rueckfrage.ts):
+    // Zeit und Git-Stand dieser Sitzung. Nur Claude Code, nur lokal, nie Netz.
+    if (ereignis === 'SessionStart' && a.editor === 'claude' && payload?.session_id && !autoLernenAus(a.umfeld.env)) {
+      merkeSitzungsstart(a.umfeld.heim, payload.session_id, a.umfeld.projekt);
+    }
+
     if (ereignis === 'Stop') {
       // Lern-Rueckfrage (Claude Code): Arbeit ohne Lernaufruf schickt die KI einmal
       // zurueck. Die Wortsuche unten bleibt Rueckfall, wenn NICHT gefragt wird.
@@ -329,9 +335,13 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       const melden = (e: 'auto_learn_asked' | 'auto_learn_saved') =>
         meldeAutoLernen(e, { apiUrl: cfg.apiUrl, jwt: cfg.jwt, instanceId: cfg.instanceId, version: pluginVersion(a.umfeld), env: a.umfeld.env, fetchFn: a.fetchFn });
       const belohnung = belohnungMelden(cfg, payload?.session_id ?? null, zeilen, { fetchFn: a.fetchFn });
-      const frage = a.editor === 'claude' && zeilen
-        ? lernRueckfrage({ zeilen, sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, env: a.umfeld.env, instanzId: cfg.instanceId })
-        : null;
+      // Ohne lesbares Protokoll (claude -p --no-session-persistence) entscheidet
+      // der Git-Stand seit Sitzungsbeginn, ob gearbeitet wurde.
+      const frage = a.editor !== 'claude'
+        ? null
+        : zeilen
+          ? lernRueckfrage({ zeilen, sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, env: a.umfeld.env, instanzId: cfg.instanceId })
+          : lernRueckfrageOhneProtokoll({ sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, projekt: a.umfeld.projekt, env: a.umfeld.env, instanzId: cfg.instanceId });
       if (frage) {
         await Promise.all([belohnung, melden('auto_learn_asked')]);
         return frage;

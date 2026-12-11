@@ -1265,6 +1265,10 @@ import { holeVerbindungsAuskunft, anmeldungAus, baueSpeicherClient } from './spe
 import { verbindeErstmals, ErsterAufbauGescheitert, grundText } from './erster-aufbau.js';
 import { demoKasten } from './demo-kasten.js';
 import { installiereClientKopf, clientKopfWert } from './client-kopf.js';
+import { merkeLernaufruf } from './lern-rueckfrage.js';
+
+/** Werkzeuge, die eine Lektion schreiben (wie LERNWERKZEUG in lern-rueckfrage.ts). */
+const LERN_WERKZEUGE = new Set(['learn_from_attempts', 'team_learn', 'auto_learn_session']);
 
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
@@ -1806,6 +1810,13 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
    */
   if (typeof args.instance_id === 'string' && args.instance_id) {
     void zaehleWerkzeug(args.instance_id, name);
+  }
+
+  // Lern-Rueckfrage ohne Protokoll (lern-rueckfrage.ts): der Stop-Hook liest diese
+  // Marke, wenn Claude Code kein Protokoll schreibt. Jeder Lernaufruf zaehlt, wie
+  // im Protokoll auch. Nur lokal: im Fernbetrieb laege die Datei auf dem Server.
+  if (LERN_WERKZEUGE.has(name) && !istMehrmandant()) {
+    merkeLernaufruf(String(args.instance_id || standardInstanz() || ''));
   }
 
   // Delegate brain tools (learn, recall, session, etc.)
