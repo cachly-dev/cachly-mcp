@@ -4,7 +4,7 @@
  * Ein npm-Token lief am 26.11. ab (90 Tage nach dem 28.08.), und nichts
  * warnte vorher. Eine Lektion darf deshalb ein Ablaufdatum tragen
  * (`laeuft_ab`, ISO-Datum). session_start zeigt jede Lektion, deren Datum
- * in den naechsten 30 Tagen liegt oder schon vorbei ist, in einem kurzen
+ * in den naechsten 30 Tagen (oder dem eigenen frist_vorlauf) liegt oder schon vorbei ist, in einem kurzen
  * Block ganz oben, unabhaengig vom Fokus.
  *
  * Das ist KEIN Alterungsabzug im Ranking: das Datum gilt fuer eine Sache in
@@ -12,6 +12,21 @@
  */
 
 export const FRIST_VORLAUF_TAGE = 30;
+/** Grenzen fuer einen eigenen Vorlauf je Lektion (frist_vorlauf). */
+export const FRIST_VORLAUF_MIN = 1;
+export const FRIST_VORLAUF_MAX = 365;
+
+/**
+ * Eigener Vorlauf je Lektion (Karte rm_mx5qp38e_g61x, Luecke 1). Ein
+ * Zertifikat mit 90 Tagen Beschaffung braucht mehr als 30 Tage Warnung, ein
+ * Wochen-Token weniger. Liefert eine ganze Zahl in [1, 365] oder null.
+ */
+export function leseVorlauf(roh: unknown): number | null {
+  if (roh === undefined || roh === null || roh === '') return null;
+  const n = typeof roh === 'number' ? roh : Number(String(roh).trim());
+  if (!Number.isInteger(n) || n < FRIST_VORLAUF_MIN || n > FRIST_VORLAUF_MAX) return null;
+  return n;
+}
 const TAG_MS = 86_400_000;
 
 /** Nimmt ein ISO-Datum (auch mit Uhrzeit) und gibt YYYY-MM-DD zurueck, sonst null. */
@@ -32,6 +47,8 @@ export interface FristLektion {
   ersetzt_durch?: unknown;
   /** Die Tatsache galt nur bis hierher: vorbei heisst keine Frist mehr. */
   gilt_bis?: unknown;
+  /** Eigener Vorlauf in Tagen; ohne gilt FRIST_VORLAUF_TAGE. */
+  frist_vorlauf?: unknown;
 }
 
 /** Laenge des Auszugs aus what_worked in der Fristzeile. */
@@ -85,7 +102,7 @@ export function fristZeilen(lektionen: FristLektion[], jetzt: Date = new Date())
     const datum = normalisiereFrist(l.laeuft_ab);
     if (!datum) continue;
     const tage = Math.round((Date.parse(datum) - heute) / TAG_MS);
-    if (tage <= FRIST_VORLAUF_TAGE) faellig.push({ topic: l.topic, datum, tage, auszug: fristAuszug(l.what_worked) });
+    if (tage <= (leseVorlauf(l.frist_vorlauf) ?? FRIST_VORLAUF_TAGE)) faellig.push({ topic: l.topic, datum, tage, auszug: fristAuszug(l.what_worked) });
   }
   if (!faellig.length) return [];
   faellig.sort((a, b) => a.tage - b.tage);
@@ -105,7 +122,7 @@ export function fristHinweis(l: FristLektion, jetzt: Date = new Date()): string 
   const datum = normalisiereFrist(l.laeuft_ab);
   if (!datum) return '';
   const tage = Math.round((Date.parse(datum) - tagesStart(jetzt.getTime())) / TAG_MS);
-  if (tage > FRIST_VORLAUF_TAGE) return '';
+  if (tage > (leseVorlauf(l.frist_vorlauf) ?? FRIST_VORLAUF_TAGE)) return '';
   return tage < 0
     ? `⏰ **DEADLINE PASSED** — this expired on ${deutschesDatum(datum)} (${wannText(tage)}). Renew it, then update laeuft_ab.`
     : `⏰ **Deadline:** expires on ${deutschesDatum(datum)} (${wannText(tage)}).`;

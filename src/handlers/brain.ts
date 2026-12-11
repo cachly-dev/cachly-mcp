@@ -350,7 +350,7 @@ import { kuerzeAnWortgrenze } from '../kuerzen.js';
 import { wartetAufFrischenBestand } from '../bestand-frische.js';
 import { leseZurueckgezogen, ruecknahmeHinweis, ruecknahmeWarnung } from '../zurueckgezogen.js';
 import { titelWiderspruchWarnung } from '../titel-widerspruch.js';
-import { fristZeilen, fristHinweis, normalisiereFrist, FRIST_VORLAUF_TAGE, type FristLektion } from '../fristen.js';
+import { fristZeilen, fristHinweis, normalisiereFrist, leseVorlauf, FRIST_VORLAUF_TAGE, FRIST_VORLAUF_MIN, FRIST_VORLAUF_MAX, type FristLektion } from '../fristen.js';
 import { widerlegtZeile } from '../widerlegt.js';
 import { holeRegeln, regelBlock, regelHinweisEinmal, passendeRegeln, regelStandImSpeicher, markiereVertraut } from '../firmenregeln.js';
 import { wissensAbschnitt, wissensSucheMitApi, WISSEN_MIN_WOERTER, WISSEN_PLATZ_MAX, type WissensTreffer } from '../wissenssuche.js';
@@ -1207,6 +1207,7 @@ async function handleBrainToolInner(
         ersetzt = '',
         gilt_ab = '',
         laeuft_ab: laeuftAbEingabe,
+        frist_vorlauf: vorlaufEingabe,
         gilt_fuer: giltFuerEingabe,
         search_questions: suchfragenEingabe,
       } = geprueft as {
@@ -1226,6 +1227,7 @@ async function handleBrainToolInner(
         ersetzt?: string;
         gilt_ab?: string;
         laeuft_ab?: string;
+        frist_vorlauf?: unknown;
         gilt_fuer?: unknown;
         search_questions?: unknown;
         visibility?: 'public' | 'team' | 'private';
@@ -1505,6 +1507,7 @@ async function handleBrainToolInner(
       // fuer eine oeffentliche Antwort.
       const contradictionWarning: string[] = [];
       let vorherLaeuftAb: string | null = null;
+      let vorherVorlauf: number | null = null;
       // Nachtraege und Mit-Autoren anderer Schreiber ueberleben die Fassung
       // des Urhebers (Befund E): sie sind nicht seine, er ersetzt nur seine.
       let vorherNachtraege: unknown[] | undefined;
@@ -1519,6 +1522,7 @@ async function handleBrainToolInner(
             outcome?: string;
             gilt_fuer?: unknown;
             laeuft_ab?: unknown;
+            frist_vorlauf?: unknown;
             search_questions?: unknown;
             nachtraege?: unknown;
             authors?: unknown;
@@ -1531,6 +1535,7 @@ async function handleBrainToolInner(
           if (suchfragen === undefined) suchfragen = suchfragenAus(prev.search_questions);
           recallCount = prev.recall_count ?? 0;
           vorherLaeuftAb = normalisiereFrist(prev.laeuft_ab);
+          vorherVorlauf = leseVorlauf(prev.frist_vorlauf);
           lastRecalledAt = prev.last_recalled_at; // learn never stamps it — only recall does
           auditTrail = prev.audit_trail ?? [];
           auditTrail.push({ ts, action: 'updated', prev_outcome: prev.outcome, grund: warumZeile });
@@ -1627,6 +1632,12 @@ async function handleBrainToolInner(
       const laeuftAbNeu = laeuftAbEingabe === undefined || laeuftAbEingabe === '' ? null : normalisiereFrist(laeuftAbEingabe);
       const laeuftAbFehler = laeuftAbEingabe !== undefined && laeuftAbEingabe !== '' && !laeuftAbNeu;
       const laeuftAb = laeuftAbNeu ?? vorherLaeuftAb;
+      // Luecke 1 (11.12.2026): eigener Vorlauf je Lektion, 1 bis 365 Tage.
+      // Ohne Angabe beim Update bleibt der alte; ohne Frist wird keiner gespeichert.
+      const vorlaufGesetzt = vorlaufEingabe !== undefined && vorlaufEingabe !== null && vorlaufEingabe !== '';
+      const vorlaufNeu = vorlaufGesetzt ? leseVorlauf(vorlaufEingabe) : null;
+      const vorlaufFehler = vorlaufGesetzt && vorlaufNeu === null;
+      const vorlauf = laeuftAb ? (vorlaufNeu ?? vorherVorlauf) : null;
       const schutzAktiv = await schutzAn(redis);
       const lessonObj = {
         topic,
@@ -1660,6 +1671,7 @@ async function handleBrainToolInner(
           ? { gilt_ab: new Date(String(gilt_ab)).toISOString() }
           : {}),
         ...(laeuftAb ? { laeuft_ab: laeuftAb } : {}),
+        ...(vorlauf ? { frist_vorlauf: vorlauf } : {}),
         ...(giltFuer.angaben.length ? { gilt_fuer: giltFuer.angaben } : {}),
         ...(suchfragen?.length ? { search_questions: suchfragen } : {}),
         ...(vorherNachtraege ? { nachtraege: vorherNachtraege } : {}),
@@ -2291,7 +2303,9 @@ async function handleBrainToolInner(
         ...contradictionWarning,
         // Titel gegen Text (02.12.2026): gilt fuer Anlegen UND Update; gespeichert wird in jedem Fall.
         titelWiderspruchWarnung(topic, what_worked),
-        laeuftAbNeu ? `⏰ Deadline stored: expires on ${laeuftAbNeu} — session_start lists it at the top during the last ${FRIST_VORLAUF_TAGE} days.` : '',
+        laeuftAbNeu ? `⏰ Deadline stored: expires on ${laeuftAbNeu} — session_start lists it at the top during the last ${vorlauf ?? FRIST_VORLAUF_TAGE} days.` : '',
+        vorlaufFehler ? `⚠️ frist_vorlauf not stored: "${String(vorlaufEingabe)}" is not a whole number of days from ${FRIST_VORLAUF_MIN} to ${FRIST_VORLAUF_MAX}.` : '',
+        vorlaufNeu && !laeuftAb ? `⚠️ frist_vorlauf not stored: it needs laeuft_ab.` : '',
         laeuftAbFehler ? `⚠️ laeuft_ab not stored: "${String(laeuftAbEingabe)}" is not a date. Format: 2026-12-31.` : '',
         ...iWasWrongWarning,
         // Karte 2bfm7dyvjmeh: sichtbar machen, dass hier etwas am Text

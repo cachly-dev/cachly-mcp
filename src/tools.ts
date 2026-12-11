@@ -602,11 +602,15 @@ const TOOLS = [
         },
         gilt_ab: {
           type: 'string',
-          description: 'ISO date since when the FACT is true (vs. when written). Omit if unknown. A replacement sets gilt_bis on the old lesson (then shown as history). About the fact, NOT an age decay.',
+          description: 'ISO date since when the FACT is true (vs. when written). A replacement sets gilt_bis on the old lesson. About the fact, NOT an age decay.',
         },
         laeuft_ab: {
           type: 'string',
-          description: 'ISO date when something expires (token, certificate). session_start lists it at the top from 30 days before.',
+          description: 'ISO expiry date (token, cert); warned 30 days ahead.',
+        },
+        frist_vorlauf: {
+          type: 'integer',
+          description: 'Days of warning before laeuft_ab (1-365).',
         },
         gilt_fuer: {
           type: 'array',
