@@ -102,6 +102,29 @@ describe('setup_ai_memory schreibt schonend', () => {
     }
   });
 
+  // Handoff-Bench Stufe 2 (11.12.2026): Der Montag mit cachly brauchte 10,4 statt
+  // 5,2 Zuege und kostete doppelt so viel (0,187 statt 0,09 USD). Die Werkzeug-
+  // Antworten waren klein (~7.000 Zeichen); teuer war jeder ZUSAETZLICHE Zug,
+  // weil er den ganzen Verlauf neu liest. 3,95 Zuege je Montag waren reine
+  // cachly-Zuege, obwohl der SessionStart-Hook die passende Lektion schon
+  // eingeblendet hatte. Probe mit diesem Block (8 Laeufe, A3 W1): 8/8 bestanden,
+  // Freitag 8/8 gespeichert, Montag 0,137 USD, 28 s, 1,75 reine cachly-Zuege.
+  it('verlangt keine Zuege ohne Nutzen: Hook-Briefing reicht, Paare in einer Nachricht, keine wip-Marken', () => {
+    const b = buildClaudeMdBlock('i1');
+    expect(b).not.toContain('remember_context');
+    expect(b).not.toContain('Show the full briefing');
+    const start = b.slice(b.indexOf('AT THE START'), b.indexOf('BEFORE every task'));
+    expect(start).toContain('already holds a cachly briefing');
+    expect(start).toContain('Only if none of the injected lessons fits the task');
+    expect(start).toContain('ONE message');
+    expect(start).toContain('session_start(');
+    expect(start).toContain('smart_recall(');
+    const ende = b.slice(b.indexOf('AFTER every fix'));
+    expect(ende).toContain('ONE message');
+    expect(ende).toContain('learn_from_attempts(');
+    expect(ende).toContain('session_end(');
+  });
+
   it('eine vorhandene fremde Datei bleibt davor und danach unveraendert erhalten', async () => {
     const p = projekt();
     mkdirSync(join(p, '.github'));

@@ -278,38 +278,30 @@ The Brain MCP server runs automatically. Instance: \`${instanceId}\`
 ---
 
 ### AT THE START of every new conversation (mandatory — first thing, before anything else):
+If your context already holds a cachly briefing (a \`<cachly-memory>\` block injected at session start, as the cachly hooks in Claude Code do), read it and start on the task. It already lists the matching lessons, and more are injected with every prompt. Do not call session_start or smart_recall for the same thing again. Only if none of the injected lessons fits the task, call smart_recall once.
+Otherwise call both in ONE message, side by side (parallel tool calls, not one after the other):
 \`\`\`
 session_start(instance_id="${instanceId}", workspace_path="<absolute path to this project>", focus="<first topic the user mentioned>")
+smart_recall(instance_id="${instanceId}", query="<what you are about to do>")
 \`\`\`
-Show the full briefing output to the user. If the response says the brain is empty or has 0 lessons, immediately seed it:
+If a lesson fits the task, name it in one sentence ("Your brain knows this pattern — [lesson].") and use it. Do not repeat the whole briefing.
+If the brain is empty or has 0 lessons, seed it once:
 \`\`\`
 brain_from_git(instance_id="${instanceId}", repo_path="<workspace_path>", limit=100)
 \`\`\`
-Then tell the user: "Your brain just learned from your git history. You're now pre-briefed."
 
-### BEFORE every task (mandatory — no exceptions):
-\`\`\`
-smart_recall(instance_id="${instanceId}", query="<what you are about to do>")
-\`\`\`
-If relevant lessons are found, say: "Your brain knows this pattern — [lesson]." Then proceed.
+### BEFORE every task (mandatory):
+Where lessons are injected with each prompt, read them. Otherwise, for each later task in the same conversation, call smart_recall again with that task as the query.
 
-### BEFORE editing any file (mandatory):
-\`\`\`
-remember_context(instance_id="${instanceId}", key="wip:<filename>", content="EDITING: <file:line> — <goal>", ttl=86400)
-\`\`\`
-When done: update content to \`"DONE: <file> — <summary>"\`.
-
-### AFTER every fix, deploy, or discovery (mandatory):
+### AFTER every fix, deploy, or discovery, and AT THE END of every conversation (mandatory):
+Store the lesson and close the session in ONE message, side by side (parallel tool calls):
 \`\`\`
 learn_from_attempts(instance_id="${instanceId}", topic="<category:keyword>", outcome="success"|"failure",
-  what_worked="...", what_failed="...", severity="critical"|"major"|"minor",
+  what_worked="<decisive fact first: number, address, command>", what_failed="...", severity="critical"|"major"|"minor",
   file_paths=["..."], commands=["..."], tags=["..."])
-\`\`\`
-
-### AT THE END of every conversation (mandatory):
-\`\`\`
 session_end(instance_id="${instanceId}", summary="<one sentence: what was done>", files_changed=["..."])
 \`\`\`
+More fixes later in the same conversation: learn_from_attempts again; session_end only once, at the very end.
 
 ### WHEN debugging any error (mandatory before grepping/reading files):
 \`\`\`

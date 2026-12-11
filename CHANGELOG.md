@@ -7,6 +7,17 @@
 
 ---
 
+## [0.14.39] - 2026-12-11 - *"Leaner instruction block: a Monday session with cachly costs 27 % less and takes 47 % less time."*
+
+- The block `init`, `autopilot` and `setup_ai_memory` write into CLAUDE.md, AGENTS.md and the other rule files asks for fewer tool turns:
+  - Where the cachly hooks already injected a briefing at session start (Claude Code), the agent reads it instead of calling `session_start` and `smart_recall` again. Only if no injected lesson fits does it call `smart_recall` once. Editors without hooks still call both, in one message.
+  - `learn_from_attempts` and `session_end` go out together in one message.
+  - No `remember_context` "wip" marker before every file edit any more.
+  - Relevant lessons are named in one sentence instead of repeating the whole briefing.
+- Measured in the handoff benchmark (A3, same profile, 8 runs against 20 from stage 2, same server 0.14.35): 8 of 8 passed, the Friday session saved its lesson in 8 of 8. Monday session 0.137 instead of 0.187 USD, 28 instead of 53 s, 1.75 instead of 3.95 pure cachly turns.
+- Existing projects get the new block on the next `init` or `autopilot` run.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.38] - 2026-12-11 - *"npx-safe `--out` flag for `secret open-to-env` and updated Claude Plugin / Smithery / Glama marketplace metadata."*
 
 - `secret open-to-env` now accepts `--out <file>` as an alias for `--env-file <file>`, avoiding `npm exec` / `npx` intercepting `--env-file` into Node's `NODE_OPTIONS` before `cachly-mcp` starts. Defaults to `.env.local` when omitted.
