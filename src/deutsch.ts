@@ -36,6 +36,8 @@
  * Eine Liste, zwei Wirkungen.
  */
 
+const UMLAUT_RE = /[äöüÄÖÜß]/;
+
 /**
  * Schreibt Umlaute aus. Aus `ä` wird `ae`, aus `ß` wird `ss`.
  *
@@ -44,6 +46,9 @@
  * welcher Richtung jemand tippt.
  */
 export function ohneUmlaute(wort: string): string {
+  // Schnellweg: fast kein Wort enthaelt einen Umlaut. Sieben Ersetzungen je
+  // Wort kosteten beim Zerlegen von 3.344 Lektionen 3,7 s (11.12.2026).
+  if (!UMLAUT_RE.test(wort)) return wort;
   return wort
     .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
     .replace(/Ä/g, 'ae').replace(/Ö/g, 'oe').replace(/Ü/g, 'ue')

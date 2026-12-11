@@ -4476,6 +4476,7 @@ async function handleBrainToolInner(
       // haeufigste Lesepfad ueberhaupt. "private" heisst laut Beschreibung
       // "only via exact recall_best_solution". Alles darunter (Fokus, Neues,
       // Fehlschlaege, Zaehlungen) liest aus dieser einen Liste.
+      zeitpunkt('session_start: Lektions-SCAN fertig');
       const briefingFragender = await fragenderAusweis(redis, instance_id, author);
       const briefingSichtbar = new Set<string>();
       // Ersetzte Fassungen (die Nachfolgerin liegt im Bestand) stehen in keiner
@@ -4494,6 +4495,7 @@ async function handleBrainToolInner(
       const briefingPost: Lesson[] = [];
       if (lessonKeys.length > 0) {
         // Aus der Plattenkopie, was sie hat; vom Server nur neue Lektionen
+        zeitpunkt('session_start: Fragender da');
         // (plattenkopie.ts). Gemessen 11.12.2026: das MGET aller 3.022
         // Lektionen war der groesste Teil der 8 s von session_start.
         const { werte } = await werteMitKopie(
@@ -4520,6 +4522,7 @@ async function handleBrainToolInner(
 
       // 3. Count context entries (filter :meta keys)
       let ctxCount = 0;
+      zeitpunkt('session_start: Lektionswerte da');
       const ctxStream = redis.scanStream({ match: kontoSchluessel(redis, 'cachly:ctx:*'), count: BESTAND_SCAN_SCHRITT });
       await new Promise<void>((resolve, reject) => {
         ctxStream.on('data', (batch: string[]) => {
@@ -4530,6 +4533,7 @@ async function handleBrainToolInner(
       });
 
       // 4. Last session
+      zeitpunkt('session_start: ctx-SCAN fertig');
       const lastSessionRaw = await redis.get(kontoSchluessel(redis, 'cachly:session:last'));
       type LastSession = { summary: string; ts: string; files_changed?: string[]; duration_min?: number };
       const lastSession = safeJsonParse<LastSession | null>(lastSessionRaw, null);
@@ -4571,7 +4575,9 @@ async function handleBrainToolInner(
 
       // Upgrade nudge — surfaces the free-tier quota BEFORE the wall, once
       // per session.
+      zeitpunkt('session_start: Serie und Raum fertig');
       const recallGate = await getRecallGate(instance_id, apiFetch);
+      zeitpunkt('session_start: Abrufgrenze da');
       const nudge = upgradeNudge({ used: recallGate.used, limit: recallGate.limit });
       if (nudge) lines.push(nudge, '');
 
@@ -4715,6 +4721,7 @@ async function handleBrainToolInner(
       }
 
       // Handoff from previous window (if any)
+      zeitpunkt('session_start: Version und Briefing-Merker');
       const handoffRaw = await redis.get(kontoSchluessel(redis, 'cachly:session:handoff'));
       if (handoffRaw) {
         try {
@@ -4834,6 +4841,7 @@ async function handleBrainToolInner(
       {
         type LessonPin = typeof lessons[0];
         const BESTAETIGT_GEOEFFNET = 2;
+        zeitpunkt('session_start: Handoff und Checkpoint');
         const spurRoh = await redis.lrange(kontoSchluessel(redis, `cachly:wirkung:${instance_id}`), 0, -1).catch(() => [] as string[]);
         const belege = belegeJeThema(
           spurRoh.map((z) => safeJsonParse(z, null as null | Wirkungseintrag)).filter(Boolean) as Wirkungseintrag[],
@@ -4888,7 +4896,8 @@ async function handleBrainToolInner(
       // ── Layer 7 MCM: Active belief conflicts ─────────────────────────────────
       try {
         const conflictKeys: string[] = [];
-        const cfStream = redis.scanStream({ match: 'cachly:ckg:conflict:*', count: 1000 });
+        zeitpunkt('session_start: Wirkung gelesen');
+        const cfStream = redis.scanStream({ match: 'cachly:ckg:conflict:*', count: BESTAND_SCAN_SCHRITT });
         await new Promise<void>((res, rej) => { cfStream.on('data', (b: string[]) => conflictKeys.push(...b)); cfStream.on('end', res); cfStream.on('error', rej); });
         if (conflictKeys.length > 0) {
           lines.push(`⚡ **Active belief conflicts (${conflictKeys.length}):**`);
@@ -4956,7 +4965,9 @@ async function handleBrainToolInner(
       // ── Moegliche Doppelungen (doppel-kandidat.ts, Abhakliste 4.4) ────────
       // Beim Schreiben vermerkt, hier hoechstens drei frische. Nichts wird
       // zusammengelegt: der Hinweis nennt nur den Weg, `ersetzt`.
+      zeitpunkt('session_start: Konflikte fertig');
       const doppelungen = await leseDoppelKandidaten(redis, lessons);
+      zeitpunkt('session_start: Doppelungen fertig');
       if (doppelungen.length > 0) {
         lines.push(`♻️ **Possible duplicates** (same meaning, different topic — nothing is merged):`);
         for (const d of doppelungen.slice(0, 3)) {
@@ -5075,6 +5086,7 @@ async function handleBrainToolInner(
 
       // ── 💎 Memory Crystal — compressed wisdom from old sessions ──────────────
       try {
+        zeitpunkt('session_start: vor Kristall');
         const crystalRaw = await redis.get('cachly:crystal:latest');
         if (crystalRaw) {
           type CrystalData = { label: string; ts: string; session_count: number; top_patterns: Array<{ category: string; insight: string; count: number }> };
@@ -5194,6 +5206,7 @@ async function handleBrainToolInner(
       // Appended at the end so it never competes with the core briefing.
       // Skipped on: first session, no new lessons, or when disabled via prefs.
       try {
+        zeitpunkt('session_start: Roadmap und Kalibrierung');
         const autoChangelogPref = await redis.get(`cachly:prefs:auto_changelog:${instance_id}`).catch(() => null);
         const autoChangelogEnabled = autoChangelogPref !== 'false';
         if (autoChangelogEnabled && lastSession?.ts && !isFirstSession) {

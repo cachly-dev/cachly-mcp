@@ -17,6 +17,12 @@ interface Netzsperre {
 }
 
 createRequire(import.meta.url)('../../scripts/kein-netz-vorlauf.cjs');
+
+// Keine Plattenkopie (plattenkopie.ts) in Tests: sonst legen Testlaeufe
+// Dateien mit erfundenen Kennungen im echten Temp-Ordner ab (Beleg 11.12.2026:
+// drei fremde cachly-kopie-*.json nach einem Lauf). plattenkopie.test.ts
+// schaltet sie fuer sich selbst wieder ein, mit eigenem Temp-Ordner.
+process.env.CACHLY_PLATTENKOPIE = '0';
 const sperre = (globalThis as Record<symbol, unknown>)[Symbol.for('cachly.netzsperre')] as Netzsperre | undefined;
 
 if (sperre) {

@@ -1,6 +1,7 @@
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { createHash } from 'node:crypto';
 import { werteMitKopie } from './plattenkopie.js';
+import { zeitpunkt } from './zeitmessung.js';
 import { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 import { istMehrmandant } from './remote-zugang.js';
@@ -1282,6 +1283,69 @@ function expandCrossLingual(token: string): string[] {
  *  • All scripts → cross-lingual synonym expansion (EN↔JA↔ZH↔KO↔AR↔HE↔FA↔HI↔DE↔FR↔ES↔IT↔PT)
  */
 /**
+ * Die Tokens EINES lateinischen Wortes, in der Reihenfolge, in der tokenize sie
+ * ausgibt: tuerkischer Stamm, das Wort selbst, dann die deutschen Ableitungen.
+ *
+ * Herausgeloest am 11.12.2026, Zeile fuer Zeile unveraendert. Das Ergebnis
+ * haengt nur vom Wort ab: STOPWORDS und GRUNDWOERTER stehen nach dem Laden des
+ * Moduls fest. Darum wird es je Wort einmal berechnet. Gemessen am Haupt-Brain
+ * (3.344 Eintraege): bestandAusDokumenten brauchte 5,4 bis 6,0 s, fast alles
+ * fuer immer wieder dieselben Woerter (ohneUmlaute allein 3,7 s).
+ */
+const _lateinWortGemerkt = new Map<string, readonly string[]>();
+const LATEIN_WORT_GEMERKT_MAX = 300_000;
+function lateinWortTokens(w: string): readonly string[] {
+  const gemerkt = _lateinWortGemerkt.get(w);
+  if (gemerkt) return gemerkt;
+  const aus: string[] = [];
+
+  if (TURKISH_CHAR_RE.test(w)) {
+    const stemmed = turkishLightStem(w);
+    if (stemmed !== w && stemmed.length > 1 && !STOPWORDS.has(stemmed)) {
+      aus.push(stemmed);
+    }
+  }
+  aus.push(w);
+
+  // ── Deutsch ──────────────────────────────────────────────────────────
+  //
+  // Drei Schritte, alle am 19.08.2026 an echten Fragen belegt. Fuer
+  // sieben Sprachen gab es hier einen Stemmer, fuer Deutsch nicht.
+  //
+  // Wichtig: alles wird ZUSAETZLICH ausgegeben, nie ersetzend. Das
+  // Originalwort bleibt der staerkste Treffer; die Ableitungen sind
+  // Bruecken, keine Umleitungen.
+
+  // 1. Umlaute vereinheitlichen. `Loesung` und `Lösung` sind dasselbe
+  //    Wort — vorher waren es zwei.
+  const ohneU = ohneUmlaute(w);
+  if (ohneU !== w && !STOPWORDS.has(ohneU)) aus.push(ohneU);
+
+  // 2. Wortform. `Abhaengigkeiten` und `Abhaengigkeit` sollen sich
+  //    finden.
+  const stamm = deutscherStamm(w);
+  if (stamm !== w && stamm !== ohneU && stamm.length > 3 && !STOPWORDS.has(stamm)) {
+    aus.push(stamm);
+    // Rueckumlautung: `Eintraege` -> `eintraeg` -> `eintrag`.
+    const zurueck = ohneRueckumlaut(stamm);
+    if (zurueck && zurueck.length > 3 && !STOPWORDS.has(zurueck)) aus.push(zurueck);
+  }
+
+  // 3. Zusammengesetzte Woerter. Die deutsche Besonderheit und die
+  //    groesste Luecke: `Arbeitsspeicher` enthaelt `speicher`, und
+  //    `speicher` stand laengst in der Wortliste — nur kam niemand
+  //    dort an.
+  if (ohneU.length >= 10) {
+    for (const teil of zerlegeKompositum(ohneU, GRUNDWOERTER)) {
+      if (!STOPWORDS.has(teil)) aus.push(teil);
+    }
+  }
+  if (_lateinWortGemerkt.size >= LATEIN_WORT_GEMERKT_MAX) _lateinWortGemerkt.clear();
+  _lateinWortGemerkt.set(w, aus);
+  return aus;
+}
+
+/**
  * Tokenize text for BM25 indexing or query expansion.
  *
  * @param text - The text to tokenize
@@ -1377,47 +1441,7 @@ function tokenize(text: string, options?: { crossLingualExpand?: boolean }): str
         .filter(w => w.length > 1 && !STOPWORDS.has(w));
       // Turkish: apply light stemmer to words with Turkish-specific chars
       for (const w of words) {
-        if (TURKISH_CHAR_RE.test(w)) {
-          const stemmed = turkishLightStem(w);
-          if (stemmed !== w && stemmed.length > 1 && !STOPWORDS.has(stemmed)) {
-            tokens.push(stemmed);
-          }
-        }
-        tokens.push(w);
-
-        // ── Deutsch ──────────────────────────────────────────────────────────
-        //
-        // Drei Schritte, alle am 19.08.2026 an echten Fragen belegt. Fuer
-        // sieben Sprachen gab es hier einen Stemmer, fuer Deutsch nicht.
-        //
-        // Wichtig: alles wird ZUSAETZLICH ausgegeben, nie ersetzend. Das
-        // Originalwort bleibt der staerkste Treffer; die Ableitungen sind
-        // Bruecken, keine Umleitungen.
-
-        // 1. Umlaute vereinheitlichen. `Loesung` und `Lösung` sind dasselbe
-        //    Wort — vorher waren es zwei.
-        const ohneU = ohneUmlaute(w);
-        if (ohneU !== w && !STOPWORDS.has(ohneU)) tokens.push(ohneU);
-
-        // 2. Wortform. `Abhaengigkeiten` und `Abhaengigkeit` sollen sich
-        //    finden.
-        const stamm = deutscherStamm(w);
-        if (stamm !== w && stamm !== ohneU && stamm.length > 3 && !STOPWORDS.has(stamm)) {
-          tokens.push(stamm);
-          // Rueckumlautung: `Eintraege` -> `eintraeg` -> `eintrag`.
-          const zurueck = ohneRueckumlaut(stamm);
-          if (zurueck && zurueck.length > 3 && !STOPWORDS.has(zurueck)) tokens.push(zurueck);
-        }
-
-        // 3. Zusammengesetzte Woerter. Die deutsche Besonderheit und die
-        //    groesste Luecke: `Arbeitsspeicher` enthaelt `speicher`, und
-        //    `speicher` stand laengst in der Wortliste — nur kam niemand
-        //    dort an.
-        if (ohneU.length >= 10) {
-          for (const teil of zerlegeKompositum(ohneU, GRUNDWOERTER)) {
-            if (!STOPWORDS.has(teil)) tokens.push(teil);
-          }
-        }
+        for (const t of lateinWortTokens(w)) tokens.push(t);
       }
     }
   }
@@ -1595,7 +1619,7 @@ interface DocEntry {
   content: string;
   tokens: string[];
   tokenFreq: Map<string, number>;  // term → count in this doc
-  bigrams: Set<string>;            // "term1|term2" adjacency pairs
+  bigrams: { has(paar: string): boolean }; // "term1|term2" adjacency pairs (Nachbarpaare)
   keyTokens: Set<string>;          // tokens from key/title only (for title boost)
   timestamp?: number;              // epoch ms, extracted from content if present
 }
@@ -1952,6 +1976,7 @@ async function bestandNeuBauen(
   }));
   // Deduplicate across patterns (a key may match multiple globs)
   const allKeys = [...new Set(keyBatches.flat())];
+  zeitpunkt(`wortbestand: Schluessel gesucht (${allKeys.length})`);
 
   if (allKeys.length === 0) return null;
 
@@ -1970,12 +1995,14 @@ async function bestandNeuBauen(
     });
   }, { ersterLauf: ersterBau, blockGroesse: 1000 });
 
+  zeitpunkt(`wortbestand: Werte da (${ausKopie.size} aus Kopie)`);
   const paare: Array<{ key: string; content: string }> = [];
   for (const key of allKeys) {
     const content = werte.get(key);
     if (content) paare.push({ key, content });
   }
   const gebauter = bestandAusDokumenten(paare);
+  zeitpunkt('wortbestand: zerlegt');
   if (!gebauter) return null;
   if (ausKopie.size > 0) gebauter.ausKopie = true;
   // Waehrend des Bauens entwertet: dieser Bestand darf die jetzt Wartenden
@@ -1986,12 +2013,44 @@ async function bestandNeuBauen(
   gebauter.aenderung = aenderung;
   // Den Index fuer die unscharfe Suche gleich mitbauen, nicht erst in der ersten Frage.
   fuzzyIndexFuer(gebauter.docFreq);
+  zeitpunkt('wortbestand: Index fuer unscharfe Suche');
 
   const fach = _wortbestand.get(redis as unknown as object) ?? new Map<string, Wortbestand>();
   if (!fach.has(bestandsSchluessel)) _wortbestandZaehler++;
   fach.set(bestandsSchluessel, gebauter);
   _wortbestand.set(redis as unknown as object, fach);
   return gebauter;
+}
+
+/**
+ * Die Nachbarpaare eines Dokuments ("term1|term2"), ohne sie vorab zu bauen.
+ *
+ * Bis 11.12.2026 stand hier ein Set mit jedem Paar jedes Dokuments: beim
+ * Haupt-Brain rund 1,3 Mio. Zeichenketten, gebaut bei jedem Kaltstart. Gefragt
+ * werden je Suche aber nur die 1 bis 5 Paare der Frage. `has` gibt dieselbe
+ * Antwort wie das Set: wahr genau dann, wenn es ein j gibt mit
+ * `${tokens[j]}|${tokens[j + 1]}` === paar. Weil ein Wort selbst einen
+ * senkrechten Strich enthalten koennte, wird jede Trennstelle geprueft.
+ */
+class Nachbarpaare {
+  constructor(
+    private readonly tokens: readonly string[],
+    private readonly haeufigkeit: ReadonlyMap<string, number>,
+  ) {}
+
+  has(paar: string): boolean {
+    for (let p = paar.indexOf('|'); p >= 0; p = paar.indexOf('|', p + 1)) {
+      const a = paar.slice(0, p);
+      const b = paar.slice(p + 1);
+      // Schnellweg: fehlt eines der Woerter, gibt es das Paar nicht.
+      if (!this.haeufigkeit.has(a) || !this.haeufigkeit.has(b)) continue;
+      const t = this.tokens;
+      for (let j = 0; j < t.length - 1; j++) {
+        if (t[j] === a && t[j + 1] === b) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /**
@@ -2048,10 +2107,7 @@ export function bestandAusDokumenten(
     }
 
     // Bigrams — adjacent token pairs for proximity detection
-    const bigrams = new Set<string>();
-    for (let j = 0; j < tokens.length - 1; j++) {
-      bigrams.add(`${tokens[j]}|${tokens[j + 1]}`);
-    }
+    const bigrams = new Nachbarpaare(tokens, tokenFreq);
 
     const timestamp = extractTimestamp(content);
     // Key tokens for title-boost: terms appearing in the Redis key get extra weight

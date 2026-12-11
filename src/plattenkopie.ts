@@ -36,6 +36,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { zugangVon } from './rolle.js';
+import { zeitpunkt } from './zeitmessung.js';
 
 /**
  * Kopie aller Lektionen (`cachly:lesson:best:*`, Rohwert = JSON). Seltenheitsbestand
@@ -183,6 +184,7 @@ export async function werteMitKopie(
 ): Promise<WerteErgebnis> {
   const groesse = opts.blockGroesse ?? 100;
   const kopie = opts.ersterLauf ? await leseKopie(redis, name) : null;
+  if (kopie) zeitpunkt(`kopie: ${name} gelesen (${Object.keys(kopie.werte).length})`);
   const werte = new Map<string, string>();
   const ausKopie = new Set<string>();
   const holen: string[] = [];
