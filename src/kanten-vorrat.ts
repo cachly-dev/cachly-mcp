@@ -15,6 +15,7 @@
  * Reihenfolge, je Knoten die ersten 6 Kanten. Angewendet wird danach in
  * brain.ts mit genau der alten Logik (seenFroms, Schwelle 0,35, nur "fixes").
  */
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import type { CKGEdge } from './ckg.js';
 
 /** Was die Kanten-Suche braucht — ein Ausschnitt von ioredis. */
@@ -57,8 +58,11 @@ function parse(roh: string | null): CKGEdge | null {
  * Schluesseln je Stapel griff sie praktisch nie, bei 1.000 wuerde sie Treffer
  * abschneiden, die vorher mitkamen. Gezaehlt wird jetzt jeder Treffer in
  * SCAN-Reihenfolge; die Grenze von 12 Knoten weiter unten bleibt.
+ *
+ * Seit 11.12.2026 gleich BESTAND_SCAN_SCHRITT (5.000): das Haupt-Brain hat
+ * 69.466 Schluessel, bei 1.000 je Schritt waren das rund 70 Wege je Fragewort.
  */
-export const SPEICHER_SCAN_SCHRITT = 1000;
+export const SPEICHER_SCAN_SCHRITT = BESTAND_SCAN_SCHRITT;
 
 export async function holeKantenVorrat(redis: KantenRedis, fragewoerter: string[]): Promise<KantenFund[]> {
   // 1. Je Wort ein SCAN — alle gleichzeitig, jedes Ergebnis in Stapelreihenfolge.

@@ -34,6 +34,7 @@
  * am ersten Tag gar nicht. Deshalb ist sie ein ZUSATZ und ersetzt keine Sicht.
  */
 
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import type { Redis } from 'ioredis';
 import { packe, entpacke, kosinus } from './bedeutung.js';
 
@@ -102,7 +103,7 @@ export class Resonanzbestand {
     const schluessel: string[] = [];
     let cursor = '0';
     do {
-      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${RESONANZ_PRAEFIX}*`, 'COUNT', 500);
+      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${RESONANZ_PRAEFIX}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
       cursor = next;
       schluessel.push(...gefunden);
     } while (cursor !== '0');

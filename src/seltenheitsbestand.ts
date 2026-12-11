@@ -24,6 +24,7 @@
  * Deckung würde gegen eine Statistik gerechnet, die anders zählt als sie.
  */
 
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import type { Redis } from 'ioredis';
 import { Seltenheit } from './rangfolge.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
@@ -101,7 +102,7 @@ export class Seltenheitsbestand {
     const schluessel: string[] = [];
     let cursor = '0';
     do {
-      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${LEKTION_PRAEFIX}*`, 'COUNT', 500);
+      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${LEKTION_PRAEFIX}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
       cursor = next;
       schluessel.push(...gefunden);
     } while (cursor !== '0');

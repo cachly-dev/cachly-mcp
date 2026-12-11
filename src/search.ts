@@ -1,3 +1,4 @@
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 import { istMehrmandant } from './remote-zugang.js';
@@ -1926,7 +1927,7 @@ async function bestandNeuBauen(
   // ── Step 1: Collect all matching keys — patterns scanned in parallel ──
   const keyBatches = await Promise.all(patterns.map(pattern => {
     const keys: string[] = [];
-    const stream = redis.scanStream({ match: pattern, count: 500 });
+    const stream = redis.scanStream({ match: pattern, count: BESTAND_SCAN_SCHRITT });
     return new Promise<string[]>((resolve, reject) => {
       stream.on('data', (batch: string[]) => {
         // cachly:idx:hash:<datei> ist der Aenderungsabdruck von index_project

@@ -6,6 +6,7 @@
  * ersten 6 Kanten, nur "fixes" ab 0,35, jede Lektion einmal. Gemessen wird nur,
  * ob die angewendeten Kanten und Inhalte in derselben Reihenfolge herauskommen.
  */
+import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { holeKantenVorrat, gemerkterTarif, vergissTarife, type KantenRedis } from '../kanten-vorrat.js';
 import type { CKGEdge } from '../ckg.js';
@@ -119,7 +120,9 @@ describe('holeKantenVorrat', () => {
     const scan = b.scanStream.bind(b);
     b.scanStream = (o) => { schritte.push(o.count); return scan(o); };
     await holeKantenVorrat(b, ['deadlock', 'postgres']);
-    expect(schritte).toEqual([1000, 1000]);
+    expect(schritte).toEqual([BESTAND_SCAN_SCHRITT, BESTAND_SCAN_SCHRITT]);
+    // 11.12.2026: 1.000 reichte nicht mehr — 69.466 Schluessel im Haupt-Brain.
+    expect(BESTAND_SCAN_SCHRITT).toBeGreaterThanOrEqual(5000);
   });
 
   it('nimmt aus einem grossen Stapel jeden Treffer in Reihenfolge, nicht nur die ersten 5', async () => {

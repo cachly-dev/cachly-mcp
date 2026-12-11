@@ -48,6 +48,7 @@
  *      das sinngemäß Gemeinte.
  */
 
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import type { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 
@@ -304,7 +305,7 @@ export class Vektorbestand {
     const schluessel: string[] = [];
     let cursor = '0';
     do {
-      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${this.praefix}*`, 'COUNT', 500);
+      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${this.praefix}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
       cursor = next;
       schluessel.push(...gefunden);
     } while (cursor !== '0');

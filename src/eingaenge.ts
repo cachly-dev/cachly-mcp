@@ -47,6 +47,7 @@
  * Urteil: nur Lektionen bauen. Die Fragen werden allein eingebettet, ohne Zusatz.
  */
 
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import type { Redis } from 'ioredis';
 import { kosinus, packe, entpacke } from './bedeutung.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
@@ -245,7 +246,7 @@ export class Eingangsbestand {
       const schluessel: string[] = [];
       let cursor = '0';
       do {
-        const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${praefix}*`, 'COUNT', 500);
+        const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${praefix}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
         cursor = next;
         schluessel.push(...gefunden);
       } while (cursor !== '0');

@@ -1,3 +1,4 @@
+import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
@@ -4446,7 +4447,7 @@ async function handleBrainToolInner(
 
       // 1. Scan all best-solution lessons
       const lessonKeys: string[] = [];
-      const lStream = redis.scanStream({ match: 'cachly:lesson:best:*', count: 1000 });
+      const lStream = redis.scanStream({ match: 'cachly:lesson:best:*', count: BESTAND_SCAN_SCHRITT });
       await new Promise<void>((resolve, reject) => {
         lStream.on('data', (batch: string[]) => lessonKeys.push(...batch));
         lStream.on('end', resolve);
@@ -4510,7 +4511,7 @@ async function handleBrainToolInner(
 
       // 3. Count context entries (filter :meta keys)
       let ctxCount = 0;
-      const ctxStream = redis.scanStream({ match: kontoSchluessel(redis, 'cachly:ctx:*'), count: 1000 });
+      const ctxStream = redis.scanStream({ match: kontoSchluessel(redis, 'cachly:ctx:*'), count: BESTAND_SCAN_SCHRITT });
       await new Promise<void>((resolve, reject) => {
         ctxStream.on('data', (batch: string[]) => {
           ctxCount += batch.filter((k: string) => !k.endsWith(':meta')).length;
@@ -7433,7 +7434,7 @@ async function vermerkeNamensLuecken(redis: Redis, max: number): Promise<void> {
       const menge = new Set<string>();
       let cursor = '0';
       do {
-        const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${praefix}*`, 'COUNT', 500);
+        const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${praefix}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
         cursor = next;
         for (const k of gefunden) menge.add(k.slice(praefix.length));
       } while (cursor !== '0');

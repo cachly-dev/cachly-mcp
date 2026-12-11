@@ -33,6 +33,7 @@
  *   npx tsx src/eingaenge-nachruesten.ts --selbstprobe
  */
 
+import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { Redis } from 'ioredis';
 import { schreibeEingaenge, fehlertexteAus, suchfragenAus, eingangsText, EINGANG_PRAEFIX } from './eingaenge.js';
 import {
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
     const schluessel: string[] = [];
     let cursor = '0';
     do {
-      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${LEKTION_PRAEFIX}*`, 'COUNT', 500);
+      const [next, gefunden] = await redis.scan(cursor, 'MATCH', `${LEKTION_PRAEFIX}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
       cursor = next;
       schluessel.push(...gefunden);
     } while (cursor !== '0');
@@ -164,7 +165,7 @@ async function main(): Promise<void> {
       const menge = new Set<string>();
       let c = '0';
       do {
-        const [next, gefunden] = await redis.scan(c, 'MATCH', `${praefix}*`, 'COUNT', 500);
+        const [next, gefunden] = await redis.scan(c, 'MATCH', `${praefix}*`, 'COUNT', BESTAND_SCAN_SCHRITT);
         c = next;
         for (const k of gefunden) menge.add(k.slice(praefix.length));
       } while (c !== '0');
