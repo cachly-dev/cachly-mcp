@@ -515,13 +515,27 @@ function bengaliLightStem(word: string): string {
  */
 function preprocessText(text: string): string {
   return text
-    // camelCase boundary: lowercase/digit → uppercase
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    // Consecutive uppercase → uppercase+lowercase boundary: HTMLParser → HTML Parser
-    .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2')
+    .replace(/[A-Za-z0-9]+/g, (wort) => {
+      const geteilt = wort
+        // camelCase boundary: lowercase/digit → uppercase
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        // Consecutive uppercase → uppercase+lowercase boundary: HTMLParser → HTML Parser
+        .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2');
+      // Das ganze Wort klein dazu (12.12.2026): die Trennung haengt an der
+      // Schreibweise. "40P01" gab 40 + p01, "40p01" gab 40p01; "PostgreSQL"
+      // gab postgre + sql, "postgresql" gab postgresql. Frage und Lektion
+      // teilten kein Wort, wenn eine Seite klein schrieb. Klein geschrieben hat
+      // das ganze Wort keine Grenze mehr und bleibt eins. Lange Zeichenketten
+      // (Schluessel, Hashes) bekommen kein zusaetzliches Wort.
+      // Test: fehlercode-und-bezeichner-treffen.test.ts
+      return geteilt === wort || wort.length > BEZEICHNER_GANZ_MAX ? geteilt : `${geteilt} ${wort.toLowerCase()}`;
+    })
     // snake_case: replace underscores with spaces
     .replace(/_/g, ' ');
 }
+
+/** Bis zu dieser Laenge steht ein getrennter Bezeichner zusaetzlich ganz im Bestand. */
+const BEZEICHNER_GANZ_MAX = 40;
 
 
 // Maps tokens (English, Japanese katakana, Chinese, Korean, Arabic, Hebrew)

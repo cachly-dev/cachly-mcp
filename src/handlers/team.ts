@@ -239,11 +239,12 @@ export const GROUP_KEY = (instanceId: string, group: string) =>
 /** Return the set of group names `handle` belongs to (lower-cased). */
 export async function getScopes(redis: import('ioredis').Redis, instanceId: string, handle: string): Promise<Set<string>> {
   const groups = await redis.smembers(GROUPS_INDEX_KEY(instanceId)).catch(() => [] as string[]);
+  // Alle Gruppen gleichzeitig fragen (12.12.2026): vorher eine Runde je Gruppe.
+  // Ein Fehler zaehlt wie vorher als "kein Mitglied"; die Reihenfolge bleibt.
+  const mitglied = await Promise.all(groups.map((g) =>
+    redis.sismember(GROUP_KEY(instanceId, g), handle.toLowerCase()).catch(() => 0)));
   const out = new Set<string>();
-  for (const g of groups) {
-    const isMember = await redis.sismember(GROUP_KEY(instanceId, g), handle.toLowerCase()).catch(() => 0);
-    if (isMember) out.add(g.toLowerCase());
-  }
+  groups.forEach((g, i) => { if (mitglied[i]) out.add(g.toLowerCase()); });
   return out;
 }
 
@@ -281,10 +282,13 @@ export async function fragenderAusweis(
   // Stufe 2: Ob der Fragende Admin ist, sagt die API ueber das Konto hinter
   // dem Schluessel, nicht der freie Name `author`. Die Gruppen haengen weiter
   // am Namen (cachly:team:group:*).
-  const api = await holeRolle(instanceId);
   const wer = (author ?? '').trim();
+  // Rolle (API) und Gruppen (Speicher) gleichzeitig (12.12.2026).
+  const [api, scopes] = await Promise.all([
+    holeRolle(instanceId),
+    wer ? getScopes(redis, instanceId, wer).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
+  ]);
   if (!wer) return api?.role === 'admin' ? { scopes: new Set<string>(), isAdmin: true } : NIEMAND;
-  const scopes = await getScopes(redis, instanceId, wer).catch(() => new Set<string>());
   const isAdmin = api
     ? api.role === 'admin'
     : (await getRole(redis, instanceId, wer).catch(() => null)) === 'admin';

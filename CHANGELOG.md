@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.49] - 2026-12-12 - *"Fewer waits, exact error codes."*
+
+- `session_start` starts its independent reads at once (three key scans, last session, streak, rooms, recall limit, handoff, checkpoint, conflicts, roadmap and more). Before, about 20 reads ran one after another. With a fixed 40 ms per read: 1,530 ms down to 430 ms. Same number of reads, same briefing.
+- `smart_recall` looks up groups, role and the word index at the same time, asks for the recall limit while it searches, and reads the word index once instead of twice. With 40 ms per read: 660 ms down to 465 ms on the first call, 328 ms down to 235 ms after that.
+- Group membership is checked for all groups at once instead of one round trip per group.
+- Error codes and identifiers match in both spellings. `40p01` finds a lesson that says `40P01`, `postgresql` finds `PostgreSQL`, `useeffect` finds `useEffect`. Before, the two spellings shared no word.
+- API: `GET /memory` reads lessons in blocks of 500 instead of one read per lesson (3,000 lessons: 6 round trips instead of 3,000).
+
 ## [0.14.48] - 2026-12-12 - *"Red team and Linux findings."*
 
 - Security: control characters (ESC, ANSI and OSC 52 sequences, C1) are removed from lesson text in editor hooks and in the `setup` output.

@@ -111,7 +111,7 @@ import { getRole, eigeneRolle, ROLE_BADGE, getScopes, lessonVisibleToScope,
 import { leseRaumLektion, ladeRaumLektionen, raumTreffer, raeumeVon, type RaumLektion } from '../raeume.js';
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, meldeAbrufe, darfDirektSchreiben } from '../rolle.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
-import { keywordSearch, treffeUeberDateipfad, meldeBestandsAenderung, tokenize,
+import { keywordSearch, keywordSearchMitBestand, treffeUeberDateipfad, meldeBestandsAenderung, tokenize,
          splitMultiQuery, levenshtein, indexVocab as _indexVocab, bestandHolen } from '../search.js';
 import { startetNochLeer, leeresBrainAntwort, startLageMitCommits, sofortAntwortNeuesBrain,
          neuesBrainBriefing } from '../leeres-brain.js';
@@ -922,6 +922,29 @@ async function raumTrefferZeilen(redis: Redis, frage: string): Promise<string[]>
       return '- `' + t.thema + '` (' + wo + ') — ' + text.slice(0, 400) + (text.length > 400 ? ' …' : '');
     }),
   ];
+}
+
+/**
+ * Eine Abfrage JETZT starten und ihr Ergebnis spaeter abholen (12.12.2026).
+ *
+ * Das `await` an der alten Stelle wirft genau wie vorher. Der leere catch-Zweig
+ * verhindert nur eine "unhandled rejection", falls der Weg vorher endet (frueher
+ * Ruecksprung oder ein Fehler davor) und niemand mehr abholt.
+ */
+function vorab<T>(p: Promise<T>): Promise<T> {
+  p.catch(() => { /* abgeholt wird an der alten Stelle, dort wirft es wie vorher */ });
+  return p;
+}
+
+/** Alle Schluessel zu einem Muster, per scanStream. Wirft wie der Strom. */
+function scanSchluessel(redis: Redis, muster: string): Promise<string[]> {
+  return new Promise<string[]>((resolve, reject) => {
+    const schluessel: string[] = [];
+    const strom = redis.scanStream({ match: muster, count: BESTAND_SCAN_SCHRITT });
+    strom.on('data', (block: string[]) => schluessel.push(...block));
+    strom.on('end', () => resolve(schluessel));
+    strom.on('error', reject);
+  });
 }
 
 async function raumZeile(redis: Redis): Promise<string[]> {
@@ -2984,14 +3007,22 @@ async function handleBrainToolInner(
 
       // Team-level visibility scopes: resolve the requester's group memberships +
       // admin status once, so group-scoped lessons only surface for members/admins.
-      let requesterScopes = new Set<string>();
-      let requesterIsAdmin = false;
-      if (requester) {
-        requesterScopes = await getScopes(redis, instance_id, requester).catch(() => new Set<string>());
-      }
       // Stufe 2: Admin laut API (Konto hinter dem Schluessel), sonst wie bisher
       // laut Hash und nur mit author (eigeneRolle).
-      requesterIsAdmin = (await eigeneRolle(redis, instance_id, requester).catch(() => null)) === 'admin';
+      //
+      // Gruppen, Rolle und Wortbestand (unten) warten seit 12.12.2026 nicht mehr
+      // aufeinander: drei unabhaengige Abfragen, vorher nacheinander. Fehler
+      // wie vorher: Gruppen und Rolle fallen still auf "keine", ein Fehler des
+      // Wortbestands bricht den Abruf ab (start-und-recall-netzrunden.test.ts).
+      const suchMuster = recallSuchMuster(redis);
+      const [requesterScopes, requesterRolle, wortbestand] = await Promise.all([
+        requester
+          ? getScopes(redis, instance_id, requester).catch(() => new Set<string>())
+          : Promise.resolve(new Set<string>()),
+        eigeneRolle(redis, instance_id, requester).catch(() => null),
+        bestandHolen(redis, suchMuster),
+      ]);
+      const requesterIsAdmin = requesterRolle === 'admin';
 
       // ── Ein Brain ohne einen einzigen Eintrag (leeres-brain.ts) ──────────
       //
@@ -3001,8 +3032,6 @@ async function handleBrainToolInner(
       // die vorher feststeht. Der Bestand ist derselbe, den die Wortsuche
       // gleich darauf aus dem Zwischenspeicher nimmt: fuer ein Brain mit
       // Inhalt kostet diese Pruefung keinen zusaetzlichen Abruf.
-      const suchMuster = recallSuchMuster(redis);
-      const wortbestand = await bestandHolen(redis, suchMuster);
       zeitpunkt(`smart_recall: Wortbestand da (${wortbestand?.docs.length ?? 0} Eintraege)`);
       if (!wortbestand) {
         vermerkeLeereSuche(redis, instance_id, String(query ?? ''), Date.now() - suchStart);
@@ -3011,6 +3040,12 @@ async function handleBrainToolInner(
       }
       const lektionenImBestand = wortbestand.docs
         .reduce((n, d) => n + (d.key.startsWith('cachly:lesson:best:') ? 1 : 0), 0);
+
+      // Die Abrufgrenze (API, GET /memory) wird erst NACH dem Ranking gebraucht,
+      // hing aber bis 12.12.2026 als eigene Runde dahinter. Jetzt laeuft sie neben
+      // der Suche her. Erst hier, hinter der Pruefung auf ein leeres Brain: dort
+      // fragte die Antwort sie nie.
+      const vorAbrufgrenze = vorab(getRecallGate(instance_id, apiFetch));
 
       // ── Kanten-Suche, Tarif und Sinn-Dienst: jetzt starten ─────────────────
       //
@@ -3062,7 +3097,10 @@ async function handleBrainToolInner(
       // ── Layer 1: Keyword search across ALL brain data (always works, no embedding) ──
       // Wider candidate pool (25) lets the quality reranker rescue relevant lessons that
       // BM25 alone would rank 11–25 due to vocabulary mismatch. Final slice to 5 happens below.
-      const rawMatches = await keywordSearch(redis, suchMuster, query, 25);
+      // Derselbe Bestand wie oben (12.12.2026): keywordSearch holte ihn ein
+      // zweites Mal und fragte dafuer den Aenderungszaehler erneut ab, eine
+      // Runde mehr je Abruf fuer dieselbe Antwort.
+      const rawMatches = keywordSearchMitBestand(wortbestand, query, 25);
       zeitpunkt(`smart_recall: Wortsuche fertig (${rawMatches.length} Treffer)`);
 
       // ── Layer 1.5: Quality-aware rerank — proven success lessons outrank
@@ -4002,7 +4040,7 @@ async function handleBrainToolInner(
 
       // ── Teaser-Gate: free tier over its recall limit hides the long tail ──────
       zeitpunkt('smart_recall: Notizen und Duplikate fertig');
-      const recallGate = await getRecallGate(instance_id, apiFetch);
+      const recallGate = await vorAbrufgrenze;
       zeitpunkt('smart_recall: Abruf-Grenze abgefragt');
       // Depth gate: once a free user is over their (monthly, goodwill-adjusted)
       // recall limit, the LONG TAIL is withheld — never the top hit. The rule
@@ -4496,14 +4534,43 @@ async function handleBrainToolInner(
 
       const redis = await getConnection(instance_id);
 
+      // ── Vorab lesen: alles, was nicht aufeinander wartet (12.12.2026) ──────
+      //
+      // Bis 0.14.48 stellte session_start rund 20 Abfragen NACHEINANDER, davon
+      // drei SCANs ueber den ganzen Speicher (Lektionen, ctx, Konflikte; je
+      // ~14 Runden bei 69.000 Schluesseln). Keine dieser Leseabfragen braucht
+      // das Ergebnis einer anderen. Sie starten jetzt hier gleichzeitig; jede
+      // alte Stelle wartet nur noch auf ihr Ergebnis. Reihenfolge der Ausgabe,
+      // Fehlerverhalten (vorab) und Schreibzugriffe bleiben, wie sie waren.
+      // Gemessen mit fester Laufzeit je Befehl
+      // (start-und-recall-netzrunden.test.ts): 40 -> 11 Runden nacheinander.
+      const vorLektionsSchluessel = vorab(scanSchluessel(redis, 'cachly:lesson:best:*'));
+      const vorFragender = vorab(fragenderAusweis(redis, instance_id, author));
+      const vorCtxZahl = vorab(scanSchluessel(redis, kontoSchluessel(redis, 'cachly:ctx:*'))
+        .then((k) => k.filter((s) => !s.endsWith(':meta')).length));
+      const vorLetzteSitzung = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:last')));
+      const vorSerie = vorab(zaehleSerie(redis));
+      const vorSitzungsbeginn = vorab(merkeSitzungsbeginn(redis, focus, provider));
+      const vorRaum = vorab(raumZeile(redis));
+      const vorAbrufgrenze = vorab(getRecallGate(instance_id, apiFetch));
+      const vorGeseheneFassung = vorab(redis.get('cachly:mcp:version:last_seen'));
+      const vorBriefingMerker = author
+        ? vorab(redis.get(istMitglied(redis)
+          ? kontoSchluessel(redis, `cachly:session:first_briefing:${author}`)
+          : `cachly:team:first_briefing:${author}`))
+        : null;
+      const vorHandoff = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:handoff')));
+      const vorCheckpoint = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:checkpoint')));
+      const vorWirkung = vorab(redis.lrange(kontoSchluessel(redis, `cachly:wirkung:${instance_id}`), 0, -1)
+        .catch(() => [] as string[]));
+      const vorKonflikte = vorab(scanSchluessel(redis, 'cachly:ckg:conflict:*'));
+      const vorKristall = vorab(redis.get('cachly:crystal:latest'));
+      const vorRoadmap = vorab(redis.hgetall(`cachly:roadmap:${instance_id}`));
+      const vorKalibrierung = vorab(redis.get('cachly:mcm:calibration:last'));
+      const vorChangelogSchalter = vorab(redis.get(`cachly:prefs:auto_changelog:${instance_id}`).catch(() => null));
+
       // 1. Scan all best-solution lessons
-      const lessonKeys: string[] = [];
-      const lStream = redis.scanStream({ match: 'cachly:lesson:best:*', count: BESTAND_SCAN_SCHRITT });
-      await new Promise<void>((resolve, reject) => {
-        lStream.on('data', (batch: string[]) => lessonKeys.push(...batch));
-        lStream.on('end', resolve);
-        lStream.on('error', reject);
-      });
+      const lessonKeys: string[] = await vorLektionsSchluessel;
 
       // 2. Fetch all lesson values for recency sorting + focus matching
       type Lesson = {
@@ -4527,7 +4594,7 @@ async function handleBrainToolInner(
       // "only via exact recall_best_solution". Alles darunter (Fokus, Neues,
       // Fehlschlaege, Zaehlungen) liest aus dieser einen Liste.
       zeitpunkt('session_start: Lektions-SCAN fertig');
-      const briefingFragender = await fragenderAusweis(redis, instance_id, author);
+      const briefingFragender = await vorFragender;
       const briefingSichtbar = new Set<string>();
       // Ersetzte Fassungen (die Nachfolgerin liegt im Bestand) stehen in keiner
       // Liste des Briefings. Bis 0.10.284 las jeder Abschnitt sie wie gueltiges
@@ -4573,18 +4640,11 @@ async function handleBrainToolInner(
       // 3. Count context entries (filter :meta keys)
       let ctxCount = 0;
       zeitpunkt('session_start: Lektionswerte da');
-      const ctxStream = redis.scanStream({ match: kontoSchluessel(redis, 'cachly:ctx:*'), count: BESTAND_SCAN_SCHRITT });
-      await new Promise<void>((resolve, reject) => {
-        ctxStream.on('data', (batch: string[]) => {
-          ctxCount += batch.filter((k: string) => !k.endsWith(':meta')).length;
-        });
-        ctxStream.on('end', resolve);
-        ctxStream.on('error', reject);
-      });
+      ctxCount = await vorCtxZahl;
 
       // 4. Last session
       zeitpunkt('session_start: ctx-SCAN fertig');
-      const lastSessionRaw = await redis.get(kontoSchluessel(redis, 'cachly:session:last'));
+      const lastSessionRaw = await vorLetzteSitzung;
       type LastSession = { summary: string; ts: string; files_changed?: string[]; duration_min?: number };
       const lastSession = safeJsonParse<LastSession | null>(lastSessionRaw, null);
 
@@ -4600,13 +4660,13 @@ async function handleBrainToolInner(
         : [];
 
       // 6. Streak tracking
-      const { tage: streakDays, rekord: streakRecord } = await zaehleSerie(redis);
+      const { tage: streakDays, rekord: streakRecord } = await vorSerie;
       let streakMessage = '';
       if (streakDays >= 7) streakMessage = `🔥 **${streakDays}-day streak!** ${streakDays === streakRecord ? ' New record!' : `Best: ${streakRecord}d`}`;
       else if (streakDays > 1) streakMessage = `🔥 ${streakDays}-day streak`;
 
       // 7. Save session start marker
-      await merkeSitzungsbeginn(redis, focus, provider);
+      await vorSitzungsbeginn;
 
       // ── Build briefing ──────────────────────────────────────────────────────
       const providerLabel = provider ? ` · ${provider}` : '';
@@ -4615,7 +4675,7 @@ async function handleBrainToolInner(
       lines.push(...fristZeilen(lessons as unknown as FristLektion[]));
       lines.push(...postfachZeile(briefingPost, absenderAusClient(clientName())));
       if (streakMessage) lines.push(streakMessage, '');
-      lines.push(...await raumZeile(redis));
+      lines.push(...await vorRaum);
 
       // Hier stand bis 03.11.2026 "⏱️ Brain saved you ~Xh total". Die Zahl
       // war eine Schaetzung (30–240 min je Lektion), keine Zaehlung, und
@@ -4626,7 +4686,7 @@ async function handleBrainToolInner(
       // Upgrade nudge — surfaces the free-tier quota BEFORE the wall, once
       // per session.
       zeitpunkt('session_start: Serie und Raum fertig');
-      const recallGate = await getRecallGate(instance_id, apiFetch);
+      const recallGate = await vorAbrufgrenze;
       zeitpunkt('session_start: Abrufgrenze da');
       const nudge = upgradeNudge({ used: recallGate.used, limit: recallGate.limit });
       if (nudge) lines.push(nudge, '');
@@ -4668,7 +4728,7 @@ async function handleBrainToolInner(
 
       // ── What's New (shown once per version update) ──────────────────────────
       try {
-        const seenVersion = await redis.get('cachly:mcp:version:last_seen');
+        const seenVersion = await vorGeseheneFassung;
         if (seenVersion !== CURRENT_VERSION) {
           await redis.set('cachly:mcp:version:last_seen', CURRENT_VERSION, 'EX', 365 * 86400);
           const changelog = WHATS_NEW[CURRENT_VERSION];
@@ -4733,7 +4793,7 @@ async function handleBrainToolInner(
           const briefingKey = istMitglied(redis)
             ? kontoSchluessel(redis, `cachly:session:first_briefing:${author}`)
             : `cachly:team:first_briefing:${author}`;
-          const alreadyBriefed = await redis.get(briefingKey);
+          const alreadyBriefed = vorBriefingMerker ? await vorBriefingMerker : await redis.get(briefingKey);
           if (!alreadyBriefed) {
             type LessonAny = typeof lessons[0] & { author?: string };
             const teamLessons = (lessons as LessonAny[]).filter(l => l.author && l.author !== author && !gezeigt.has(l.topic));
@@ -4772,7 +4832,7 @@ async function handleBrainToolInner(
 
       // Handoff from previous window (if any)
       zeitpunkt('session_start: Version und Briefing-Merker');
-      const handoffRaw = await redis.get(kontoSchluessel(redis, 'cachly:session:handoff'));
+      const handoffRaw = await vorHandoff;
       if (handoffRaw) {
         try {
           const handoff = JSON.parse(handoffRaw) as {
@@ -4803,7 +4863,7 @@ async function handleBrainToolInner(
       }
 
       // ── Last checkpoint (session_ping) — shown when no session_end found ────
-      const checkpointRaw = await redis.get(kontoSchluessel(redis, 'cachly:session:checkpoint'));
+      const checkpointRaw = await vorCheckpoint;
       if (checkpointRaw) {
         try {
           const cp = JSON.parse(checkpointRaw) as {
@@ -4892,7 +4952,7 @@ async function handleBrainToolInner(
         type LessonPin = typeof lessons[0];
         const BESTAETIGT_GEOEFFNET = 2;
         zeitpunkt('session_start: Handoff und Checkpoint');
-        const spurRoh = await redis.lrange(kontoSchluessel(redis, `cachly:wirkung:${instance_id}`), 0, -1).catch(() => [] as string[]);
+        const spurRoh = await vorWirkung;
         const belege = belegeJeThema(
           spurRoh.map((z) => safeJsonParse(z, null as null | Wirkungseintrag)).filter(Boolean) as Wirkungseintrag[],
         );
@@ -4945,14 +5005,14 @@ async function handleBrainToolInner(
 
       // ── Layer 7 MCM: Active belief conflicts ─────────────────────────────────
       try {
-        const conflictKeys: string[] = [];
         zeitpunkt('session_start: Wirkung gelesen');
-        const cfStream = redis.scanStream({ match: 'cachly:ckg:conflict:*', count: BESTAND_SCAN_SCHRITT });
-        await new Promise<void>((res, rej) => { cfStream.on('data', (b: string[]) => conflictKeys.push(...b)); cfStream.on('end', res); cfStream.on('error', rej); });
+        const conflictKeys: string[] = await vorKonflikte;
         if (conflictKeys.length > 0) {
           lines.push(`⚡ **Active belief conflicts (${conflictKeys.length}):**`);
-          for (const ck of conflictKeys.slice(0, 3)) {
-            const cr = await redis.get(ck);
+          // Die (hoechstens drei) Konflikte gleichzeitig lesen, angewandt in alter Reihenfolge.
+          const ersteKonflikte = conflictKeys.slice(0, 3);
+          const konfliktWerte = await Promise.all(ersteKonflikte.map((ck) => redis.get(ck)));
+          for (const cr of konfliktWerte) {
             if (!cr) continue;
             const cf = safeJsonParse<{ topic: string; fix_confidence: number; fix_trials: number } | null>(cr, null);
             if (!cf) continue;
@@ -5137,7 +5197,7 @@ async function handleBrainToolInner(
       // ── 💎 Memory Crystal — compressed wisdom from old sessions ──────────────
       try {
         zeitpunkt('session_start: vor Kristall');
-        const crystalRaw = await redis.get('cachly:crystal:latest');
+        const crystalRaw = await vorKristall;
         if (crystalRaw) {
           type CrystalData = { label: string; ts: string; session_count: number; top_patterns: Array<{ category: string; insight: string; count: number }> };
           const crystal = safeJsonParse<CrystalData | null>(crystalRaw, null);
@@ -5156,7 +5216,7 @@ async function handleBrainToolInner(
 
       // ── 🗺️ Roadmap — open items at session start ────────────────────────────
       try {
-        const roadmapAll = await redis.hgetall(`cachly:roadmap:${instance_id}`);
+        const roadmapAll = await vorRoadmap;
         if (roadmapAll && Object.keys(roadmapAll).length > 0) {
           const PRIORITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
           const PRIORITY_ICON: Record<string, string> = { critical: '🔴', high: '🟠', medium: '🟡', low: '🔵' };
@@ -5191,7 +5251,7 @@ async function handleBrainToolInner(
       // If last calibration was >30 days ago (or never), run a quick pass.
       // Measures: of recalled lessons with confidence > 0.85, what % had outcome=success?
       try {
-        const calRaw = await redis.get('cachly:mcm:calibration:last');
+        const calRaw = await vorKalibrierung;
         const lastCalMs = safeJsonParse<{ ts?: number } | null>(calRaw, null)?.ts ?? 0;
         const daysSinceCal = (Date.now() - lastCalMs) / 86_400_000;
         if (daysSinceCal >= 30 && lessons.length >= 5) {
@@ -5257,7 +5317,7 @@ async function handleBrainToolInner(
       // Skipped on: first session, no new lessons, or when disabled via prefs.
       try {
         zeitpunkt('session_start: Roadmap und Kalibrierung');
-        const autoChangelogPref = await redis.get(`cachly:prefs:auto_changelog:${instance_id}`).catch(() => null);
+        const autoChangelogPref = await vorChangelogSchalter;
         const autoChangelogEnabled = autoChangelogPref !== 'false';
         if (autoChangelogEnabled && lastSession?.ts && !isFirstSession) {
           const lastTs = new Date(lastSession.ts).getTime();
