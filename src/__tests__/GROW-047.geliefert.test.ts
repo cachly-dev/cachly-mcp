@@ -133,11 +133,11 @@ describe('GROW-047 · Abnahme 3: die Quote ist eine Summe', () => {
 describe('GROW-047 · Abnahme 4: der Text behauptet nicht mehr, als er weiss', () => {
   it('sagt ausdruecklich, dass gemessen und nicht gerechnet wurde', () => {
     const t = inWorten(lieferBild({ token: 1_840_000, abrufe: 486, treffer: 312 }));
-    expect(t).toContain('1.84 Mio.');
+    expect(t).toContain('1.84M');
     expect(t).toContain('486');
     expect(t).toContain('64 %');
-    expect(t.toLowerCase()).toContain('gemessen');
-    expect(t).toContain('keine Annahme');
+    expect(t.toLowerCase()).toContain('measured');
+    expect(t).toContain('no assumption');
   });
 
   it('behauptet NICHT, das Modell haette diese Token sonst erzeugt', () => {
@@ -146,7 +146,7 @@ describe('GROW-047 · Abnahme 4: der Text behauptet nicht mehr, als er weiss', (
   });
 
   it('ohne Abruf steht dort ein ehrliches Nichts', () => {
-    expect(inWorten(lieferBild({}))).toContain('noch nichts');
+    expect(inWorten(lieferBild({}))).toContain('nothing yet');
   });
 
   it('die Datei sagt selbst, was die Zahl NICHT beweist', () => {
@@ -175,7 +175,7 @@ describe('GROW-047 · gezaehlt wird an der einen Stelle', () => {
 
   it('brain_metrics zeigt die gemessene Zahl neben der gerechneten', () => {
     const src = lies('../handlers/brain.ts');
-    expect(src).toContain('Aus dem Brain geliefert');
+    expect(src).toContain('Delivered by the Brain');
     expect(src).toContain('lieferungInWorten');
   });
 
@@ -205,22 +205,22 @@ describe('GROW-047 - gemessen zuerst, geschaetzt darunter', () => {
   const handler = lies('../handlers/brain.ts');
 
   it('die gemessene Liefermenge steht VOR der geschaetzten Zeitersparnis', () => {
-    const gemessen = handler.indexOf('Aus dem Brain geliefert');
-    const geschaetzt = handler.indexOf('nicht neu recherchiert');
+    const gemessen = handler.indexOf('Delivered by the Brain');
+    const geschaetzt = handler.indexOf('not researched again');
     expect(gemessen, 'der gemessene Block muss im Handler stehen').toBeGreaterThan(0);
     expect(geschaetzt, 'die Schaetzung muss im Handler stehen').toBeGreaterThan(0);
     expect(geschaetzt, 'die Schaetzung darf erst NACH der Messung kommen').toBeGreaterThan(gemessen);
   });
 
   it('die Schaetzung nennt ihre Annahme im selben Satz', () => {
-    const i = handler.indexOf('nicht neu recherchiert');
+    const i = handler.indexOf('not researched again');
     const satz = handler.slice(i, i + 260);
     expect(satz).toContain('30');
-    expect(satz).toContain('nicht gemessen');
+    expect(satz).toContain('not measured');
   });
 
   it('sie steht klein, nicht fett — kein doppeltes Sternchen davor', () => {
-    const i = handler.indexOf('nicht neu recherchiert');
+    const i = handler.indexOf('not researched again');
     const davor = handler.slice(Math.max(0, i - 120), i);
     expect(davor).not.toMatch(/\*\*\$\{timeSavedHuman\}\*\*/);
   });
@@ -230,8 +230,8 @@ describe('GROW-047 - gemessen zuerst, geschaetzt darunter', () => {
    * Waechter die Reihenfolge nur zufaellig richtig herum.
    */
   it('Gegenprobe: die alte Reihenfolge waere rot', () => {
-    const alt = ['`---`', 'total saved not re-researching', 'Aus dem Brain geliefert'].join('\n');
-    const gemessen = alt.indexOf('Aus dem Brain geliefert');
+    const alt = ['`---`', 'total saved not re-researching', 'Delivered by the Brain'].join('\n');
+    const gemessen = alt.indexOf('Delivered by the Brain');
     const geschaetzt = alt.indexOf('total saved not re-researching');
     expect(geschaetzt).toBeLessThan(gemessen);
   });

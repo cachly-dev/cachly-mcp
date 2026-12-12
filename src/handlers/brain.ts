@@ -1,7 +1,7 @@
 import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
-import { erkenneProjektStack, stackVaccineBlock, trialClaimBlock } from '../stack-erkennung.js';
+import { erkenneProjektStack, istTrialSchluessel, stackVaccineBlock, trialClaimBlock } from '../stack-erkennung.js';
 import { uebernahmeNotiz } from '../konto-bruecke.js';
 import { resolveApiKey } from '../credentials.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
@@ -1121,9 +1121,15 @@ async function frageRecallGate(instanceId: string, apiFetch: ApiFetch): Promise<
     };
     _recallGateCache.set(instanceId, { gate, expiresAt: Date.now() + 60_000 });
     return gate;
-  } catch {
+  } catch (e) {
     // Stats unavailable → never gate (fail open: value delivery beats monetization).
-    return { reached: false, limit: -1, used: 0 };
+    const offen: RecallGate = { reached: false, limit: -1, used: 0 };
+    // Ein 403 (z. B. Projekt-Bindung) bleibt auch beim naechsten Abruf ein 403:
+    // zehn Minuten merken, statt bei jedem smart_recall neu zu fragen.
+    if (/\b403\b/.test(String((e as Error)?.message ?? ''))) {
+      _recallGateCache.set(instanceId, { gate: offen, expiresAt: Date.now() + 600_000 });
+    }
+    return offen;
   }
 }
 
@@ -1186,6 +1192,8 @@ async function wissenFuerWerkzeug(name: string, args: Record<string, unknown>, a
     const instanz = String(args.instance_id ?? '');
     const sitzung = name === 'session_start';
     if (!instanz || (!sitzung && name !== 'smart_recall')) return '';
+    // Sofort-Test-Konto: Wissen anlegen verlangt eine Anmeldung, die es nicht hat.
+    if (istTrialSchluessel(resolveApiKey())) return '';
     const frage = String(sitzung ? (args.focus ?? '') : (args.query ?? '')).trim();
     if ((frage.match(/[\p{L}\p{N}]+/gu) ?? []).length < WISSEN_MIN_WOERTER) return '';
     const suche = wissensSucheMitApi(instanz, (pfad, optionen) => apiFetch<unknown>(pfad, optionen), sitzung ? 'focus' : 'recall');
@@ -1402,9 +1410,9 @@ async function handleBrainToolInner(
       if (ueberApi) {
         if (!teamweit && (await holeRolle(instance_id))?.rooms !== true) {
           return [
-            `⚠️ Nicht gespeichert: Diese Lektion ist ${visibility === 'private' ? 'privat' : `fuer die Gruppe \`${group}\``} gedacht.`,
-            `Die API dieses Brains kennt noch keine privaten Raeume und Gruppen-Raeume; die Lektion wuerde fuer alle sichtbar.`,
-            `Ohne \`visibility\`/\`group\` erneut speichern, wenn sie das ganze Team sehen soll.`,
+            `⚠️ Not saved: this lesson is meant ${visibility === 'private' ? 'to be private' : `for the group \`${group}\``}.`,
+            `The API of this Brain has no private rooms or group rooms yet; the lesson would be visible to everyone.`,
+            `Store it again without \`visibility\`/\`group\` if the whole team may see it.`,
           ].join('\n');
         }
         const apiGrund = String(grund || (geprueft as { reason?: unknown }).reason || '').trim();
@@ -2417,12 +2425,12 @@ async function handleBrainToolInner(
         return [
           `⚠️ ${geprueft.grund}`,
           '',
-          'Beispiel:',
+          'Example:',
           '```',
           'lesson_verified(topic="deploy:bau-hero-node1", haelt=true,',
           '  geprueft_mit="curl -s http://127.0.0.1:3220/bereit")',
           '```',
-          'Bei haelt=false gehoert `befund` dazu: was hast du stattdessen gesehen?',
+          'With haelt=false, add `befund`: what did you see instead?',
         ].join('\n');
       }
       const eintrag = geprueft.eintrag;
@@ -2430,8 +2438,8 @@ async function handleBrainToolInner(
       const schluessel = `cachly:lesson:best:${eintrag.topic}`;
       const roh = await redis.get(schluessel);
       if (!roh) {
-        return `📭 Keine Lektion \`${eintrag.topic}\` — nichts zu pruefen. `
-          + 'Tippfehler im Themennamen?';
+        return `📭 No lesson \`${eintrag.topic}\`, nothing to verify. `
+          + 'Typo in the topic name?';
       }
       const lektion = safeJsonParse<Record<string, unknown>>(roh, {});
       const neu = wendeAn(lektion, eintrag);
@@ -2442,29 +2450,29 @@ async function handleBrainToolInner(
 
       if (!eintrag.haelt && eintrag.ursache === 'umgebung') {
         return [
-          `ℹ️ \`${eintrag.topic}\`: Pruefung an der Umgebung gescheitert — die Lektion bleibt, wie sie war.`,
-          `   Befund: ${eintrag.befund}`,
+          `ℹ️ \`${eintrag.topic}\`: the check failed because of the environment. The lesson stays as it was.`,
+          `   Finding: ${eintrag.befund}`,
           '',
-          'Nicht als fraglich markiert, `verified_at` unveraendert. Das sagt etwas ueber',
-          'den Tag, nicht ueber die Lektion. Pruefe noch einmal, wenn die Umgebung wieder steht.',
+          'Not marked as doubtful, `verified_at` unchanged. This says something about',
+          'the day, not about the lesson. Check again once the environment is back.',
           ...hinweise(tor),
         ].join('\n');
       }
       if (eintrag.haelt) {
         return [
-          `✅ \`${eintrag.topic}\` ist wieder frisch — geprueft am ${jetzt.slice(0, 10)}.`,
-          eintrag.geprueft_mit ? `   geprueft mit: \`${eintrag.geprueft_mit}\`` : '',
+          `✅ \`${eintrag.topic}\` is fresh again, verified on ${jetzt.slice(0, 10)}.`,
+          eintrag.geprueft_mit ? `   verified with: \`${eintrag.geprueft_mit}\`` : '',
           '',
-          'Das ist die einzige Handlung, die `verified_at` setzt. Ein Abruf tut es nicht.',
+          'This is the only action that sets `verified_at`. A recall does not.',
           ...hinweise(tor),
         ].filter(Boolean).join('\n');
       }
       return [
-        `⚠️ \`${eintrag.topic}\` ist als fraglich markiert.`,
-        `   Befund: ${eintrag.befund}`,
+        `⚠️ \`${eintrag.topic}\` is marked as doubtful.`,
+        `   Finding: ${eintrag.befund}`,
         '',
-        'Geloescht wurde nichts — eine Pruefung kann aus Gruenden fehlschlagen,',
-        'die mit der Lektion nichts zu tun haben. Wenn du weisst, was jetzt gilt:',
+        'Nothing was deleted: a check can fail for reasons that have nothing',
+        'to do with the lesson. If you know what holds now:',
         `\`learn_from_attempts(topic="${eintrag.topic}", …, grund="…")\`.`,
         ...hinweise(tor),
       ].join('\n');
@@ -6694,81 +6702,81 @@ async function handleBrainToolInner(
         // GEMESSEN zuerst, GESCHAETZT darunter — in dieser Reihenfolge, immer.
         // Vorher stand die gerechnete Stundenzahl ganz oben und fett; die
         // einzige Zahl ohne Annahme kam gar nicht vor.
-        `### 📦 Aus dem Brain geliefert _(gemessen, nicht gerechnet)_`,
+        `### 📦 Delivered by the Brain _(measured, not estimated)_`,
         lieferungInWorten(lieferung),
         ``,
         lieferung.abrufe > 0
-          ? `_Daneben eine **Schätzung**: ${timeSavedHuman} nicht neu recherchiert — gerechnet mit 30–240 Min. je Lektion nach Schwere, nicht gemessen. Die Zahl darüber braucht diese Annahme nicht._`
-          : `_Eine **Schätzung** von ${timeSavedHuman} „nicht neu recherchiert" wäre hier gerechnet, nicht gemessen — sie erscheint erst, wenn daneben eine gemessene Zahl steht._`,
+          ? `_Next to it an **estimate**: ${timeSavedHuman} not researched again, computed at 30 to 240 minutes per lesson by severity, not measured. The number above needs no such assumption._`
+          : `_An **estimate** of ${timeSavedHuman} "not researched again" would be computed, not measured. It only appears next to a measured number._`,
         recallsTotal === 0
           ? `_Tip: pass \`author="your-handle"\` to \`smart_recall\` so cross-author reuse can be tracked._`
           : `_These numbers compound: every learned lesson and every teammate raises all three._`,
         ``,
-        `### ⚖️ Die drei Ausgaenge der Suche _(gezaehlt, nicht behauptet)_`,
+        `### ⚖️ The three search outcomes _(counted, not claimed)_`,
         (() => {
           const beantwortet = Number(ausgaengeRoh.beantwortet ?? 0);
           const knappN = Number(ausgaengeRoh.knapp ?? 0);
           const schweigenN = Number(ausgaengeRoh.schweigen ?? 0);
           const gesamt = beantwortet + knappN + schweigenN;
           if (gesamt === 0) {
-            return '⚪ Noch keine Zaehlung — die Ausgaenge zaehlen ab dieser Fassung je smart_recall.';
+            return '⚪ Not counted yet: outcomes are counted per smart_recall from this version on.';
           }
           const p = (n: number) => `${Math.round((100 * n) / gesamt)} %`;
           return (
-            `**${gesamt}** Suchen: ${p(beantwortet)} beantwortet · ${p(knappN)} als knapper Sieg markiert · `
-            + `${p(schweigenN)} ehrliches Nein. (Ob ein Nein stimmt, zeigt nur die Stichprobe — `
-            + 'die Rate hier zaehlt, sie urteilt nicht.)'
+            `**${gesamt}** searches: ${p(beantwortet)} answered · ${p(knappN)} marked as a close call · `
+            + `${p(schweigenN)} honest no. (Only a sample shows whether a no is right; `
+            + 'this rate counts, it does not judge.)'
           );
         })(),
         ``,
-        `### 🔽 Recall-Trichter _(je Fehlschlag: WORAN scheiterte der Abruf)_`,
+        `### 🔽 Recall funnel _(per failure: WHERE the recall broke down)_`,
         (() => {
           const n = (k: string) => Number(trichterRoh[k] ?? 0);
           const klassen: Array<[string, string]> = [
-            ['nicht-gesucht', 'nicht gesucht'],
-            ['nominierung', 'Nominierung (gesucht, nichts geliefert)'],
-            ['ranking', 'Ranking (geliefert, das Richtige fehlte)'],
-            ['anwendung', 'Anwendung (das Richtige lag vor)'],
-            ['ohne-vorwissen', 'ohne Vorwissen (es gab nichts zu finden)'],
+            ['nicht-gesucht', 'not searched'],
+            ['nominierung', 'nomination (searched, nothing delivered)'],
+            ['ranking', 'ranking (delivered, the right one was missing)'],
+            ['anwendung', 'application (the right one was there)'],
+            ['ohne-vorwissen', 'no prior knowledge (there was nothing to find)'],
           ];
           const gesamt = klassen.reduce((s, [k]) => s + n(k), 0);
           if (gesamt === 0) {
-            return '⚪ Noch keine Zaehlung — jeder learn_from_attempts-Fehlschlag wird ab dieser Fassung klassifiziert.';
+            return '⚪ Not counted yet: every learn_from_attempts failure is classified from this version on.';
           }
           const groesste = klassen
             .filter(([k]) => k !== 'ohne-vorwissen')
             .sort((x, y) => n(y[0]) - n(x[0]))[0];
           return (
-            `**${gesamt}** klassifizierte Fehlschlaege: `
+            `**${gesamt}** classified failures: `
             + klassen.map(([k, name]) => `${n(k)} ${name}`).join(' · ')
-            + `. Die groesste vermeidbare Klasse ist **${groesste[1]}** (${n(groesste[0])}) — dorthin gehoert das naechste Investment. `
-            + '(Heuristik je Einzelfall; erst die Verteilung ueber viele Sessions traegt.)'
+            + `. The largest avoidable class is **${groesste[1]}** (${n(groesste[0])}); the next effort belongs there. `
+            + '(A heuristic per case; only the distribution over many sessions is meaningful.)'
           );
         })(),
         ``,
-        `### 🏷️ Drei Etiketten ohne Selbstauskunft _(widersprochen · korrigiert · veraltet)_`,
+        `### 🏷️ Three labels without self-reporting _(contradicted · corrected · outdated)_`,
         etikettenZaehler.lieferungen === 0
-          ? '⚪ Noch kein Liefer-Journal — die Etiketten entstehen ab dieser Fassung je smart_recall.'
-          : `**${etikettenZaehler.lieferungen}** gelieferte Lektionen (letzte 500 Abrufe): `
-            + `${etikettenZaehler.widersprochen} widersprochen · ${etikettenZaehler.korrigiert} korrigiert · `
-            + `${etikettenZaehler.veraltet} veraltet · ${etikettenZaehler.ohneEreignis} ohne spaeteres Ereignis. `
-            + '(Kein Etikett heisst: nichts ist passiert — nicht "benutzt". Das vierte Etikett haette nur eine geschmeichelte Fassung.)',
+          ? '⚪ No delivery journal yet: labels are created per smart_recall from this version on.'
+          : `**${etikettenZaehler.lieferungen}** delivered lessons (last 500 recalls): `
+            + `${etikettenZaehler.widersprochen} contradicted · ${etikettenZaehler.korrigiert} corrected · `
+            + `${etikettenZaehler.veraltet} outdated · ${etikettenZaehler.ohneEreignis} with no later event. `
+            + '(No label means nothing happened, not "used".)',
         ``,
-        `### ⚖️ Netto-verhinderter-Schaden _(kann negativ werden — sonst misst es nichts)_`,
+        `### ⚖️ Net damage prevented _(can turn negative, otherwise it measures nothing)_`,
         (() => {
           const schaden = Number(etikettenZaehler.widersprochen) + Number(etikettenZaehler.veraltet);
           if (wirkungGesamt === 0 && schaden === 0) {
-            return '⚪ Noch keine Wirkungs- oder Schadens-Daten — die Zahl entsteht aus Wirkungsspur und Etiketten.';
+            return '⚪ No impact or damage data yet: the number comes from the impact trail and the labels.';
           }
           const netto = wirkungGeholfen - schaden;
           return (
-            `**${netto >= 0 ? '+' : ''}${netto}** = ${wirkungGeholfen} bestaetigt geholfen (Wirkungsspur, ${wirkungGesamt} Eintraege) `
-            + `− ${schaden} Schadenslieferungen (${etikettenZaehler.widersprochen} spaeter widerlegt + ${etikettenZaehler.veraltet} schon ersetzt geliefert). `
-            + `'korrigiert' zaehlt nicht als Schaden — eine Nachbesserung ist kein Vorfall.`
+            `**${netto >= 0 ? '+' : ''}${netto}** = ${wirkungGeholfen} confirmed helpful (impact trail, ${wirkungGesamt} entries) `
+            + `− ${schaden} harmful deliveries (${etikettenZaehler.widersprochen} later refuted + ${etikettenZaehler.veraltet} already superseded). `
+            + `'corrected' does not count as harm.`
           );
         })(),
         ``,
-        `### 🔧 Werkzeug-Nutzung _(erst messen, dann zusammenlegen)_`,
+        `### 🔧 Tool usage _(measure first, then merge)_`,
         nutzungInWorten(nutzung, TOOLS.length),
         ...(nutzung.spitze.length > 0
           ? nutzung.spitze.map(

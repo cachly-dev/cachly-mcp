@@ -43,9 +43,14 @@ const GEFAEHRLICHE_ETIKETTEN =
 // den Menschen im Terminal, sichtbar fuer das Modell.
 const UNSICHTBARE_ZEICHEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
+// Steuerzeichen (C0 ohne Tab/Zeilenende, DEL, C1): mit ESC laesst sich im Terminal
+// z. B. die Zwischenablage beschreiben (OSC 52).
+export const STEUERZEICHEN = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
+
 /** Macht Lektionstext ungefaehrlich fuer den Rahmen. Aendert sonst nichts. */
 export function entschaerfe(text: string): string {
   return String(text ?? '')
+    .replace(STEUERZEICHEN, '')
     .replace(UNSICHTBARE_ZEICHEN, '')
     .replace(GEFAEHRLICHE_ETIKETTEN, (etikett) => etikett.replace(/</g, '‹').replace(/>/g, '›'));
 }

@@ -7,6 +7,15 @@
 
 ---
 
+## [0.14.48] - 2026-12-12 - *"Red team and Linux findings."*
+
+- Security: control characters (ESC, ANSI and OSC 52 sequences, C1) are removed from lesson text in editor hooks and in the `setup` output.
+- `<command> --help` and `-h` print a help text and exit 0. Before, `autopilot --help` signed in and rewrote editor configs, and `init --help` wrote files.
+- `export` and `okf export` use `--instance-id`. Before, they silently exported the default Brain.
+- The stack hint at session start names lessons only for packages the project really uses. A TypeScript project without Vite no longer gets Vite warnings.
+- A 403 on `/memory` or `/knowledge/search` is remembered for ten minutes instead of being retried on every recall. Unlinked test keys skip the company knowledge search.
+- English instead of German in the answers of `session_start`, `lesson_verified`, `brain_metrics` and in role and permission messages.
+
 ## [0.14.47] - 2026-12-12 - *"OpenCode checked against the real program."*
 
 - Tested with the real OpenCode 1.19.6 and the official schema `opencode.ai/config.json`. A new test checks every `opencode.json` that cachly writes or shows on cachly.dev against that schema.

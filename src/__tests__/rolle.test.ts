@@ -161,7 +161,7 @@ describe('Fall 3: Mitglied lernt -> genau ein POST /learn, kein Schreiben auf ca
     richteRolleEin({ abruf: api.api });
     const { brain } = werkzeuge(redis, api.api);
     const aus = await brain('learn_from_attempts', { topic: 'x:privat', outcome: 'success', what_worked: 'z', visibility: 'private' });
-    expect(aus).toMatch(/Nicht gespeichert/);
+    expect(aus).toMatch(/Not saved/);
     expect(aufrufeNach(api, 'POST', /\/learn$/)).toHaveLength(0);
     expect(protokoll.schreiben).toEqual([]);
   });
@@ -192,7 +192,7 @@ describe('Fall 4: viewer lernt -> Satz mit der Rolle, kein NOPERM', () => {
     const { brain } = werkzeuge(redis, api.api);
     const aus = await brain('learn_from_attempts', { topic: 'deploy:web', outcome: 'success', what_worked: 'x' });
     expect(aus).toContain('viewer');
-    expect(aus).toMatch(/Nichts wurde gespeichert/);
+    expect(aus).toMatch(/Nothing was saved/);
     expect(aus).not.toMatch(/NOPERM/);
   });
 
@@ -428,7 +428,7 @@ describe('Huelle: NOPERM wird ein Satz, auch in Buendeln, und wird je Aufruf gez
       return 'fertig';
     });
     expect(lauf.abgewiesen).toBe(3);
-    expect(mitAbweisungsHinweis(lauf.ergebnis, lauf.abgewiesen, lauf.rolle)).toContain('Das darf nur der Besitzer oder ein Admin. Deine Rolle: viewer.');
+    expect(mitAbweisungsHinweis(lauf.ergebnis, lauf.abgewiesen, lauf.rolle)).toContain('Only the owner or an admin may do this. Your role: viewer.');
   });
 
   it('pipeline: Einzelfehler werden uebersetzt, nicht roh durchgereicht', async () => {
@@ -445,7 +445,7 @@ describe('Huelle: NOPERM wird ein Satz, auch in Buendeln, und wird je Aufruf gez
   it('mitAbweisungsHinweis haengt den Satz nur einmal an und nur bei Abweisung', () => {
     expect(mitAbweisungsHinweis('ok', 0)).toBe('ok');
     const einmal = mitAbweisungsHinweis('ok', 2, 'contributor');
-    expect(einmal).toContain('2 Schreibbefehle');
+    expect(einmal).toContain('2 write commands');
     expect(mitAbweisungsHinweis(einmal, 1, 'contributor')).toBe(einmal);
   });
 
@@ -517,7 +517,7 @@ describe('lerneUeberApi: fremder Schreiber (409 outcome_change_foreign, Bestaeti
     expect(aus).toContain('lesson_verified(topic="db:checkout-pool-size", haelt=true');
     expect(aus).toContain('store again with outcome="success"');
     expect(aus).toContain('ersetzt="db:checkout-pool-size"');
-    expect(aus).not.toContain('Nicht gespeichert');
+    expect(aus).not.toContain('Not saved');
   });
 
   it('der Text ist Wort fuer Wort der des Direktwegs', async () => {

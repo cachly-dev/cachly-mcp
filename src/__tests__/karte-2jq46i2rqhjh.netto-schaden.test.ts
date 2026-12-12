@@ -15,7 +15,7 @@ import { lieferJournalSchluessel } from '../etiketten.js';
 import type { Redis } from 'ioredis';
 import { MockRedis } from './redis-mock.js';
 
-describe('Karte 2jq46i2rqhjh — Netto-verhinderter-Schaden', () => {
+describe('Karte 2jq46i2rqhjh — Net damage prevented', () => {
   let redis: MockRedis;
   const getConn = async () => redis as unknown as Redis;
   const noopApiFetch = async () => ({ ok: false, status: 503, json: async () => ({}) }) as unknown as Response;
@@ -29,8 +29,8 @@ describe('Karte 2jq46i2rqhjh — Netto-verhinderter-Schaden', () => {
 
   it('ohne Daten: der ehrliche Leerstand, keine Null-Behauptung', async () => {
     const out = String(await handleBrainTool('brain_metrics', { instance_id: 'i1' }, getConn, noopApiFetch));
-    expect(out).toContain('Netto-verhinderter-Schaden');
-    expect(out).toContain('Noch keine Wirkungs- oder Schadens-Daten');
+    expect(out).toContain('Net damage prevented');
+    expect(out).toContain('No impact or damage data yet');
   });
 
   it('DIE AKZEPTANZ: nur Schaden, kein Nutzen -> die Zahl ist NEGATIV', async () => {
@@ -46,7 +46,7 @@ describe('Karte 2jq46i2rqhjh — Netto-verhinderter-Schaden', () => {
 
     const out = String(await handleBrainTool('brain_metrics', { instance_id: 'i1' }, getConn, noopApiFetch));
     expect(out).toMatch(/\*\*-1\*\*/);
-    expect(out).toContain('1 spaeter widerlegt');
+    expect(out).toContain('1 later refuted');
   });
 
   it('gemeldete Wirkung hebt die Zahl — Nutzen und Schaden verrechnen sich', async () => {
@@ -60,10 +60,10 @@ describe('Karte 2jq46i2rqhjh — Netto-verhinderter-Schaden', () => {
 
     const out = String(await handleBrainTool('brain_metrics', { instance_id: 'i1' }, getConn, noopApiFetch));
     expect(out).toMatch(/\*\*\+2\*\*/);
-    expect(out).toContain('2 bestaetigt geholfen');
+    expect(out).toContain('2 confirmed helpful');
     // geholfen=false ist KEIN Schaden im Sinne der Kennzahl — nur
     // widerlegte/veraltete LIEFERUNGEN sind es. Der Eintrag zaehlt zur
     // Gesamtzahl, nicht zum Abzug.
-    expect(out).toContain('3 Eintraege');
+    expect(out).toContain('3 entries');
   });
 });

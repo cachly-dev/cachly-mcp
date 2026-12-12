@@ -262,7 +262,7 @@ describe.runIf(ADRESSE)('Stufe 3 gegen echten Valkey: Mitglieder lesen nur, was 
     expect(lern.length, `Antwort: ${aus}`).toBe(1);
     expect(lern[0].koerper.visibility).toBe('private');
     expect(lern[0].koerper.topic).toBe('mia:neu');
-    expect(aus).not.toContain('Nicht gespeichert');
+    expect(aus).not.toContain('Not saved');
     expect(await ausserhalbDerRaeume()).not.toContain('NEU-PRIVAT-1A');
     expect(await admin.dbsize()).toBeGreaterThanOrEqual(vorher); // Positivkontrolle: Speicher erreichbar
   });

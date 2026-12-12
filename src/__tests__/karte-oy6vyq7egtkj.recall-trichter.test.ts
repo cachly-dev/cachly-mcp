@@ -109,10 +109,10 @@ describe('im Schreib- und Lesepfad', () => {
     await redis.hincrby(trichterSchluessel('i1'), 'nicht-gesucht', 2);
     await redis.hincrby(trichterSchluessel('i1'), 'ohne-vorwissen', 90);
     const out = String(await handleBrainTool('brain_metrics', { instance_id: 'i1' }, getConn, noopApiFetch));
-    expect(out).toContain('Recall-Trichter');
+    expect(out).toContain('Recall funnel');
     expect(out).toContain('99');
     // 'ohne-vorwissen' ist die groesste Klasse, aber NICHT vermeidbar —
     // als Investitions-Ziel muss Ranking (7) genannt sein.
-    expect(out).toMatch(/groesste vermeidbare Klasse ist \*\*Ranking/);
+    expect(out).toMatch(/largest avoidable class is \*\*ranking/);
   });
 });

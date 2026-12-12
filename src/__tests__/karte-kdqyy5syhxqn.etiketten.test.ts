@@ -86,7 +86,7 @@ describe('Das Liefer-Journal im Abruf', () => {
     }, getConn, noopApiFetch);
 
     const out = String(await handleBrainTool('brain_metrics', { instance_id: 'i1' }, getConn, noopApiFetch));
-    expect(out).toContain('widersprochen');
-    expect(out).toMatch(/1 widersprochen/);
+    expect(out).toContain('contradicted');
+    expect(out).toMatch(/1 contradicted/);
   });
 });

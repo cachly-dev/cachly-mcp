@@ -515,8 +515,8 @@ export async function handleTeamTool(
       if (tlUeberApi) {
         if (!tlTeamweit && (await holeRolle(iid))?.rooms !== true) {
           return [
-            '⚠️ Nicht gespeichert: Die API dieses Brains kennt noch keine privaten Raeume und Gruppen-Raeume.',
-            'Ohne `visibility`/`group` erneut speichern, wenn die Lektion das ganze Team sehen soll.',
+            '⚠️ Not saved: the API of this Brain has no private rooms or group rooms yet.',
+            'Store it again without `visibility`/`group` if the whole team may see the lesson.',
           ].join('\n');
         }
         return lerneUeberApi(apiFetch, iid, {

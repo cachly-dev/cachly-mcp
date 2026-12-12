@@ -61,7 +61,7 @@ describe('pruefeMeldung — was hereinkommen darf', () => {
       const r = gut({ topic: 'x', haelt: wert, befund: 'irgendwas' });
       expect(r.ok).toBe(false);
       if (r.ok) return;
-      expect(r.grund).toMatch(/true oder false/);
+      expect(r.grund).toMatch(/true or false/);
     },
   );
 
@@ -74,7 +74,7 @@ describe('pruefeMeldung — was hereinkommen darf', () => {
     const r = gut({ topic: 'x', haelt: true, geprueft_mit: 'curl a\ncurl b' });
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.grund).toMatch(/EIN Befehl/);
+    expect(r.grund).toMatch(/ONE command/);
   });
 
   it('weist einen zu langen Befund ab', () => {

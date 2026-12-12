@@ -124,19 +124,19 @@ export function lieferBild(roh: {
 /** Grosse Zahlen so, wie ein Mensch sie liest. */
 export function inWorten(bild: LieferBild): string {
   if (bild.abrufe === 0) {
-    return 'Aus dem Brain geliefert: noch nichts — es gab bisher keinen Abruf.';
+    return 'Delivered by the Brain: nothing yet, there has been no recall.';
   }
   const t =
     bild.token >= 1_000_000
-      ? `${(bild.token / 1_000_000).toFixed(2)} Mio.`
+      ? `${(bild.token / 1_000_000).toFixed(2)}M`
       : bild.token >= 1_000
         ? `${Math.round(bild.token / 1_000)}k`
         : `${bild.token}`;
   const prozent = Math.round(bild.quote * 100);
   return (
-    `Aus dem Brain geliefert: ${t} Token in ${bild.abrufe} Abrufen. ` +
-    `${bild.treffer} davon fanden etwas (${prozent} %). ` +
-    `Gemessen, nicht gerechnet — es ist die Summe der Antwortlaengen, keine Annahme.`
+    `Delivered by the Brain: ${t} tokens in ${bild.abrufe} recalls. ` +
+    `${bild.treffer} of them found something (${prozent} %). ` +
+    `Measured, not estimated: the sum of the answer lengths, no assumption.`
   );
 }
 

@@ -109,15 +109,15 @@ export function pruefeMeldung(
 ): Geprueft | Abgelehnt {
   const topic = text(eingabe.topic);
   if (!topic) {
-    return { ok: false, grund: '`topic` fehlt — welche Lektion wurde geprueft?' };
+    return { ok: false, grund: '`topic` is missing: which lesson was checked?' };
   }
 
   if (typeof eingabe.haelt !== 'boolean') {
     return {
       ok: false,
-      grund: '`haelt` muss true oder false sein. Ohne diese Angabe waere die '
-        + 'Meldung eine Vermutung: einmal geraten macht sie die Lektion frisch, '
-        + 'andersherum markiert sie eine richtige Lektion als gefallen.',
+      grund: '`haelt` must be true or false. Without it the report is a guess: '
+        + 'one way it marks the lesson fresh, the other way it marks a correct '
+        + 'lesson as failed.',
     };
   }
   const haelt = eingabe.haelt;
@@ -126,20 +126,20 @@ export function pruefeMeldung(
   if (befehl.length > BEFEHL_GRENZE) {
     return {
       ok: false,
-      grund: `\`geprueft_mit\` ist ${befehl.length} Zeichen lang, erlaubt sind `
-        + `${BEFEHL_GRENZE}. Der Befehl wird im Abruf angezeigt und hat dort ein Budget.`,
+      grund: `\`geprueft_mit\` is ${befehl.length} characters long, the limit is `
+        + `${BEFEHL_GRENZE}. The command is shown in recalls and has a budget there.`,
     };
   }
   if (befehl.includes('\n')) {
-    return { ok: false, grund: '`geprueft_mit` muss EIN Befehl in einer Zeile sein.' };
+    return { ok: false, grund: '`geprueft_mit` must be ONE command on one line.' };
   }
 
   const befund = text(eingabe.befund);
   if (befund.length > BEFUND_GRENZE) {
     return {
       ok: false,
-      grund: `\`befund\` ist ${befund.length} Zeichen lang, erlaubt sind `
-        + `${BEFUND_GRENZE}. Eine Zeile Klartext, kein Protokoll.`,
+      grund: `\`befund\` is ${befund.length} characters long, the limit is `
+        + `${BEFUND_GRENZE}. One plain line, not a log.`,
     };
   }
 
@@ -150,9 +150,9 @@ export function pruefeMeldung(
   if (!haelt && !befund) {
     return {
       ok: false,
-      grund: 'Ein Fehlschlag braucht `befund`: was hast du stattdessen gesehen? '
-        + 'Eine Warnung ohne Inhalt ist Laerm, und die naechste Sitzung kann '
-        + 'nichts damit anfangen.',
+      grund: 'A failed check needs `befund`: what did you see instead? '
+        + 'A warning without content is noise, and the next session cannot '
+        + 'use it.',
     };
   }
 
@@ -166,9 +166,9 @@ export function pruefeMeldung(
     if (rohUrsache !== 'aussage' && rohUrsache !== 'umgebung') {
       return {
         ok: false,
-        grund: '`ursache` ist "aussage" (die Pruefung lief, die Behauptung haelt nicht) '
-          + 'oder "umgebung" (die Pruefung kam nicht bis zur Behauptung: Zeitgrenze, '
-          + 'Dienst aus, Lockfile hinkt).',
+        grund: '`ursache` is "aussage" (the check ran, the claim does not hold) '
+          + 'or "umgebung" (the check never reached the claim: timeout, '
+          + 'service down, stale lockfile).',
       };
     }
     // Bei einer bestandenen Pruefung gibt es keine Fehlerart.

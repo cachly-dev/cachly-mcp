@@ -261,7 +261,7 @@ function alsTreffer(roh: unknown): WissensTreffer | null {
 /**
  * Die Suche ueber die API. Zeitdeckel `opt.fristMs` (Standard WISSEN_WERKZEUG_MS). Mit
  * `opt.fehlerMelden` wirft ein Fehler (Zeitablauf, HTTP, Netz) nach aussen, damit der Hook
- * ihn als stand 'fehler' sieht; 404 bleibt still (alte API). Antwortet die API mit pool 0
+ * ihn als stand 'fehler' sieht; 404 (alte API) und 403 (kein Zugriff) bleiben still. Antwortet die API mit pool 0
  * (dieses Brain sieht kein Wissen) oder mit 404 (alte API), merkt sie es auf der Platte
  * und fragt 10 Minuten lang nicht mehr. Der Rest ist Rauschen: kein Aufruf wirft nach aussen.
  */
@@ -288,7 +288,7 @@ export function wissensSucheMitApi(
       const hits = Array.isArray(a.hits) ? a.hits : [];
       return hits.map(alsTreffer).filter((t): t is WissensTreffer => t !== null);
     } catch (e) {
-      if (/\b404\b/.test(String((e as Error)?.message ?? ''))) { merkeRuhe(instanceId); return []; }
+      if (/\b40[34]\b/.test(String((e as Error)?.message ?? ''))) { merkeRuhe(instanceId); return []; }
       if (opt.fehlerMelden) throw e;
       return [];
     }

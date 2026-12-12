@@ -61,8 +61,8 @@ describe('nutzungInWorten — der Satz, der die Glama-Frage beantwortet', () => 
   it('nennt die nie gerufenen Werkzeuge — die unbequeme Zahl', () => {
     const b = verdichte({ smart_recall: 90, learn_from_attempts: 10 });
     const satz = nutzungInWorten(b, 122);
-    expect(satz).toContain('2 von 122');
-    expect(satz).toContain('120 nie');
+    expect(satz).toContain('2 of 122');
+    expect(satz).toContain('120 never');
     expect(satz).toContain('100 %');
   });
 
@@ -71,7 +71,7 @@ describe('nutzungInWorten — der Satz, der die Glama-Frage beantwortet', () => 
     // Produkt. Eine frische Instanz darf nicht als Beleg gegen die Werkzeuge
     // herhalten.
     const satz = nutzungInWorten(verdichte({}), 122);
-    expect(satz).toMatch(/Noch keine/);
+    expect(satz).toMatch(/counted yet|No impact/);
     expect(satz).not.toContain('122');
   });
 
@@ -79,7 +79,7 @@ describe('nutzungInWorten — der Satz, der die Glama-Frage beantwortet', () => 
     // Kann passieren, wenn ein alter Zaehler ein inzwischen entferntes
     // Werkzeug traegt.
     const b = verdichte({ a: 1, b: 1, c: 1 });
-    expect(nutzungInWorten(b, 2)).toContain('0 nie');
+    expect(nutzungInWorten(b, 2)).toContain('0 never');
   });
 });
 

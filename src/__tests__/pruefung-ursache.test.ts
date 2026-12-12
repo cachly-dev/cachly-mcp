@@ -161,8 +161,8 @@ describe('lesson_verified -> recall_best_solution', () => {
 
   it('umgebung: keine Markierung, der Abruf zeigt den leisen Hinweis', async () => {
     const { meldung, abruf } = await meldeUndHole('umgebung');
-    expect(meldung).toContain('an der Umgebung gescheitert');
-    expect(meldung).not.toContain('ist als fraglich markiert');
+    expect(meldung).toContain('because of the environment');
+    expect(meldung).not.toContain('is marked as doubtful');
     expect(abruf).not.toContain('CHECK FAILED');
     expect(abruf).toContain('failed on the environment');
     const gespeichert = JSON.parse((await redis.get(`cachly:lesson:best:${alt.topic}`))!);
@@ -171,7 +171,7 @@ describe('lesson_verified -> recall_best_solution', () => {
 
   it('Gegenprobe aussage: markiert und zeigt CHECK FAILED', async () => {
     const { meldung, abruf } = await meldeUndHole('aussage');
-    expect(meldung).toContain('ist als fraglich markiert');
+    expect(meldung).toContain('is marked as doubtful');
     expect(abruf).toContain('CHECK FAILED');
   });
 });

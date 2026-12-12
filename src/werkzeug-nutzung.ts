@@ -88,12 +88,12 @@ export function verdichte(roh: Record<string, string | number>, spitzeN = 15): N
  */
 export function nutzungInWorten(bild: NutzungsBild, werkzeugeGesamt: number): string {
   if (bild.gesamt === 0) {
-    return 'Noch keine Werkzeug-Aufrufe gezählt — die Messung beginnt mit dem nächsten Aufruf.';
+    return 'No tool calls counted yet: measuring starts with the next call.';
   }
   const nie = Math.max(0, werkzeugeGesamt - bild.benutzte);
   const prozent = Math.round(bild.anteilSpitze * 100);
   return (
-    `${bild.benutzte} von ${werkzeugeGesamt} Werkzeugen wurden hier je gerufen (${nie} nie). ` +
-    `Die ${bild.spitze.length} häufigsten tragen ${prozent} % aller ${bild.gesamt} Aufrufe.`
+    `${bild.benutzte} of ${werkzeugeGesamt} tools have ever been called here (${nie} never). ` +
+    `The ${bild.spitze.length} most used account for ${prozent} % of all ${bild.gesamt} calls.`
   );
 }

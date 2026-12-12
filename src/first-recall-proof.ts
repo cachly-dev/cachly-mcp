@@ -4,6 +4,7 @@
  * Both functions are pure — no I/O, no network, no state — so setup/autopilot
  * can call them without risking the 3s onboarding budget.
  */
+import { STEUERZEICHEN } from './einblendung-rahmen.js';
 
 /**
  * Finds the "Proof — your first recall already works" block inside a
@@ -67,5 +68,5 @@ export function extractTopHit(text: string): { topic: string; what: string } | n
  * KI geschrieben (Markdown), `setup` zeigt sie einem Menschen im Terminal.
  */
 export function fuersTerminal(text: string): string {
-  return text.replace(/\*\*/g, '').replace(/`/g, '');
+  return text.replace(STEUERZEICHEN, '').replace(/\*\*/g, '').replace(/`/g, '');
 }

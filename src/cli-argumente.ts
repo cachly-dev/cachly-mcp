@@ -120,3 +120,63 @@ export function waehleInstanz<T extends { id: string; name: string }>(
   }
   return { ok: true, instanz: neueste, quelle: 'neueste', ...(hinweis ? { hinweis } : {}) };
 }
+
+/** Aufrufzeile(n) und ein Satz je Befehl. `--help` zeigt sie, ohne etwas zu tun. */
+const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
+  'ambient-auffrischen': ['Internal: refreshes the local hook cache (started by the editor hooks).'],
+  'ambient-credit': ['<tokens> [note]', 'Records tokens saved by the Brain in the local ledger.'],
+  'ambient-recall': ['Internal: prompt hook, prints matching lessons for the editor.'],
+  'ambient-stats': ['Shows the local hook ledger.'],
+  autopilot: ['[--instance-id <id>] [--api-url <url>] [--pair <code>]', 'One-step setup: signs in, picks a Brain and writes your editor configs.'],
+  autosetup: ['[--instance-id <id>] [--api-url <url>] [--yes]', 'Guided setup: signs in, picks a Brain and writes your editor configs.'],
+  badge: ['Prints a README badge for your Brain.'],
+  bench: ['[<corpus path>] [--json]', 'Runs the local search benchmark.'],
+  claim: ['[--key <cky_trial_...>]', 'Moves a test Brain into your own account (browser sign-in).'],
+  'cls-ingest': ["'<json>'", 'Internal: called by the git post-commit hook.'],
+  demo: ['Shows what cachly does, without an account.'],
+  digest: ['[--instance-id <id>]', 'Weekly summary of what your AI learned.'],
+  doctor: ['[--instance-id <id>]', 'Checks the setup: key, API, instance, hooks.'],
+  export: ['[--instance-id <id>] [--format md|jsonl|both] [--out <dir>]', 'Writes all lessons of a Brain to files.'],
+  health: ['Shows the state of your Brain.'],
+  index: ['[--dir <path>]', 'Indexes source files into the Brain.'],
+  init: ['--instance-id <id> --api-key <key> [--editor <name>]', 'Writes the MCP config for one editor.'],
+  'import-docs': ['<folder>', 'Imports documents into the Brain.'],
+  invite: ['<email>', 'Invites a teammate.'],
+  join: ['<token> | --brain <id>', 'Joins a team Brain.'],
+  'learn-git': ['[--dir <path>]', 'Learns lessons from your git history.'],
+  okf: ['export|import [--instance-id <id>] [--dir <folder>]', 'Reads or writes the Brain as an Open Knowledge Format folder.'],
+  openapi: ['Prints the OpenAPI description of the tools.'],
+  postfach: ['[--help]', 'Team inbox for AI assistants: read, send, wait.'],
+  publish: ['[--title <title>] [--public]', 'Publishes a Brain snapshot.'],
+  refer: ['Shows your referral link.'],
+  secret: ['init|pubkey|register|seal|open-to-env', 'Post-quantum encrypted .env sharing.'],
+  setup: ['[--instance-id <id>] [--api-url <url>] [--yes]', 'Guided setup: signs in, picks a Brain and writes your editor configs.'],
+  share: ['Shares your Brain statistics.'],
+  skills: ['sync [--target claude|agents|opencode] [--out <dir>] [--check]', 'Turns proven lessons into agent skills.'],
+  'startwissen-import': ['Internal: background import of the git history.'],
+  status: ['Shows the connection status.'],
+  'tool-specs': ['[--format openapi|anthropic|openai]', 'Prints the tool definitions.'],
+  uninstall: ['[--dry-run] [--yes] [--global] [--project-dir <path>]', 'Removes what init, setup and autopilot wrote.'],
+  upgrade: ['Shows how to upgrade your plan.'],
+};
+
+/**
+ * Hilfetext, wenn hinter einem bekannten Befehl `--help` oder `-h` steht, sonst null.
+ * Nach `--` gehoeren die Argumente einem fremden Programm.
+ */
+export function befehlsHilfe(argv: readonly string[]): string | null {
+  const [befehl, ...rest] = argv;
+  if (!befehl || !Object.prototype.hasOwnProperty.call(BEFEHL_HILFE, befehl)) return null;
+  const ende = rest.indexOf('--');
+  if (!(ende === -1 ? rest : rest.slice(0, ende)).some((a) => a === '--help' || a === '-h')) return null;
+  const zeilen = BEFEHL_HILFE[befehl]!;
+  const aufruf = zeilen.length > 1 ? ` ${zeilen[0]}` : '';
+  return `Usage: npx @cachly-dev/mcp-server@latest ${befehl}${aufruf}\n\n${zeilen[zeilen.length - 1]}\nNothing was changed.\n`;
+}
+
+/** `--instance-id <id>` oder `--instance-id=<id>`. undefined: kein Schalter. '': Schalter ohne Wert. */
+export function instanzAusArgumenten(argv: readonly string[]): string | undefined {
+  const gleich = argv.find((a) => a.startsWith('--instance-id='));
+  if (gleich !== undefined) return gleich.slice('--instance-id='.length);
+  return argv.includes('--instance-id') ? (leseFlag(argv, 'instance-id') ?? '') : undefined;
+}

@@ -103,7 +103,7 @@ describe('der ganze Weg: learn_from_attempts -> Bestand -> Einblendung', () => {
     const antwort = await handleBrainTool('learn_from_attempts', { instance_id: id, ...RICHTIGE },
       async () => redis as unknown as Redis,
       async () => ({ ok: false, status: 503, json: async () => ({}) }) as unknown as Response);
-    expect(antwort).not.toMatch(/Nothing was stored|Nicht gespeichert/);
+    expect(antwort).not.toMatch(/Nothing was stored|Not saved/);
     expect(await redis.get(`cachly:lesson:best:${RICHTIGE.topic}`)).toBeTruthy();
 
     const nachher = await holeBestand(cfgFuer(id), { fetchFn: keinNetz });

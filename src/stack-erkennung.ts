@@ -88,9 +88,11 @@ export function erkenneProjektStack(workspaceDir: string): ErkannterStack | null
     const meine = pakete.filter((p) => p[1] === bester);
     const tags = new Set(meine.map((p) => p[2]));
     const korpus = STARTER_STACKS[bester];
-    const passend = korpus.filter((l) => l.tags.some((t) => tags.has(t)) || [...tags].some((t) => l.topic.startsWith(t + ':')));
-    const rest = korpus.filter((l) => !passend.includes(l));
-    const vorschau = [...passend, ...rest].filter((l) => /https:\/\/github\.com\//.test(l.ctx ?? '')).slice(0, 3);
+    // Nur Lektionen ueber ein erkanntes Paket (Themen-Anfang "vite:", "TypeScript:", ...).
+    // Die Stack-Etiketten (typescript, go, ...) taugen nicht: alle Lektionen des Stacks
+    // tragen sie, ein Projekt ohne Vite bekam so Vite-Warnungen.
+    const passend = korpus.filter((l) => tags.has(l.topic.split(':')[0]!.toLowerCase()));
+    const vorschau = passend.filter((l) => /https:\/\/github\.com\//.test(l.ctx ?? '')).slice(0, 3);
     return { stack: bester, pakete: meine.map((p) => p[0]), vorschau };
   } catch {
     return null;
@@ -106,8 +108,8 @@ export function prLink(l: StarterLesson): string {
 export function stackVaccineBlock(e: ErkannterStack | null, anzahl = 2): string {
   if (!e) return '';
   const zeilen = [
-    `🧬 **Stack Vaccine** — erkannt: ${e.pakete.join(', ')} (${e.stack})`,
-    '   Verifizierter Korpus: 499,183 merged-PR lessons across 3,350 open-source projects · 1,127 security fixes',
+    `🧬 **Stack Vaccine**: detected: ${e.pakete.join(', ')} (${e.stack})`,
+    '   Verified corpus: 499,183 merged-PR lessons across 3,350 open-source projects · 1,127 security fixes',
   ];
   for (const l of e.vorschau.slice(0, anzahl)) {
     zeilen.push(`   ⚠️ \`${l.topic}\` — ${l.what_failed.slice(0, 110)} → ${prLink(l)}`);

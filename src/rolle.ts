@@ -282,11 +282,11 @@ export function zugangNichtVerfuegbarText(brainName: string, grund?: string): st
 // ── Der Satz statt NOPERM ────────────────────────────────────────────────
 
 /** Der Anfang des Satzes; daran erkennt der Server, ob er schon dasteht. */
-export const SCHREIBVERBOT_ANFANG = 'Das darf nur der Besitzer oder ein Admin.';
+export const SCHREIBVERBOT_ANFANG = 'Only the owner or an admin may do this.';
 
 /** Der Satz, den die KI statt `NOPERM` bekommt (Bauplan A5). */
 export function schreibverbotText(rolle: string): string {
-  return `${SCHREIBVERBOT_ANFANG} Deine Rolle: ${rolle}.`;
+  return `${SCHREIBVERBOT_ANFANG} Your role: ${rolle}.`;
 }
 
 /** Ein Schreibbefehl, den der Speicher abgewiesen hat, als Satz. */
@@ -333,8 +333,8 @@ export async function imWerkzeugLauf<T>(fn: () => Promise<T>): Promise<{ ergebni
  */
 export function mitAbweisungsHinweis(text: string, abgewiesen: number, rolle = 'contributor'): string {
   if (abgewiesen <= 0 || text.includes(SCHREIBVERBOT_ANFANG)) return text;
-  const was = abgewiesen === 1 ? '1 Schreibbefehl' : `${abgewiesen} Schreibbefehle`;
-  return `${text}\n\n🔒 ${schreibverbotText(rolle)} Nicht gespeichert: ${was} dieses Aufrufs.`;
+  const was = abgewiesen === 1 ? '1 write command' : `${abgewiesen} write commands`;
+  return `${text}\n\n🔒 ${schreibverbotText(rolle)} Not saved: ${was} of this call.`;
 }
 
 // ── Die Huelle um den Redis-Client ───────────────────────────────────────
@@ -482,24 +482,24 @@ export async function lerneUeberApi(
     const f = apiFehler(e);
     if (f.status === 403 && f.code === 'group_forbidden') {
       return [
-        `🔒 Du bist nicht Mitglied der Gruppe \`${anfrage.group ?? ''}\`. Nichts wurde gespeichert.`,
-        `Gruppen setzt der Besitzer oder ein Admin unter ${ROLLEN_SEITE}.`,
+        `🔒 You are not a member of the group \`${anfrage.group ?? ''}\`. Nothing was saved.`,
+        `The owner or an admin manages groups at ${ROLLEN_SEITE}.`,
       ].join('\n');
     }
     if (f.status === 409 && f.code === 'outcome_change_foreign') {
       return ergebniswechselText(anfrage.topic, f.gespeichert ?? 'unknown', anfrage.outcome, f.von ?? 'another writer');
     }
     if (f.status === 409 && f.code === 'topic_exists_team') {
-      return `⚠️ Nicht gespeichert: Das Thema \`${anfrage.topic}\` gibt es schon als Team-Lektion. Bitte einen anderen Namen waehlen.`;
+      return `⚠️ Not saved: the topic \`${anfrage.topic}\` already exists as a team lesson. Please pick another name.`;
     }
     if (f.status === 403) {
       const r = rolleAusFehler(e, rolle);
       return [
-        `🔒 Deine Rolle (${r}) darf in diesem Brain keine Lektionen speichern. Nichts wurde gespeichert.`,
-        `Rollen setzt der Besitzer oder ein Admin unter ${ROLLEN_SEITE}.`,
+        `🔒 Your role (${r}) may not store lessons in this Brain. Nothing was saved.`,
+        `The owner or an admin manages roles at ${ROLLEN_SEITE}.`,
       ].join('\n');
     }
-    return `⚠️ Nicht gespeichert: Die API hat \`${anfrage.topic}\` nicht angenommen (${fehlerText(e)}). Bitte noch einmal versuchen.`;
+    return `⚠️ Not saved: the API did not accept \`${anfrage.topic}\` (${fehlerText(e)}). Please try again.`;
   }
   const thema = antwort?.topic || anfrage.topic;
   if (antwort?.proposed) {
@@ -547,14 +547,14 @@ export async function bestaetigeUeberApi(
     const f = apiFehler(e);
     if (f.status === 403) {
       return [
-        `🔒 Bestaetigen duerfen nur reviewer und admin. Deine Rolle: ${rolleAusFehler(e, rolle)}. Nichts wurde geaendert.`,
-        `Rollen setzt der Besitzer oder ein Admin unter ${ROLLEN_SEITE}.`,
+        `🔒 Only reviewers and admins may confirm. Your role: ${rolleAusFehler(e, rolle)}. Nothing was changed.`,
+        `The owner or an admin manages roles at ${ROLLEN_SEITE}.`,
       ].join('\n');
     }
     if (f.status === 404) {
       return `📭 No best-solution lesson found for \`${anfrage.topic}\`.\n\nA lesson must exist (store one with \`team_learn\` / \`learn_from_attempts\`) before it can be confirmed.`;
     }
-    return `⚠️ Nicht bestaetigt: Die API hat \`${anfrage.topic}\` nicht angenommen (${fehlerText(e)}).`;
+    return `⚠️ Not confirmed: the API did not accept \`${anfrage.topic}\` (${fehlerText(e)}).`;
   }
 }
 

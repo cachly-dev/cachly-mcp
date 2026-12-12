@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './cli-hilfe-vorab.js';
 import { setzeClientKennung } from './herkunft.js';
 import { jwtExpiryMs, checkJwt, handleApiError, diagnoseAuth, planAuthHeal,
          readClientCredentialsFromEnv, buildClientCredentialsBody, clientCredentialsTokenUrl } from './auth.js';
@@ -142,6 +143,12 @@ function cliSchluessel(): string {
   return JWT || resolveApiKey() || '';
 }
 function cliInstanz(): string {
+  const wunsch = instanzAusArgumenten(process.argv.slice(3));
+  if (wunsch === '') {
+    console.log('\nMissing value for --instance-id. Nothing was written.\n');
+    process.exit(1);
+  }
+  if (wunsch) return wunsch;
   return echterWert(process.env.CACHLY_BRAIN_INSTANCE_ID) || readInstanceId() || '';
 }
 // Timestamp of last failed fetch — retries after 30 s (not permanently blocked).
@@ -1169,7 +1176,7 @@ import {
   globaleMcpDatei, globalerEditorDa, antigravityDa, grokDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
 import { SKILLS_ZEILE } from './konto-bruecke.js';
-import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
+import { instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
 // Die Gleichheitstests in web, sdk/vscode und sdk/intellij lesen die Funktion dort.
 export { buildClaudeMdBlock };
