@@ -2,6 +2,7 @@ import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { erkenneProjektStack, stackVaccineBlock, trialClaimBlock } from '../stack-erkennung.js';
+import { uebernahmeNotiz } from '../konto-bruecke.js';
 import { resolveApiKey } from '../credentials.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
@@ -2368,6 +2369,8 @@ async function handleBrainToolInner(
         // Was zur Reparatur gehoerte (rueckfall.ts dazuHinweis): nur, wenn
         // die belegte Dateisorte unter den genannten Dateien fehlt.
         dazuHinweis({ outcome, topic, what_worked, what_failed, file_paths }),
+        // Ganz am Ende: Solange der Test-Schluessel gilt, haengt das Brain an keinem Konto.
+        uebernahmeNotiz(resolveApiKey()),
       ].filter(l => l !== '').join('\n');
     }
 

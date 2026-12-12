@@ -23,6 +23,7 @@ import {
   alsMitgliedsSpeicher, apiFehler, CODE_ZUGANG_NICHT_VERFUEGBAR, merkeVollenZugang, zugangNichtVerfuegbarText,
 } from './rolle.js';
 import { raeumeAusAuskunft, type Raeume } from './raeume.js';
+import { rettungsZeilen } from './konto-bruecke.js';
 
 export interface Anmeldung {
   /** Eigener Benutzer eines Mitglieds (m-<16 hex>); fehlt bei Besitzer und Admin. */
@@ -57,9 +58,10 @@ export async function holeVerbindungsAuskunft(
     // If the connection endpoint fails and the instance has a password, we cannot connect.
     // Surface the error so the user knows why Redis auth will fail rather than getting a cryptic NOAUTH.
     const msg = connErr instanceof Error ? connErr.message : String(connErr);
+    // Eine 401 traegt die Abhilfe schon im Text (auth.ts) — nicht ueberschreiben.
+    if (f.status === 401) throw connErr;
     if (msg.includes('401') || msg.includes('403') || msg.includes('Unauthorized')) {
-      throw new McpError(ErrorCode.InvalidRequest,
-        `API key rejected — run \`cachly setup\` to refresh your credentials.`);
+      throw new McpError(ErrorCode.InvalidRequest, `API key rejected.\n\n${rettungsZeilen()}`);
     }
     // Other failures (timeout, 500): proceed without password, Redis will surface NOAUTH if needed
     return undefined;

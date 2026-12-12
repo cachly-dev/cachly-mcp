@@ -136,8 +136,8 @@ describe('handleApiError', () => {
     );
   });
 
-  it('includes the cachly.dev/setup-ai link for 401 errors', () => {
-    expect(() => handleApiError(401, 'Unauthorized')).toThrowError(
+  it('includes the cachly.dev/setup-ai link for 401 errors on the hosted server', () => {
+    expect(() => handleApiError(401, 'Unauthorized', 'unknown_key', true)).toThrowError(
       expect.objectContaining({ message: expect.stringContaining('cachly.dev/setup-ai') }),
     );
   });

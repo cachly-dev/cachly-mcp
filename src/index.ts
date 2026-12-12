@@ -1140,7 +1140,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
     const detail = (body as { error?: string }).error ?? res.statusText;
     // Stufe 2: Status und Code der Antwort (z. B. 409 member_access_unavailable,
     // 403 role_viewer) reisen am Fehler mit (rolle.ts, apiFehler).
-    try { handleApiError(res.status, detail); } catch (e) { throw markiereApiFehler(e, res.status, body); }
+    const reason = (body as { reason?: string }).reason;
+    try { handleApiError(res.status, detail, reason, istMehrmandant()); } catch (e) { throw markiereApiFehler(e, res.status, body); }
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -1167,6 +1168,7 @@ import {
   CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END, EDITOR_FILES, ANWEISUNGS_DATEIEN, buildClaudeMdBlock, setzeAnweisungsblock, sollSchreiben, type SchreibErgebnis,
   globaleMcpDatei, globalerEditorDa, antigravityDa, grokDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
+import { SKILLS_ZEILE } from './konto-bruecke.js';
 import { klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
 // Die Gleichheitstests in web, sdk/vscode und sdk/intellij lesen die Funktion dort.
@@ -5913,6 +5915,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   console.log('   Your AI should call the cachly tool smart_recall and answer from your Brain.\n');
   console.log(`   Dashboard: ${cachlyUrl(`/instances/${instance.id}`, cliSource)}`);
   console.log(`   Step-by-step guide: ${cachlyUrl('/docs/setup', cliSource)}\n`);
+  if (_isAutopilotCli) console.log(`${SKILLS_ZEILE}\n`);
 
   rl.close();
   // Give the fire-and-forget telemetry a moment to flush before exit.

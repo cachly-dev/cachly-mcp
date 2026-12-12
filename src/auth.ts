@@ -1,5 +1,6 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { cachlyUrl } from './cachly-url.js';
+import { rettungsZeilen } from './konto-bruecke.js';
 
 export function jwtExpiryMs(token: string): number | null {
   try {
@@ -171,7 +172,16 @@ export function clientCredentialsTokenUrl(c: ClientCredentials): string {
   return `${c.authBase ?? DEFAULT_AUTH_BASE}/token`;
 }
 
-export function handleApiError(status: number, detail: string): never {
+export function handleApiError(status: number, detail: string, reason?: string, gehostet = false): never {
+  // Lokal: zwei Zeilen zum Kopieren (konto-bruecke.ts). Im gehosteten Server (HTTP)
+  // hilft ein npx-Befehl nicht, dort bleibt der Web-Text.
+  const abgewiesen = status === 401 || (status === 403 && reason === 'key_management_needs_login');
+  if (abgewiesen && !gehostet) {
+    throw new McpError(
+      ErrorCode.InvalidRequest,
+      `${status === 401 ? 'Authentication failed (401)' : 'Access denied (403)'}: ${detail}\n\n${rettungsZeilen(reason)}`,
+    );
+  }
   if (status === 401) {
     throw new McpError(
       ErrorCode.InvalidRequest,

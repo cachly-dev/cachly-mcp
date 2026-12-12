@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.43] - 2026-12-12 - *"A rejected key now says how to get back in."*
+
+- A `401` (unknown, revoked or expired key) and `403 key_management_needs_login` now end with two lines to copy: the `autopilot` command and where your Brains are. Before, one path told you to run `cachly setup`, a command this package does not have.
+- While you work on a trial key, every saved lesson ends with one line: the `claim` command that moves the Brain into your own account.
+- The trial notice in `session_start` now names `claim` too. The web page it linked to before could not link the local test key.
+- `autopilot` ends with a link to the agent skills: https://github.com/cachly-dev/skills
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.42] - 2026-12-12 - *"Your lessons as an Open Knowledge Format folder."*
 
 - New: `okf export [--dir .okf] [--include-superseded] [--include-private]` writes one Markdown file per lesson (`type: lesson`) plus `index.md`. Superseded, private, group and flagged lessons stay out by default; keys and personal data of known formats are redacted.

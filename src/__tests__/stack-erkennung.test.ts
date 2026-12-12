@@ -69,7 +69,7 @@ describe('Trial-Claim und Vaccine-Block', () => {
     const t = trialClaimBlock('cky_trial_x', 3);
     expect(t).toContain('Unlinked Trial Brain');
     expect(t).toContain('3 lessons');
-    expect(t).toContain('https://cachly.dev/setup-ai');
+    expect(t).toContain('npx @cachly-dev/mcp-server@latest claim');
     expect(t).toContain('https://cachly.dev/stack-vaccine');
     expect(t.toLowerCase()).not.toMatch(/delet|gelöscht|geloescht/);
     expect(trialClaimBlock('cky_live_x', 3)).toBe('');
