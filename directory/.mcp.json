@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cachly": {
+      "type": "http",
+      "url": "https://mcp.cachly.dev/mcp"
+    }
+  }
+}
