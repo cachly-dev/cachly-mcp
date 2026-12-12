@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "cachly-brain",
+  "displayName": "cachly",
+  "description": "Eight skills that give your coding agent a memory: recall what your team already learned, plan against known pitfalls, hand work over between agents and keep the lessons. Uses the hosted cachly MCP server in the EU; you sign in once.",
+  "author": {
+    "name": "cachly",
+    "url": "https://cachly.dev"
+  },
+  "homepage": "https://cachly.dev/docs/mcp",
+  "repository": "https://github.com/cachly-dev/skills",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://cachly.dev/legal/privacy",
+  "keywords": [
+    "mcp",
+    "brain",
+    "recall",
+    "context",
+    "lessons",
+    "knowledge-graph",
+    "agent-inbox",
+    "post-quantum",
+    "jira",
+    "confluence",
+    "obsidian"
+  ]
+}
