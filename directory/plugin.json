@@ -11,6 +11,9 @@
   "repository": "https://github.com/cachly-dev/skills",
   "license": "MIT",
   "privacyPolicyUrl": "https://cachly.dev/legal/privacy",
+  "termsOfServiceUrl": "https://cachly.dev/legal/terms",
+  "supportUrl": "https://cachly.dev/support",
+  "documentationUrl": "https://cachly.dev/docs/mcp",
   "keywords": [
     "mcp",
     "brain",
