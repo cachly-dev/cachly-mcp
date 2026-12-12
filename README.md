@@ -104,10 +104,13 @@ rule file. You can also add the server by hand (see [Manual Setup](#manual-setup
 
 ## Agent Skills in the plugin
 
-The plugin carries four Agent Skills in `skills/`. Claude loads a skill only when its description matches the task.
+The plugin carries seven Agent Skills in `skills/`, also installable in other agents with `npx skills@latest add cachly-dev/skills`. Claude loads a skill only when its description matches the task.
 
 | Skill | What it does |
 |-------|--------------|
+| `grill-with-brain` | Before code: ask about design and edge cases with the team's known pitfalls, then store the agreed terms and decisions. |
+| `okf-knowledge-sync` | Export lessons as an Open Knowledge Format folder and import such folders (`okf export` / `okf import`). |
+| `cross-agent-handoff` | Hand unfinished work to another AI tool through the Brain. |
 | `cachly-first-ten-minutes` | From a fresh install to the first lesson: seed from git history, recall for the current task, save the first fix. |
 | `cachly-debug-with-history` | Look up earlier causes and fixes (`causal_trace`, `recall_best_solution`) before debugging, then record the result. |
 | `cachly-team-memory` | Share lessons with author names, onboard a teammate, hand work to the next session. Team Brains need the Team plan ([pricing](https://cachly.dev/pricing?utm_source=claude-skill&utm_medium=plugin&utm_campaign=readme)). |
@@ -450,6 +453,8 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 
 | Your data | |
 |---|---|
+| `okf export [--dir .okf]` | Lessons as an Open Knowledge Format folder: one Markdown file each plus `index.md`; superseded, private and group lessons stay out |
+| `okf import [--dir .okf]` | Save such a folder into the Brain; existing topics stay unless `--update` |
 | `export` | Write every lesson to `lessons.md` and `lessons.jsonl` |
 | `skills sync` | Write proven team lessons and the approved skills from your dashboard as `SKILL.md` files into your repo (see below) |
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |

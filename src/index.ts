@@ -3309,6 +3309,35 @@ if (process.argv[2] === 'export') {
   process.exit(0);
 }
 
+// ── CLI: cachly-mcp okf export | import ──────────────────────────────────────────
+// Lektionen als Open-Knowledge-Format-Buendel (okf.ts). Kein MCP-Werkzeug.
+
+if (process.argv[2] === 'okf') {
+  const apiKey = cliSchluessel();
+  const instanceId = cliInstanz();
+  if (!apiKey || !instanceId) {
+    console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
+    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    process.exit(1);
+  }
+  const { okfKommando } = await import('./okf.js');
+  process.exit(await okfKommando(process.argv.slice(3), {
+    holeLektionen: async () => {
+      const res = await fetch(`${API_URL}/api/v1/instances/${instanceId}/export`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!res.ok) throw new Error(`export HTTP ${res.status}`);
+      const dump = await res.json() as { lessons?: unknown[]; complete?: boolean; note?: string };
+      const lektionen = dump.lessons ?? [];
+      return dump.complete === false
+        ? { lektionen, unvollstaendig: dump.note ?? 'the server reported an incomplete read' }
+        : { lektionen };
+    },
+    speichere: (args) => handleTool('learn_from_attempts', { instance_id: instanceId, ...args }),
+  }));
+}
+
 // ── CLI: cachly-mcp skills sync ───────────────────────────────────────────────────
 // Usage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents] [--out DIR]
 //        [--dry-run] [--check] [--min-lessons N] [--max-lessons N]
@@ -4430,6 +4459,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   console.log('  \x1b[1mYour data:\x1b[0m');
   zeile('export', 'Write your lessons to disk (md / jsonl)');
   zeile('skills sync', 'Write team lessons as SKILL.md files (--check for CI)');
+  zeile('okf export | import', 'Lessons as an Open Knowledge Format bundle (.okf/)');
   zeile('index [dir]', 'Index a project into the Brain (CI)');
   zeile('learn-git [repo]', 'Learn lessons from recent commits (CI)');
   console.log('  \x1b[1mTeam & sharing:\x1b[0m');

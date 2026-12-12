@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.42] - 2026-12-12 - *"Your lessons as an Open Knowledge Format folder."*
+
+- New: `okf export [--dir .okf] [--include-superseded] [--include-private]` writes one Markdown file per lesson (`type: lesson`) plus `index.md`. Superseded, private, group and flagged lessons stay out by default; keys and personal data of known formats are redacted.
+- New: `okf import [--dir .okf] [--update] [--dry-run]` saves such a folder. Existing topics stay unless `--update` is given.
+- Three new skills: `grill-with-brain`, `okf-knowledge-sync`, `cross-agent-handoff`. The skills are mirrored to `cachly-dev/skills`.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.41] - 2026-12-11 - *"The first answer comes in under 2 seconds."*
 
 - The first `smart_recall` after `session_start` answered in 33 s on a large brain (3,344 entries). Measured on the same brain, it now answers in 1.7 to 2.0 s when the agent reads its briefing for a few seconds first.
