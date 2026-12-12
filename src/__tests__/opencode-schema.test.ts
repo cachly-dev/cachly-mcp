@@ -144,6 +144,7 @@ const DOKU = [
   'sdk/mcp/README.md',
   'web/app/docs/setup/page.tsx',
   'web/app/docs/mcp/page.tsx',
+  'web/app/(marketing)/blog/opencode-claude-code-shared-memory-omarchy/page.tsx',
 ];
 function beispiele(text: string): string[] {
   const bloecke = [...text.matchAll(/```json\n([\s\S]*?)```/g), ...text.matchAll(/=\s*`(\{[\s\S]*?\})`;/g)].map((m) => m[1]);
