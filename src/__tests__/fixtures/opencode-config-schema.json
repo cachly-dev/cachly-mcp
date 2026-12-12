@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opencode.ai/config.json",
+  "$comment": "Auszug aus https://opencode.ai/config.json, geladen 12.12.2026 (opencode-ai 1.19.6 ist latest auf npm). Nur $schema und mcp sind vollstaendig; alle anderen Felder stehen als {} da, damit ein unbekanntes Feld auffaellt. Neu laden: siehe opencode-schema.test.ts.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON schema reference for configuration validation"
+    },
+    "shell": {},
+    "model": {},
+    "default_agent": {},
+    "update": {},
+    "share": {},
+    "enterprise": {},
+    "username": {},
+    "timezone": {},
+    "automations": {},
+    "permissions": {},
+    "policies": {},
+    "agents": {},
+    "snapshots": {},
+    "watcher": {},
+    "formatter": {},
+    "lsp": {},
+    "media": {},
+    "tool_output": {},
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "timeout": {
+          "type": "object",
+          "properties": {
+            "startup": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            "catalog": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            "execution": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "servers": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mcp.LocalConfigEncoded"
+              },
+              {
+                "$ref": "#/$defs/Mcp.RemoteConfigEncoded"
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/McpLocalConfig"
+              },
+              {
+                "$ref": "#/$defs/McpRemoteConfig"
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "deprecated": true
+      },
+      "description": "MCP server configuration"
+    },
+    "compaction": {},
+    "skills": {},
+    "commands": {},
+    "instructions": {},
+    "references": {},
+    "websearch": {},
+    "plugins": {},
+    "worktree": {},
+    "warming": {},
+    "providers": {},
+    "identities": {},
+    "experimental": {},
+    "logLevel": {},
+    "server": {},
+    "command": {},
+    "reference": {},
+    "snapshot": {},
+    "plugin": {},
+    "autoshare": {},
+    "autoupdate": {},
+    "disabled_providers": {},
+    "enabled_providers": {},
+    "small_model": {},
+    "subagent_depth": {},
+    "mode": {},
+    "agent": {},
+    "provider": {},
+    "layout": {},
+    "permission": {},
+    "tools": {},
+    "attachment": {}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "McpLocalConfig": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "local"
+          ],
+          "description": "Type of MCP server connection"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Command and arguments to run the MCP server"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Working directory for the MCP server process. Relative paths resolve from the workspace directory."
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables to set when running the MCP server"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable or disable the MCP server on startup"
+        },
+        "timeout": {
+          "exclusiveMinimum": 0,
+          "type": "integer",
+          "maximum": 9007199254740991,
+          "description": "Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified."
+        }
+      },
+      "required": [
+        "type",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "McpRemoteConfig": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "remote"
+          ],
+          "description": "Type of MCP server connection"
+        },
+        "url": {
+          "type": "string",
+          "description": "URL of the remote MCP server"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable or disable the MCP server on startup"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers to send with the request"
+        },
+        "oauth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpOAuthConfig"
+            },
+            {
+              "type": "boolean",
+              "enum": [
+                false
+              ]
+            }
+          ],
+          "description": "OAuth authentication configuration for the MCP server. Set to false to disable OAuth auto-detection."
+        },
+        "timeout": {
+          "exclusiveMinimum": 0,
+          "type": "integer",
+          "maximum": 9007199254740991,
+          "description": "Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified."
+        }
+      },
+      "required": [
+        "type",
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "McpOAuthConfig": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "description": "OAuth client ID. If not provided, dynamic client registration (RFC 7591) will be attempted."
+        },
+        "clientSecret": {
+          "type": "string",
+          "description": "OAuth client secret (if required by the authorization server)"
+        },
+        "scope": {
+          "type": "string",
+          "description": "OAuth scopes to request during authorization"
+        },
+        "callbackPort": {
+          "minimum": 1,
+          "maximum": 65535,
+          "type": "integer",
+          "description": "Port for the local OAuth callback server (default: 19876). Shorthand for redirectUri when only the port needs changing. Ignored if redirectUri is set."
+        },
+        "redirectUri": {
+          "type": "string",
+          "description": "OAuth redirect URI (default: http://127.0.0.1:19876/mcp/oauth/callback)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "Mcp.Protocol": {
+      "type": "string",
+      "enum": [
+        "legacy",
+        "auto",
+        "2026-07-28"
+      ],
+      "description": "MCP protocol negotiation. \"auto\" (default) probes for the 2026-07-28 revision and falls back to legacy when the server does not support it. \"legacy\" opens with the initialize handshake and speaks protocol revisions up to 2025-11-25. \"2026-07-28\" requires that revision and fails otherwise."
+    },
+    "Mcp.LocalConfigEncoded": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "local"
+          ]
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "codemode": {
+          "type": "boolean"
+        },
+        "timeout": {
+          "type": "object",
+          "properties": {
+            "startup": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            "catalog": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            "execution": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "protocol": {
+          "$ref": "#/$defs/Mcp.Protocol"
+        },
+        "pool": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "Mcp.RemoteConfigEncoded": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "remote"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "oauth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mcp.OAuthConfigEncoded"
+            },
+            {
+              "type": "boolean",
+              "enum": [
+                false
+              ]
+            }
+          ]
+        },
+        "identity": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "codemode": {
+          "type": "boolean"
+        },
+        "timeout": {
+          "type": "object",
+          "properties": {
+            "startup": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            "catalog": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            },
+            "execution": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "protocol": {
+          "$ref": "#/$defs/Mcp.Protocol"
+        },
+        "pool": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "Mcp.OAuthConfigEncoded": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "client_secret": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "callback_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "redirect_uri": {
+          "type": "string"
+        },
+        "auth_server_metadata_url": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

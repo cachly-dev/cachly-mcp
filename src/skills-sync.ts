@@ -455,3 +455,17 @@ export async function wendePromptSkillsAn(
     drift: aenderungen.some((a) => a.art === 'neu' || a.art === 'geaendert' || a.art === 'entfernt'),
   };
 }
+
+/**
+ * OpenCode liest Skills aus `.opencode/skills`, `.claude/skills` UND
+ * `.agents/skills` (gemessen mit OpenCode 1.19.6, `opencode debug skill`). Liegt
+ * derselbe Name in zwei Ordnern, schreibt OpenCode "duplicate skill name" ins
+ * Protokoll und nimmt nur eine Fassung. Gibt fuer jeden eigenen Namen im
+ * Zielordner die anderen Ordner zurueck, in denen er auch liegt.
+ */
+export function doppelteSkillOrdner(wurzel: string, ziel: SkillZiel, namen: string[]): { name: string; auchIn: string[] }[] {
+  const andere = (Object.keys(ZIEL_ORDNER) as SkillZiel[]).filter((z) => z !== ziel);
+  return namen
+    .map((name) => ({ name, auchIn: andere.map((z) => ZIEL_ORDNER[z]).filter((o) => existsSync(join(wurzel, o, name, 'SKILL.md'))) }))
+    .filter((d) => d.auchIn.length > 0);
+}

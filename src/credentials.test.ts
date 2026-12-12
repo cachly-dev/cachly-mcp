@@ -26,6 +26,15 @@ describe('Ein nicht ersetzter Platzhalter ist kein Schluessel', () => {
     expect(istPlatzhalter('${}')).toBe(true);
   });
 
+  it('erkennt auch {env:…}, {file:…}, $NAME und %NAME% (OpenCode, Shell, Windows)', () => {
+    // OpenCode ersetzt nur {env:NAME}. Steht in opencode.json "$CACHLY_JWT",
+    // kommt genau dieser Text an. Gegenprobe 12.12.2026: vorher alle vier false.
+    expect(istPlatzhalter('{env:CACHLY_JWT}')).toBe(true);
+    expect(istPlatzhalter('{file:~/.cachly/key}')).toBe(true);
+    expect(istPlatzhalter('$CACHLY_JWT')).toBe(true);
+    expect(istPlatzhalter('%CACHLY_JWT%')).toBe(true);
+  });
+
   it('haelt einen echten Schluessel NICHT fuer einen Platzhalter', () => {
     // Der teure Fehler waere anders herum: einen gueltigen Schluessel
     // wegzuwerfen, weil das Muster zu gierig ist.
@@ -36,6 +45,9 @@ describe('Ein nicht ersetzter Platzhalter ist kein Schluessel', () => {
       '${nicht am Ende',
       'text ${mittendrin} text',
       'a${b}',
+      'cky_live_$abc',
+      '{"kein":"verweis"}',
+      '%nur-am-anfang',
     ]) {
       expect(istPlatzhalter(echt), echt).toBe(false);
     }

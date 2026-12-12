@@ -402,6 +402,17 @@ describe('plane und fuehreAus: ein Projekt mit allem, was cachly schreibt', () =
     expect(Object.values(nachher).some((t) => t.includes('cachly-brain-start') || t.includes('cachly-ambient-'))).toBe(false);
   });
 
+  it('OpenCode global: auch unter $XDG_CONFIG_HOME/opencode gemeldet, wie OpenCode selbst sucht', () => {
+    // Beleg 12.12.2026: `opencode debug paths` (1.19.6, Windows) zeigt config =
+    // $XDG_CONFIG_HOME/opencode, sonst ~/.config/opencode. Vorher sah uninstall nur ~/.config.
+    const d = tmp();
+    const xdg = join(d, '_xdg');
+    vi.stubEnv('XDG_CONFIG_HOME', xdg);
+    const datei = schreibe(xdg, 'opencode/opencode.json', JSON.stringify({ mcp: { cachly: { type: 'local', command: ['npx', '-y', '@cachly-dev/mcp-server@latest'] } } }));
+    const plan = plane({ projekt: d, heim: join(d, '_heim'), tmp: join(d, '_tmp') });
+    expect(plan.funde.filter((f) => f.pfad === datei).map((f) => f.aktion)).toEqual(['melden']);
+  });
+
   it('der Plan nennt jede Fundstelle mit ihrer Aktion', async () => {
     const d = tmp();
     await richteEin(d);

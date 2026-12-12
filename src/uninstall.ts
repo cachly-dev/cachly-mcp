@@ -634,8 +634,10 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
   const heim = { heim: o.heim, plattform: process.platform, appData: process.env.APPDATA };
   const fremde = [join(o.heim, '.cursor', 'mcp.json'), globaleMcpDatei('windsurf', heim)!, globaleMcpDatei('cline', heim)!];
   // OpenCodes globale Datei schreibt cachly nicht; ein Eintrag dort wird nur gemeldet.
-  for (const n of ['opencode.json', 'opencode.jsonc']) {
-    const pfad = join(o.heim, '.config', 'opencode', n);
+  // OpenCode sucht unter $XDG_CONFIG_HOME/opencode, sonst ~/.config/opencode, auch
+  // unter Windows (`opencode debug paths`, 1.19.6). Beide Orte, ohne doppelte Meldung.
+  const ocOrdner = [...new Set([process.env.XDG_CONFIG_HOME, join(o.heim, '.config')].filter((x): x is string => !!x).map((x) => resolve(x, 'opencode')))];
+  for (const pfad of ocOrdner.flatMap((ordner) => ['opencode.json', 'opencode.jsonc'].map((n) => join(ordner, n)))) {
     if (liesDatei(pfad)?.includes('cachly-dev/mcp-server')) {
       plan.funde.push({ stufe: 'global', aktion: 'melden', pfad, was: 'has a "cachly" server entry that cachly did not write there. Remove it by hand.' });
     }

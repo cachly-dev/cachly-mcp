@@ -1237,7 +1237,7 @@ import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
-import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills } from './skills-sync.js';
+import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills, doppelteSkillOrdner } from './skills-sync.js';
 import { installOpencodeMcp, opencodeDa, opencodeSchnipsel, OPENCODE_DATEIEN } from './opencode.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
@@ -3393,6 +3393,10 @@ if (process.argv[2] === 'skills') {
     console.log(`\n🧩 skills sync (${ziel}): ${plan.skills.length} skill${plan.skills.length === 1 ? '' : 's'} planned, ${plan.ausgeschlossen.length} lesson${plan.ausgeschlossen.length === 1 ? '' : 's'} left out`);
     for (const a of erg.aenderungen) if (a.art !== 'gleich') console.log(`   ${a.art}: ${a.pfad}`);
     if (plan.zuWenig.length) console.log(`   too few lessons for: ${plan.zuWenig.join(', ')}`);
+    // OpenCode liest alle drei Ordner; ein Name in zweien ergibt dort "duplicate skill name".
+    for (const dop of doppelteSkillOrdner(wurzel, ziel, plan.skills.map((s) => s.name))) {
+      console.log(`   ⚠️  ${dop.name} is also in ${dop.auchIn.join(', ')}. OpenCode reads both folders and keeps only one copy: remove the other.`);
+    }
     const lektionenDrift = erg.drift;
     // B6: freigegebene Skills aus dem Dashboard. Scheitert nur dieser Teil, bleibt alles
     // Bestehende stehen (nichts wird als "verschwunden" geloescht).
@@ -6181,6 +6185,7 @@ if (process.argv[2] === 'doctor') {
     checkVectorCoverage,
     inspectAmbientHooks,
     checkHooks,
+    checkOpencode,
     checkLedger,
     renderDoctorReport,
     doctorExitCode,
@@ -6195,6 +6200,8 @@ if (process.argv[2] === 'doctor') {
     // Lektionen, monatelang unbemerkt) bekommt seinen doctor-Check.
     await checkVectorCoverage(API_URL, JWT, cliInstanz() || _defaultInstanceId),
     checkHooks(inspectAmbientHooks(process.cwd())),
+    // OpenCode: keine Hooks, darum zaehlt der Eintrag in opencode.json (nur wenn es eine gibt).
+    ...[checkOpencode(process.cwd())].filter((c): c is NonNullable<typeof c> => c !== null),
     checkLedger(await readLedger(), defaultLedgerPath()),
   ];
   // 05.12.2026: "Hooks ✅ wired for codex" hiess nicht, dass Codex sie ausfuehrt.

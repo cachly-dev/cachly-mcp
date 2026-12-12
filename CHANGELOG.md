@@ -7,6 +7,18 @@
 
 ---
 
+## [0.14.47] - 2026-12-12 - *"OpenCode checked against the real program."*
+
+- Tested with the real OpenCode 1.19.6 and the official schema `opencode.ai/config.json`. A new test checks every `opencode.json` that cachly writes or shows on cachly.dev against that schema.
+- `init --editor opencode` and `autopilot` keep a `cachly` entry where it already is. A file with both forms (`mcp.cachly` and `mcp.servers`) no longer gets a second entry.
+- Fields of the other form are translated (`enabled` and `disabled`, `timeout` as a number or as `{ startup }`). Fields OpenCode does not know are removed from the cachly entry.
+- `${CACHLY_JWT}`, `${env:CACHLY_JWT}` and `$CACHLY_JWT` become `{env:CACHLY_JWT}`. OpenCode only replaces that form; the others reached the server as plain text.
+- The server ignores a key that is still a placeholder (`{env:NAME}`, `{file:...}`, `$NAME`, `%NAME%`) and takes the key from `~/.cachly/credentials.json` instead of failing with 401.
+- `doctor` has an OpenCode line: missing entry, unknown fields, `${VAR}`, a key in the project file, a missing `timeout`, a switched off entry.
+- `skills sync` warns when a skill is in two folders. OpenCode reads `.opencode/skills`, `.claude/skills` and `.agents/skills` and keeps only one copy.
+- `uninstall` also finds the global OpenCode file under `$XDG_CONFIG_HOME/opencode`, where OpenCode looks first.
+- README and cachly.dev: the OpenCode examples carry `"timeout": 90000`. Without it OpenCode gives up on a start after 30 seconds.
+
 ## [0.14.46] - 2026-12-12 - *"agent-token-diet ships its own MIT license."*
 
 - `skills/agent-token-diet/LICENSE` holds the full MIT text. The skill always said `license: MIT`; now the file travels with the folder, also into the public mirror `cachly-dev/skills`. The skills README names the exception to the repository license (Apache-2.0).

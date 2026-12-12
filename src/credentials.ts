@@ -41,7 +41,13 @@ function defaultHome(): string {
  * soll. Also faellt der Platzhalter hier heraus, bevor ihn jemand benutzt.
  */
 export function istPlatzhalter(value: string): boolean {
-  return /^\$\{[^}]*\}$/.test(value.trim());
+  const w = value.trim();
+  // Auch die Formen anderer Programme, wenn sie nicht ersetzt wurden: OpenCode
+  // ersetzt nur {env:NAME}, also kaemen "$CACHLY_JWT" oder "%CACHLY_JWT%" als Text an.
+  return /^\$\{[^}]*\}$/.test(w)
+    || /^\{(?:env|file):[^}]+\}$/.test(w)
+    || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(w)
+    || /^%[A-Za-z_][A-Za-z0-9_]*%$/.test(w);
 }
 
 function nonEmpty(value: string | undefined | null): string | undefined {

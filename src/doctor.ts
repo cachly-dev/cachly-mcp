@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { AMBIENT_HOOK_VERSION } from './ambient-hooks.js';
 import { netBalance, type TurnRecord } from './ambient-recall.js';
 import { cachlyUrl } from './cachly-url.js';
+import { befundOpencode } from './opencode.js';
 
 export type DoctorStatus = 'ok' | 'warn' | 'fail';
 
@@ -313,6 +314,19 @@ export function inspectAmbientHooks(projectDir: string, claudeOrdner: string = c
 const AMBIENT_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'];
 
 /** Ambient hooks wired, scripts present, version current. */
+/**
+ * OpenCode hat keine Hook-Datei; was zaehlt, ist der MCP-Eintrag in opencode.json.
+ * null = kein OpenCode in diesem Projekt, dann keine Zeile.
+ */
+export function checkOpencode(projectDir: string, lies: (p: string) => string | null = liesText): DoctorCheck | null {
+  const b = befundOpencode(projectDir, lies);
+  return b ? { name: 'OpenCode', ...b } : null;
+}
+
+function liesText(pfad: string): string | null {
+  try { return existsSync(pfad) ? readFileSync(pfad, 'utf-8') : null; } catch { return null; }
+}
+
 export function checkHooks(inspection: HookInspection): DoctorCheck {
   if (!inspection.settingsExists || inspection.wiredEvents.length === 0) {
     const andere = inspection.editorHooks ?? [];

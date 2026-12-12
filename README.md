@@ -648,6 +648,7 @@ writes the config for every editor it finds.
       "type": "local",
       "command": ["npx", "-y", "@cachly-dev/mcp-server@latest"],
       "enabled": true,
+      "timeout": 90000,
       "environment": {
         "CACHLY_BRAIN_INSTANCE_ID": "your-brain-id"
       }
@@ -656,7 +657,7 @@ writes the config for every editor it finds.
 }
 ```
 
-The server takes your key from `~/.cachly/credentials.json`. Check the connection with `opencode mcp list`.
+The server takes your key from `~/.cachly/credentials.json`. `timeout` gives a cold `npx` start 90 seconds; without it OpenCode gives up after 30. Check the connection with `opencode mcp list`.
 </details>
 
 <details>

@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { installOpencodeMcp, ohneOpencodeMcpEintrag, opencodeDa } from '../opencode.js';
 import { behalteEnv } from '../editor-mcp-eintrag.js';
 import { ANWEISUNGS_DATEIEN, sollSchreiben } from '../projektdateien.js';
-import { planeSkills, wendeSkillsAn, ZIEL_ORDNER } from '../skills-sync.js';
+import { doppelteSkillOrdner, planeSkills, wendeSkillsAn, ZIEL_ORDNER } from '../skills-sync.js';
 import { detectEditor } from '../editor.js';
+import { checkOpencode } from '../doctor.js';
 import type { ExportLesson } from '../brain-export.js';
 
 /**
@@ -175,5 +176,70 @@ describe('OpenCode: skills sync', () => {
     await wendeSkillsAn(p, 'opencode', plan, true);
     const text = readFileSync(join(p, '.opencode', 'skills', 'cachly-billing', 'SKILL.md'), 'utf-8');
     expect(text).toContain('name: cachly-billing');
+  });
+});
+
+describe('OpenCode: doctor', () => {
+  const nur = (dateien: Record<string, unknown>) => (p: string): string | null => {
+    const rel = Object.keys(dateien).find((d) => p.replace(/\\/g, '/').endsWith(`/p/${d}`));
+    if (rel === undefined) return null;
+    const v = dateien[rel];
+    return typeof v === 'string' ? v : JSON.stringify(v);
+  };
+  const befund = (dateien: Record<string, unknown>) => checkOpencode('/p', nur(dateien));
+
+  it('kein OpenCode im Projekt: keine Zeile', () => {
+    expect(befund({})).toBeNull();
+  });
+
+  it('was init schreibt: ok', async () => {
+    const p = projekt();
+    await installOpencodeMcp(p, ENV);
+    const c = checkOpencode(p);
+    expect(c).toMatchObject({ name: 'OpenCode', status: 'ok' });
+    expect(c?.detail).toContain('opencode.json: mcp.cachly (local)');
+  });
+
+  it('opencode.json ohne cachly: Hinweis auf init --editor opencode', () => {
+    expect(befund({ 'opencode.json': { model: 'x' } })).toMatchObject({ status: 'warn', hint: expect.stringContaining('init --editor opencode') });
+  });
+
+  it('meldet jede gemessene Falle: fremdes Feld, ${VAR}, Klartext-Schluessel, fehlender timeout', () => {
+    const c = befund({ 'opencode.json': { mcp: { cachly: { type: 'local', command: PAKET, foo: 1, environment: { CACHLY_API_URL: '${CACHLY_API_URL}', CACHLY_JWT: 'cky_live_geheim' } } } } });
+    expect(c?.status).toBe('warn');
+    expect(c?.detail).toContain('fields OpenCode does not know: foo');
+    expect(c?.detail).toContain('use {env:NAME}: CACHLY_API_URL');
+    expect(c?.detail).toContain('a key in the project file (CACHLY_JWT)');
+    expect(c?.detail).toContain('no "timeout"');
+  });
+
+  it('kaputter Eintrag (command als Text): fail', () => {
+    expect(befund({ 'opencode.json': { mcp: { cachly: { type: 'local', command: 'npx -y @cachly-dev/mcp-server' } } } })?.status).toBe('fail');
+  });
+
+  it('abgeschaltet (V1 und V2): warn mit passendem Hinweis', () => {
+    expect(befund({ 'opencode.json': { mcp: { cachly: { type: 'local', command: PAKET, enabled: false, timeout: 90000 } } } })).toMatchObject({ status: 'warn', hint: expect.stringContaining('"enabled": true') });
+    expect(befund({ 'opencode.json': { mcp: { servers: { cachly: { type: 'local', command: PAKET, disabled: true } } } } })).toMatchObject({ status: 'warn', hint: expect.stringContaining('"disabled"') });
+  });
+
+  it('V2-Eintrag unter mcp.servers: ok', () => {
+    expect(befund({ 'opencode.json': { mcp: { servers: { cachly: { type: 'local', command: PAKET, timeout: { startup: 90000 } } } } } })?.status).toBe('ok');
+  });
+
+  it('Datei mit Kommentaren und cachly: warn, nicht still ok', () => {
+    expect(befund({ 'opencode.jsonc': '{\n  // x\n  "mcp": { "cachly": { "type": "local" } }\n}' })?.detail).toContain('has comments');
+  });
+});
+
+describe('OpenCode: dieselben Skills in zwei Ordnern', () => {
+  const lektion = (topic: string): ExportLesson => ({ topic, outcome: 'success', whatWorked: 'w', ts: '2026-12-01T00:00:00Z', raw: {} });
+
+  it('nennt den Namen und den anderen Ordner; nichts doppelt: leer', async () => {
+    const p = projekt();
+    const plan = planeSkills([lektion('billing:a'), lektion('billing:b')], { heute: '2026-12-12' });
+    await wendeSkillsAn(p, 'opencode', plan, true);
+    expect(doppelteSkillOrdner(p, 'opencode', ['cachly-billing'])).toEqual([]);
+    await wendeSkillsAn(p, 'claude', plan, true);
+    expect(doppelteSkillOrdner(p, 'opencode', ['cachly-billing'])).toEqual([{ name: 'cachly-billing', auchIn: ['.claude/skills'] }]);
   });
 });
