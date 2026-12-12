@@ -163,4 +163,10 @@ Without a key, the first use opens the browser once to sign in (the Free plan ha
 
 ---
 
-This repository is a generated copy. Changes are made in the cachly source and mirrored here. License: Apache-2.0.
+This repository is a generated copy. Changes are made in the cachly source and mirrored here.
+
+## License
+
+Apache-2.0 ([LICENSE](LICENSE)) covers this repository, unless a skill folder carries its own license file.
+
+- `agent-token-diet` is MIT: [skills/agent-token-diet/LICENSE](skills/agent-token-diet/LICENSE) (MIT). Its `SKILL.md` says `license: MIT`.

@@ -7,6 +7,11 @@
 
 ---
 
+## [0.14.46] - 2026-12-12 - *"agent-token-diet ships its own MIT license."*
+
+- `skills/agent-token-diet/LICENSE` holds the full MIT text. The skill always said `license: MIT`; now the file travels with the folder, also into the public mirror `cachly-dev/skills`. The skills README names the exception to the repository license (Apache-2.0).
+- Tests: `uninstall` tests no longer read the real `%APPDATA%`. On a machine with a real Cline config, 3 of 54 failed before.
+
 ## [0.14.45] - 2026-12-12 - *"OpenCode gets the same one-command setup."*
 
 - `autopilot` detects OpenCode (`~/.config/opencode`, `opencode` on PATH, `opencode.json` or `.opencode/`) and writes `mcp.cachly` into the project's `opencode.json`. `init --editor opencode` does it on demand and adds `AGENTS.md`.

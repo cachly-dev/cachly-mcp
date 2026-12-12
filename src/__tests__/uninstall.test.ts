@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -51,7 +51,19 @@ function tmp(): string {
   ordner.push(d);
   return d;
 }
+// Kein Test darf die echten Editor-Dateien des Rechners sehen. `plane` liest
+// die Cline-Datei unter %APPDATA% (projektdateien.ts, vsCodeNutzerOrdner),
+// auch wenn `heim` auf einen Testordner zeigt. Beleg 12.12.2026: Auf einem
+// Rechner mit echter cline_mcp_settings.json waren 3 von 54 Tests rot, weil
+// der Plan dort einen zusaetzlichen Fund "melden" enthielt.
+beforeEach(() => {
+  const leer = tmp();
+  vi.stubEnv('APPDATA', join(leer, 'AppData', 'Roaming'));
+  vi.stubEnv('LOCALAPPDATA', join(leer, 'AppData', 'Local'));
+  vi.stubEnv('XDG_CONFIG_HOME', join(leer, '.config'));
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const d of ordner.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
