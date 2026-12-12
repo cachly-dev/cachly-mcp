@@ -71,7 +71,7 @@ describe('learn_from_attempts auf einem Test-Schluessel', () => {
 
 describe('autopilot', () => {
   it('druckt die Skills-Zeile am Ende, nur bei autopilot', () => {
-    expect(SKILLS_ZEILE).toBe('Bookmark the 7 composable agent skills: https://github.com/cachly-dev/skills');
+    expect(SKILLS_ZEILE).toBe('Bookmark the 8 composable agent skills: https://github.com/cachly-dev/skills');
     const quelle = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
     expect(quelle).toContain('if (_isAutopilotCli) console.log(`${SKILLS_ZEILE}');
   });

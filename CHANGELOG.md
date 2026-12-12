@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.44] - 2026-12-12 - *"An eighth skill: fewer wasted tokens."*
+
+- New skill `agent-token-diet`: one task per session, a Task-Pack of 30 lines or less, a 3-line log filter, a clean handoff. Install it alone with `npx skills@latest add cachly-dev/skills --skill agent-token-diet`.
+- `autopilot` now names 8 skills in its closing line.
+- No new MCP tool; `tools.ts` is unchanged.
+
 ## [0.14.43] - 2026-12-12 - *"A rejected key now says how to get back in."*
 
 - A `401` (unknown, revoked or expired key) and `403 key_management_needs_login` now end with two lines to copy: the `autopilot` command and where your Brains are. Before, one path told you to run `cachly setup`, a command this package does not have.

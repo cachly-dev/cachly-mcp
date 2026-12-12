@@ -35,4 +35,4 @@ export function uebernahmeNotiz(schluessel: string | undefined | null): string {
   return `💾 Trial Brain: keep these lessons for good in your own free account (team sharing on the Team plan): \`${UEBERNAHME_BEFEHL}\``;
 }
 
-export const SKILLS_ZEILE = 'Bookmark the 7 composable agent skills: https://github.com/cachly-dev/skills';
+export const SKILLS_ZEILE = 'Bookmark the 8 composable agent skills: https://github.com/cachly-dev/skills';

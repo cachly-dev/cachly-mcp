@@ -104,7 +104,7 @@ rule file. You can also add the server by hand (see [Manual Setup](#manual-setup
 
 ## Agent Skills in the plugin
 
-The plugin carries seven Agent Skills in `skills/`, also installable in other agents with `npx skills@latest add cachly-dev/skills`. Claude loads a skill only when its description matches the task.
+The plugin carries eight Agent Skills in `skills/`, also installable in other agents with `npx skills@latest add cachly-dev/skills`. Claude loads a skill only when its description matches the task.
 
 | Skill | What it does |
 |-------|--------------|
@@ -114,6 +114,7 @@ The plugin carries seven Agent Skills in `skills/`, also installable in other ag
 | `cachly-first-ten-minutes` | From a fresh install to the first lesson: seed from git history, recall for the current task, save the first fix. |
 | `cachly-debug-with-history` | Look up earlier causes and fixes (`causal_trace`, `recall_best_solution`) before debugging, then record the result. |
 | `cachly-team-memory` | Share lessons with author names, onboard a teammate, hand work to the next session. Team Brains need the Team plan ([pricing](https://cachly.dev/pricing?utm_source=claude-skill&utm_medium=plugin&utm_campaign=readme)). |
+| `agent-token-diet` | Spend fewer tokens: one task per session, a Task-Pack of 30 lines or less, a 3-line log filter, a clean handoff. Works without the Brain for the first three rules. |
 | `cachly-obsidian-vault` | Keep lessons as Markdown notes in an Obsidian vault with the [cachly Obsidian plugin](https://community.obsidian.md/plugins/cachly). |
 
 The skills contain no code and make no network calls of their own. They only tell Claude which cachly tools to call, and in what order.

@@ -12,6 +12,12 @@ A skill says *how* to work. The Brain remembers *what happened here*: the fix th
 npx skills@latest add cachly-dev/skills
 ```
 
+Only one skill:
+
+```bash
+npx skills@latest add cachly-dev/skills --skill agent-token-diet
+```
+
 **Team memory and hooks** (sets up the MCP server, so the skills can reach the Brain):
 
 ```bash
@@ -35,6 +41,7 @@ claude plugin install cachly-brain@cachly
 | [`cachly-debug-with-history`](skills/cachly-debug-with-history/SKILL.md) | An error appears: check earlier causes and fixes first. |
 | [`cachly-first-ten-minutes`](skills/cachly-first-ten-minutes/SKILL.md) | New install: from empty Brain to the first lesson that comes back. |
 | [`cachly-team-memory`](skills/cachly-team-memory/SKILL.md) | Share lessons, onboard a teammate, write a handoff. |
+| [`agent-token-diet`](skills/agent-token-diet/SKILL.md) | Sessions run long and cost too much: one task per session, a 30-line Task-Pack, a 3-line log filter, a clean handoff. |
 | [`cachly-obsidian-vault`](skills/cachly-obsidian-vault/SKILL.md) | Read and link lessons in Obsidian. |
 
 ## Your agent
