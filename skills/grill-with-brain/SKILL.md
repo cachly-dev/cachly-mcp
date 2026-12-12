@@ -1,5 +1,6 @@
 ---
 name: grill-with-brain
+license: MIT
 description: Interviews the user about architecture and edge cases before any code is written, using the team's known pitfalls from the cachly Brain, and stores the agreed vocabulary and decisions in the Brain. Use when the user says "grill me", asks to plan or design a feature, starts a change that touches several parts of a system, or when terms are unclear or used in two ways.
 ---
 

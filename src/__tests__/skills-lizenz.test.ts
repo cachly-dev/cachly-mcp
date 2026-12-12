@@ -13,12 +13,15 @@ import { fileURLToPath } from 'node:url';
  * Ordner ohne Lizenztext und einen Widerspruch zur Wurzel.
  *
  * Gegenprobe: `skills/agent-token-diet/LICENSE` loeschen oder in der README die
- * Zeile zu MIT entfernen, dann wird dieser Test rot.
+ * Lizenzzeile aendern, dann wird dieser Test rot.
+ *
+ * Seit 12.12.2026 steht das ganze Buendel unter MIT (skills/LICENSE wird im
+ * Spiegel zur Wurzel-LICENSE). Das npm-Paket bleibt Apache-2.0.
  */
 
 const MCP = fileURLToPath(new URL('../../', import.meta.url));
 const SKILLS = join(MCP, 'skills');
-const WURZEL_LIZENZ = 'Apache-2.0';
+const WURZEL_LIZENZ = 'MIT';
 
 /** Der Wert von `license:` im Kopf einer SKILL.md, oder null. */
 function lizenzImKopf(text: string): string | null {
@@ -44,7 +47,12 @@ describe('Skills: Lizenz im Kopf und Lizenzdatei stimmen ueberein', () => {
     expect(skills.find((s) => s.name === 'agent-token-diet')?.lizenz).toBe('MIT');
   });
 
-  for (const s of skills.filter((x) => x.lizenz && x.lizenz !== WURZEL_LIZENZ)) {
+  it('die Wurzel-Lizenz des Spiegels ist MIT, und jeder Skill nennt sie', () => {
+    expect(readFileSync(join(SKILLS, 'LICENSE'), 'utf8')).toMatch(ERKENNUNG[WURZEL_LIZENZ]);
+    for (const s of skills) expect(s.lizenz, `${s.name} ohne license: im Kopf`).toBe(WURZEL_LIZENZ);
+  });
+
+  for (const s of skills) {
     it(`${s.name}: ${s.lizenz} liegt als LICENSE im Skill-Ordner`, () => {
       const pfad = join(SKILLS, s.name, 'LICENSE');
       expect(existsSync(pfad), `${pfad} fehlt`).toBe(true);
@@ -52,13 +60,6 @@ describe('Skills: Lizenz im Kopf und Lizenzdatei stimmen ueberein', () => {
       expect(muster, `keine Erkennung fuer ${s.lizenz}`).toBeDefined();
       expect(readFileSync(pfad, 'utf8')).toMatch(muster);
       expect(readFileSync(pfad, 'utf8')).toContain('Copyright (c) 2026 Heinrich Neb');
-    });
-
-    it(`${s.name}: die README nennt die abweichende Lizenz ${s.lizenz}`, () => {
-      const readme = readFileSync(join(SKILLS, 'README.md'), 'utf8');
-      const zeile = readme.split('\n').find((z) => z.includes(`skills/${s.name}/LICENSE`));
-      expect(zeile, `README verlinkt skills/${s.name}/LICENSE nicht`).toBeDefined();
-      expect(zeile).toContain(s.lizenz!);
     });
   }
 

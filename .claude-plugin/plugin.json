@@ -10,7 +10,7 @@
   },
   "homepage": "https://cachly.dev/docs/mcp",
   "repository": "https://github.com/cachly-dev/cachly-mcp",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "keywords": [
     "mcp",
     "brain",

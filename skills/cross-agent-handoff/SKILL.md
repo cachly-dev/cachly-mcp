@@ -1,5 +1,6 @@
 ---
 name: cross-agent-handoff
+license: MIT
 description: Hands unfinished work from one AI coding tool to another (Claude Code, Google Antigravity, Cursor, Codex, GitHub Copilot, Gemini CLI) through the shared cachly Brain, without copying text between windows. Use when a rate limit or usage limit is near, when the user wants to switch tools, or says "hand this over", "continue in Cursor" or "pass this to Codex".
 ---
 

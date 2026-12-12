@@ -1,5 +1,6 @@
 ---
 name: cachly-team-memory
+license: MIT
 description: Shares lessons between teammates through a shared cachly Brain with author names, onboards a new teammate from the team's existing lessons, and writes a handoff when a session ends with work unfinished. Use when the user mentions a team, a colleague, onboarding, sharing what was learned, or handing work to the next session.
 ---
 

@@ -167,6 +167,5 @@ This repository is a generated copy. Changes are made in the cachly source and m
 
 ## License
 
-Apache-2.0 ([LICENSE](LICENSE)) covers this repository, unless a skill folder carries its own license file.
-
-- `agent-token-diet` is MIT: [skills/agent-token-diet/LICENSE](skills/agent-token-diet/LICENSE) (MIT). Its `SKILL.md` says `license: MIT`.
+MIT ([LICENSE](LICENSE)) covers this repository: all eight skills, the hooks and the plugin manifests.
+The cachly MCP server from npm (`@cachly-dev/mcp-server`) is a separate package under Apache-2.0.

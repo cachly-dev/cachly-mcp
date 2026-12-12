@@ -1,5 +1,6 @@
 ---
 name: cachly-debug-with-history
+license: MIT
 description: Looks up earlier causes and fixes in the cachly Brain before debugging an error, then records the result. Uses causal_trace for an error message or symptom and recall_best_solution for a known topic. Use when a test, build, deploy or runtime error appears and before reading logs or code.
 ---
 

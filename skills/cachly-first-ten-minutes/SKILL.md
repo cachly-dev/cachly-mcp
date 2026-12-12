@@ -1,5 +1,6 @@
 ---
 name: cachly-first-ten-minutes
+license: MIT
 description: Walks a new cachly user from a fresh install to the first lesson that comes back in a later session. Covers seeding the Brain from git history, recalling lessons for the current task, and saving the first fix as a lesson. Use right after installing the cachly plugin, when the Brain is empty, or when the user asks how to start with cachly.
 ---
 

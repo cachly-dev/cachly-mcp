@@ -1,5 +1,6 @@
 ---
 name: cachly-obsidian-vault
+license: MIT
 description: Keeps a team's cachly lessons as Markdown notes in an Obsidian vault with the cachly Obsidian plugin, and explains the note format and the one-way sync. Use when the user wants to read, search or link cachly lessons in Obsidian, or asks how lessons appear in a vault.
 ---
 

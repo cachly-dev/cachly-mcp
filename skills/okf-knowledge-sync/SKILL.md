@@ -1,5 +1,6 @@
 ---
 name: okf-knowledge-sync
+license: MIT
 description: Exports cachly Brain lessons as a portable Open Knowledge Format (OKF) folder of Markdown files, and imports such a folder or existing rule notes into the team Brain. Use when the user mentions OKF, an LLM wiki, knowledge as Markdown, moving knowledge between tools or teams, or wants lessons in a repository without merge conflicts.
 ---
 
