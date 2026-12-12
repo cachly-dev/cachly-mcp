@@ -7112,6 +7112,23 @@ async function handleBrainToolInner(
           }, null, 2),
         },
         {
+          name: 'OpenCode',
+          slug: 'opencode',
+          icon: '⌨️',
+          configPath: 'opencode.json (project) or ~/.config/opencode/opencode.json',
+          configBlock: JSON.stringify({
+            $schema: 'https://opencode.ai/config.json',
+            mcp: {
+              cachly: {
+                type: 'local',
+                command: ['npx', '-y', '@cachly-dev/mcp-server@latest'],
+                enabled: true,
+                environment: { CACHLY_JWT: '{env:CACHLY_JWT}', CACHLY_BRAIN_INSTANCE_ID: instance_id },
+              },
+            },
+          }, null, 2),
+        },
+        {
           name: 'Zed',
           slug: 'zed',
           icon: '⚡',

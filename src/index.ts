@@ -1238,6 +1238,7 @@ import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
 import { fehlendePflichtfelder } from './pflichtfelder.js';
 import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills } from './skills-sync.js';
+import { installOpencodeMcp, opencodeDa, opencodeSchnipsel, OPENCODE_DATEIEN } from './opencode.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
@@ -3341,7 +3342,7 @@ if (process.argv[2] === 'okf') {
 }
 
 // ── CLI: cachly-mcp skills sync ───────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents] [--out DIR]
+// Usage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR]
 //        [--dry-run] [--check] [--min-lessons N] [--max-lessons N]
 // Schreibt aus bestaetigten Team-Lektionen kleine SKILL.md-Dateien (SK1). --check
 // aendert nichts und endet mit 1, wenn die Dateien nicht mehr zum Brain passen.
@@ -3354,9 +3355,10 @@ if (process.argv[2] === 'skills') {
   const pruefen = argv.includes('--check');
   const trocken = argv.includes('--dry-run');
   const zahl = (n: string): number | undefined => { const v = leseFlag(argv, n); return v === undefined ? undefined : Number.parseInt(v, 10); };
-  if (unter !== 'sync' || (ziel !== 'claude' && ziel !== 'agents')) {
-    console.log('\nUsage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents] [--out DIR] [--dry-run] [--check]');
+  if (unter !== 'sync' || (ziel !== 'claude' && ziel !== 'agents' && ziel !== 'opencode')) {
+    console.log('\nUsage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR] [--dry-run] [--check]');
     console.log('       claude -> .claude/skills/cachly-<topic>/SKILL.md   agents -> .agents/skills/cachly-<topic>/SKILL.md');
+    console.log('       opencode -> .opencode/skills/cachly-<topic>/SKILL.md (OpenCode also reads the other two folders: pick one).');
     console.log('       Skills from the dashboard (Prompts & Skills) go to cachly-skill-<slug>/SKILL.md in the same folder.');
     console.log('       --only-org: only skills shared with the organization. --lessons-only: skip dashboard skills.');
     console.log('       --check changes nothing and exits 1 when the files no longer match the Brain.\n');
@@ -4187,7 +4189,7 @@ if (process.argv[2] === 'demo') {
   console.log('');
   console.log(`  \x1b[90m🔗 Shareable preview:\x1b[0m \x1b[36m${previewURL}\x1b[0m`);
   console.log('');
-  console.log('  Works with: Claude Code · Cursor · Windsurf · Copilot · Cline · Zed');
+  console.log('  Works with: Claude Code · Cursor · Windsurf · Copilot · OpenCode · Cline · Zed');
   console.log('  GDPR · EU-hosted · free tier, no credit card');
   console.log('');
   process.exit(0);
@@ -4476,7 +4478,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('bench', 'Recall quality vs flat-file memory');
   zeile('tool-specs | openapi', 'Tool definitions for other agent frameworks');
   console.log('');
-  console.log('  \x1b[90mWorks with: Claude Code · Cursor · Windsurf · GitHub Copilot · Cline · Zed\x1b[0m');
+  console.log('  \x1b[90mWorks with: Claude Code · Cursor · Windsurf · GitHub Copilot · OpenCode · Cline · Zed\x1b[0m');
   // Aus TOOLS statt getippt — dieselbe Zahl stand auf der Landingpage
   // gleichzeitig als 122 und als 126, weil beide von Hand gepflegt wurden.
   console.log(`  \x1b[90mGDPR · EU-hosted · ${TOOLS.length} MCP tools\x1b[0m`);
@@ -4485,7 +4487,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
 }
 
 // ── CLI: cachly-mcp init ──────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server init --instance-id <id> --api-key <key> [--editor claude|cursor|windsurf|copilot|continue|codex|gemini] [--project-dir /path]
+// Usage: npx @cachly-dev/mcp-server init --instance-id <id> --api-key <key> [--editor claude|cursor|windsurf|copilot|continue|codex|gemini|opencode] [--project-dir /path]
 
 /** What each editor's hook install prints (init/setup/autopilot). */
 
@@ -4507,7 +4509,20 @@ function reportEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, r: EditorIns
  * line (editor-mcp-eintrag.ts). If the file cannot be rewritten safely, it stays
  * as it is and the editor's own `mcp add` line is printed instead. Never throws.
  */
-async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity' | 'grok', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
+async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity' | 'grok' | 'opencode', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
+  if (editor === 'opencode') {
+    // Eigener Schreiber (opencode.ts): anderes Format, und ein Schluessel aus der Datei zieht um.
+    const o = await installOpencodeMcp(projectDir, env, (k) => uebernimmProjektSchluessel(k, {})).catch(() => null);
+    if (!o || o.status === 'skipped') {
+      console.log(`⚠️ ${pad}${o ? `${o.datei} ${o.grund}. Left untouched.` : 'OpenCode MCP entry could not be written.'} Add this yourself:`);
+      console.log(`   ${pad}${opencodeSchnipsel(env)}`);
+      return;
+    }
+    if (o.status === 'kept') { console.log(`ℹ️  ${pad}${o.datei} ${o.grund}. Left as it is.`); return; }
+    const was = o.status === 'written' ? 'Written' : o.status === 'updated' ? 'Updated' : 'Already configured';
+    console.log(`${o.status === 'unchanged' ? '✓  ' : '✅ '}${pad}${was}: ${o.datei} (MCP server cachly for OpenCode${o.aus ? ', switched off in that file and left off' : ''})`);
+    return;
+  }
   const name = { codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok Build' }[editor];
   const installer = { codex: installCodexMcp, gemini: installGeminiMcp, antigravity: installAntigravityMcp, grok: installGrokMcp }[editor];
   const r = await installer(projectDir, env).catch(() => null);
@@ -4630,7 +4645,7 @@ if (process.argv[2] === 'init') {
   }
 
   if (!instanceId || !apiKey) {
-    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
+    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
     console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx @cachly-dev/mcp-server@latest autopilot\n');
     console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
     process.exit(1);
@@ -4638,7 +4653,7 @@ if (process.argv[2] === 'init') {
 
   // cli-1 + cli-6 (03.11.2026): erst pruefen, dann schreiben. Vorher ueberschrieb ein
   // Tippfehler den funktionierenden Schluessel in credentials.json und meldete Erfolg.
-  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity', 'grok']);
+  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity', 'grok', 'opencode']);
   if (eingabeFehler.length > 0) {
     console.error('\nNothing was written:');
     for (const f of eingabeFehler) console.error(`  - ${f}`);
@@ -4671,7 +4686,7 @@ if (process.argv[2] === 'init') {
     projektOrdner: projectDir,
   });
 
-  if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok') {
+  if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok' || editor === 'opencode') {
     sichereSchluessel();
     console.log('');
     await installEditorMcp(editor, projectDir, buildServerEnv(apiKey, instanceId, { extraEnv: teamPostfachInit }), '');
@@ -4745,7 +4760,9 @@ if (process.argv[2] === 'init') {
 
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   console.log(`\n🧠 Cachly AI Brain configured for ${editor === 'claude' ? 'Claude Code' : editor}! (${initSecs}s)`);
-  console.log(editor === 'grok'
+  console.log(editor === 'opencode'
+    ? `   Start \`opencode\` in this folder (check with \`opencode mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
+    : editor === 'grok'
     ? `   Start \`grok\` in this folder — the \`cachly\` MCP tools will appear (check with \`grok mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.
 ` +
       `   ${GROK_FREIGABE_HINWEIS}`
@@ -4995,6 +5012,7 @@ if (process.argv[2] === 'health') {
     { editor: 'Antigravity',     path: '.agents/mcp_config.json' },
     { editor: 'Antigravity (global)', path: resolve(diesesHeim().heim, ANTIGRAVITY_GLOBAL_DATEI) },
     { editor: 'Grok Build',      path: '.grok/config.toml' },
+    ...OPENCODE_DATEIEN.map((path) => ({ editor: 'OpenCode', path })),
   ];
   let configsFound = 0;
   for (const { editor, path } of editorConfigs) {
@@ -5169,7 +5187,7 @@ if (process.argv[2] === 'claim') {
   await persistInstanceIdToConfig(erg.instanceId);
   const home = homedir();
   const kandidaten = new Set([
-    ...Object.values(EDITOR_FILES).map((f) => resolve(process.cwd(), f)),
+    ...[...Object.values(EDITOR_FILES), ...OPENCODE_DATEIEN].map((f) => resolve(process.cwd(), f)),
     resolve(home, '.claude.json'),
     resolve(home, '.claude', 'mcp.json'),
     resolve(home, '.cursor', 'mcp.json'),
@@ -5621,9 +5639,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (existsSync(resolve(cwd, '.agents')) || antigravityAufRechner) detected.push('antigravity');
   // Grok Build (xAI): ~/.grok bzw. $GROK_HOME auf diesem Rechner ODER .grok im Projekt.
   if (existsSync(resolve(cwd, '.grok')) || grokDa(heimInfo, process.env.GROK_HOME, existsSync)) detected.push('grok');
+  // OpenCode: ~/.config/opencode, das Programm im PATH oder opencode.json / .opencode im Projekt.
+  if (opencodeDa(heimInfo, { path: process.env.PATH, xdg: process.env.XDG_CONFIG_HOME }, cwd, existsSync)) detected.push('opencode');
 
   const editorLabel = (e: string) =>
-    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity', grok: 'Grok Build' })[e] ?? e;
+    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity', grok: 'Grok Build', opencode: 'OpenCode' })[e] ?? e;
 
   // Auto-configure all detected editors — no prompt needed.
   const editorsToSetup = detected;
@@ -5650,7 +5670,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     tier: instance.tier,
   });
   // Antigravity hat eine eigene Datei und einen eigenen Schreiber (unten, installEditorMcp).
-  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity' && e !== 'grok')) {
+  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity' && e !== 'grok' && e !== 'opencode')) {
     const ziel = mcpZiel(editor, cwd);
     const configFile = ziel.anzeige;
     const configPath = ziel.pfad;
@@ -5858,6 +5878,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     await installEditorHooks('antigravity', process.cwd(), instance.id, ' ');
     // Die IDE liest die Projektdatei nicht (02.12.2026): auch die globale Datei, aber nur wenn das Programm auf diesem Rechner ist.
     if (antigravityAufRechner) await installAntigravityGlobal(home, buildServerEnv('', instance.id), ' ');
+  }
+  // OpenCode: opencode.json im Projekt; die Regeln stehen in AGENTS.md.
+  if (editorsToSetup.includes('opencode')) {
+    await installEditorMcp('opencode', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
   }
   // Grok Build (xAI): .grok/config.toml im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('grok')) {

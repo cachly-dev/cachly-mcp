@@ -55,7 +55,7 @@ export function absenderAusClient(client: string): string {
   const n = String(client ?? '').trim().toLowerCase();
   if (!n) return '';
   const bekannt: Array<[string, string]> = [
-    ['claude', 'claude'], ['cursor', 'cursor'], ['antigravity', 'antigravity'], ['grok', 'grok'],
+    ['opencode', 'opencode'], ['claude', 'claude'], ['cursor', 'cursor'], ['antigravity', 'antigravity'], ['grok', 'grok'],
     ['windsurf', 'windsurf'], ['codex', 'codex'], ['gemini', 'gemini'], ['copilot', 'copilot'],
     ['visual studio code', 'copilot'], ['vscode', 'copilot'], ['zed', 'zed'],
   ];

@@ -23,7 +23,7 @@ A small ranking model in the EU only scores them.
 [![mcptry](https://mcptry.com/badge/io.github.cachly-dev/mcp-server)](https://mcptry.com/servers/io.github.cachly-dev/mcp-server)
 [![cachly-dev/cachly-mcp MCP server](https://glama.ai/mcp/servers/cachly-dev/cachly-mcp/badges/score.svg)](https://glama.ai/mcp/servers/cachly-dev/cachly-mcp)
 
-**Works with** Claude Code · Cursor · GitHub Copilot · Windsurf · Cline · Continue.dev · Zed ·
+**Works with** Claude Code · Cursor · GitHub Copilot · OpenCode · Windsurf · Cline · Continue.dev · Zed ·
 Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs · Obsidian
 
 [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) ·
@@ -45,7 +45,7 @@ e-mail, and your Brain is ready on EU servers. A new account starts on the Free 
 the same key if you upgrade later. Check it with
 `claude mcp list`: you should see `plugin:cachly-brain:cachly … ✔ Connected`.
 
-**Cursor, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build** — one command:
+**Cursor, OpenCode, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build**, one command:
 
 ```bash
 npx @cachly-dev/mcp-server@latest autopilot
@@ -506,6 +506,7 @@ delivered, but the risk is not zero. Switch it on only for a Brain whose members
 ```bash
 npx @cachly-dev/mcp-server@latest skills sync                    # writes .claude/skills/cachly-<topic>/SKILL.md
 npx @cachly-dev/mcp-server@latest skills sync --target agents    # .agents/skills/ (Antigravity, Codex)
+npx @cachly-dev/mcp-server@latest skills sync --target opencode  # .opencode/skills/ (OpenCode)
 npx @cachly-dev/mcp-server@latest skills sync --dry-run          # shows what would change, writes nothing
 npx @cachly-dev/mcp-server@latest skills sync --check            # for CI: exit 1 if the files are out of date
 ```
@@ -514,7 +515,7 @@ One skill per topic prefix (`billing:*` becomes `cachly-billing`), at least 2 le
 at most 12 lessons and 150 lines per skill (`--max-lessons`). Only team-visible lessons with
 `outcome=success` that are not replaced and not expired go in. Private and group lessons, and lessons
 flagged by the write-time gate, never do. The whole text passes secret redaction. The same input
-gives byte-identical files. Only files with the `generated-by: cachly skills sync` marker are ever
+gives byte-identical files. OpenCode also reads `.claude/skills/` and `.agents/skills/`, so sync to one folder. Only files with the `generated-by: cachly skills sync` marker are ever
 changed or removed; hand-written skills are left alone. Cursor rules and `--include-personal` are not
 part of this command yet.
 
@@ -525,6 +526,7 @@ one as its own folder:
 ```
 .claude/skills/cachly-skill-<slug>/SKILL.md     # default
 .agents/skills/cachly-skill-<slug>/SKILL.md     # with --target agents (Antigravity, Codex)
+.opencode/skills/cachly-skill-<slug>/SKILL.md   # with --target opencode
 ```
 
 The prefix `cachly-skill-` keeps them apart from the lesson skills (`cachly-<topic>`), so neither side
@@ -570,6 +572,7 @@ Manual snippets are in [Manual Setup](#manual-setup).
 | **Cursor** | yes, detected via `.cursor/` | `.cursor/mcp.json`, hooks in `.cursor/hooks.json` | no | Project-level; restart Cursor after setup. Lessons arrive with the first tool call of a turn |
 | **Windsurf** | yes, detected via `~/.codeium/windsurf` or `.windsurf/` | `~/.codeium/windsurf/mcp_config.json` | yes | The only file Windsurf reads MCP servers from; restart Windsurf after setup |
 | **VS Code + Copilot** | yes, detected via `.vscode/` | `.vscode/mcp.json`, hooks in `.github/hooks/cachly-ambient.json` | no | Needs the VS Code MCP support or Copilot chat. Briefing at session start, lessons before each prompt |
+| **OpenCode** | yes, detected via `~/.config/opencode`, `opencode` on PATH, `opencode.json` or `.opencode/`; or `init --editor opencode` | `opencode.json` or `opencode.jsonc` (`mcp.cachly`), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. Your other settings stay. A file with comments is left alone and the entry is printed. MCP tools and rules only, no hooks |
 | **Codex CLI** | yes, detected via `~/.codex` | `.codex/config.toml` (`[mcp_servers.cachly]`), hooks in `.codex/hooks.json` | no | Codex loads both once you trust the folder; confirm the hook once in `/hooks` |
 | **Gemini CLI** | yes, detected via `~/.gemini` | `mcpServers.cachly` and `hooks` in `.gemini/settings.json` | no | Gemini loads both once you trust the folder. Lessons are appended to the prompt (`BeforeAgent`) |
 | **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), hooks in `.agents/hooks.json` (briefing at session start, lessons before each step), rules in `AGENTS.md`; `setup` and `autopilot` also write the global `~/.gemini/config/mcp_config.json` (the IDE reads that one; a different `cachly` entry you wrote by hand stays unless you add `--replace-antigravity`) | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add --env CACHLY_BRAIN_INSTANCE_ID=<id> cachly npx -y @cachly-dev/mcp-server@latest` |
@@ -632,6 +635,28 @@ writes the config for every editor it finds.
   }
 }
 ```
+</details>
+
+<details>
+<summary><b>OpenCode</b> (<code>opencode.json</code> in the project, or <code>~/.config/opencode/opencode.json</code>)</summary>
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "cachly": {
+      "type": "local",
+      "command": ["npx", "-y", "@cachly-dev/mcp-server@latest"],
+      "enabled": true,
+      "environment": {
+        "CACHLY_BRAIN_INSTANCE_ID": "your-brain-id"
+      }
+    }
+  }
+}
+```
+
+The server takes your key from `~/.cachly/credentials.json`. Check the connection with `opencode mcp list`.
 </details>
 
 <details>

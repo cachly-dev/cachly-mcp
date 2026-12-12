@@ -129,7 +129,7 @@ function agentVon(source: unknown): string {
 // Ohne diesen Filter haetten sie nur noch einen Nachtrag schreiben duerfen.
 const KI_NAMEN = new Set([
   'claude', 'claude-code', 'claude code', 'cursor', 'codex', 'copilot', 'github-copilot',
-  'gemini', 'antigravity', 'grok', 'windsurf', 'cline', 'continue', 'zed',
+  'gemini', 'antigravity', 'grok', 'windsurf', 'cline', 'continue', 'zed', 'opencode',
   'assistant', 'ai', 'agent', 'bot', 'unknown', 'unbekannt',
 ]);
 

@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.45] - 2026-12-12 - *"OpenCode gets the same one-command setup."*
+
+- `autopilot` detects OpenCode (`~/.config/opencode`, `opencode` on PATH, `opencode.json` or `.opencode/`) and writes `mcp.cachly` into the project's `opencode.json`. `init --editor opencode` does it on demand and adds `AGENTS.md`.
+- Your other settings and MCP servers stay. No key goes into the file. A file with comments is left alone and the entry is printed.
+- `skills sync --target opencode` writes to `.opencode/skills/`.
+- `uninstall`, `health` and `claim` know the file.
+
 ## [0.14.44] - 2026-12-12 - *"An eighth skill: fewer wasted tokens."*
 
 - New skill `agent-token-diet`: one task per session, a Task-Pack of 30 lines or less, a 3-line log filter, a clean handoff. Install it alone with `npx skills@latest add cachly-dev/skills --skill agent-token-diet`.

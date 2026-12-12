@@ -14,6 +14,7 @@ import {
 } from './ambient-hooks.js';
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
+import { OPENCODE_DATEIEN, ohneOpencodeMcpEintrag } from './opencode.js';
 import { COPILOT_ABLAGE_ORDNER } from './copilot-hook.js';
 import { credentialsPath } from './credentials.js';
 import { defaultLedgerPath, readLedger } from './ambient-ledger.js';
@@ -522,6 +523,24 @@ function planeHooks(o: PlanEingabe, plan: Plan): void {
   planeAntigravityDatei(o, plan);
   for (const ordner of [CLAUDE_HOOK_DIR, CURSOR_HOOK_DIR, COPILOT_HOOK_DIR, CODEX_HOOK_DIR, GEMINI_HOOK_DIR, ANTIGRAVITY_HOOK_DIR, GROK_HOOK_DIR]) planeHookSkripte(o, plan, ordner);
   planeCodexConfig(o, plan);
+  planeOpencode(o, plan);
+}
+
+/** opencode.json(c) im Projekt: nur `mcp.cachly` (opencode.ts). */
+function planeOpencode(o: PlanEingabe, plan: Plan): void {
+  for (const rel of OPENCODE_DATEIEN) {
+    const pfad = resolve(o.projekt, rel);
+    const text = liesDatei(pfad);
+    if (text === null) continue;
+    const nachher = ohneOpencodeMcpEintrag(text);
+    if (nachher === null) {
+      if (text.includes('cachly-dev/mcp-server')) plan.vonHand.push({ stufe: 'projekt', text: `${rel}: cannot be rewritten as plain JSON. Remove the "cachly" server by hand.` });
+    } else if (nachher === '') {
+      plan.funde.push({ stufe: 'projekt', aktion: 'datei-loeschen', pfad, was: 'MCP server "cachly" for OpenCode, the only thing in the file', vorher: text });
+    } else {
+      plan.funde.push({ stufe: 'projekt', aktion: 'eintrag-entfernen', pfad, was: 'MCP server "cachly" for OpenCode; other settings stay', vorher: text, nachher });
+    }
+  }
 }
 
 /**
@@ -614,6 +633,13 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
   // sie traegt auch die Server anderer Anbieter.
   const heim = { heim: o.heim, plattform: process.platform, appData: process.env.APPDATA };
   const fremde = [join(o.heim, '.cursor', 'mcp.json'), globaleMcpDatei('windsurf', heim)!, globaleMcpDatei('cline', heim)!];
+  // OpenCodes globale Datei schreibt cachly nicht; ein Eintrag dort wird nur gemeldet.
+  for (const n of ['opencode.json', 'opencode.jsonc']) {
+    const pfad = join(o.heim, '.config', 'opencode', n);
+    if (liesDatei(pfad)?.includes('cachly-dev/mcp-server')) {
+      plan.funde.push({ stufe: 'global', aktion: 'melden', pfad, was: 'has a "cachly" server entry that cachly did not write there. Remove it by hand.' });
+    }
+  }
   for (const fremd of fremde) {
     const t = liesDatei(fremd);
     if (t === null) continue;

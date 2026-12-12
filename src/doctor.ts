@@ -325,7 +325,7 @@ export function checkHooks(inspection: HookInspection): DoctorCheck {
       name: 'Hooks',
       status: 'warn',
       detail: 'Ambient Recall hooks are not installed in this project',
-      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code) — memory then injects itself (no hooks = pull-only).',
+      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code; OpenCode has no hook file, it uses the MCP tools and AGENTS.md). Memory then injects itself (no hooks = pull-only).',
     };
   }
   const missingEvents = AMBIENT_EVENTS.filter((e) => !inspection.wiredEvents.includes(e));

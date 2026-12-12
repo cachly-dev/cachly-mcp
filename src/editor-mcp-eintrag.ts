@@ -89,11 +89,12 @@ const SCHLUESSEL_FELDER = new Set(['CACHLY_JWT', 'CACHLY_API_KEY']);
 
 /**
  * Ein Wert, den der Editor beim Start einsetzt: `${env:NAME}` (Cursor, VS Code),
- * `${NAME}` / `${NAME:-x}` (Claude Code), `${input:id}` (VS Code), `$NAME`.
+ * `${NAME}` / `${NAME:-x}` (Claude Code), `${input:id}` (VS Code), `$NAME`,
+ * `{env:NAME}` / `{file:pfad}` (OpenCode).
  */
 export function istVariablenVerweis(wert: unknown): boolean {
   if (typeof wert !== 'string') return false;
-  return /\$\{[^}]+\}/.test(wert) || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(wert.trim());
+  return /\$\{[^}]+\}/.test(wert) || /\{(?:env|file):[^}]+\}/.test(wert) || /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(wert.trim());
 }
 
 /**

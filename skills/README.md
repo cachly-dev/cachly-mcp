@@ -112,8 +112,35 @@ Then add the skills.
 
 ### OpenCode
 
-In `opencode.json`: `"mcp": {"cachly": {"type": "local", "command": ["npx", "-y", "@cachly-dev/mcp-server@latest"]}}`
-Then add the skills.
+One command writes `opencode.json` (MCP server) and `AGENTS.md` (the rules):
+
+```bash
+npx @cachly-dev/mcp-server@latest autopilot
+```
+
+By hand, in `opencode.json` of your project or in `~/.config/opencode/opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "cachly": {
+      "type": "local",
+      "command": ["npx", "-y", "@cachly-dev/mcp-server@latest"],
+      "enabled": true,
+      "environment": {
+        "CACHLY_BRAIN_INSTANCE_ID": "your-brain-id"
+      }
+    }
+  }
+}
+```
+
+Then add the skills. Team skills from your Brain go to `.opencode/skills/`:
+
+```bash
+npx @cachly-dev/mcp-server@latest skills sync --target opencode
+```
 
 ### Cline / Roo Code
 

@@ -30,6 +30,7 @@ const RESERVIERTE_NAMEN = new Set([
   'gemini',
   'codex',
   'grok',
+  'opencode',
   'zed',
   'cline',
   'continue',

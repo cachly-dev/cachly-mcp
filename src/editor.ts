@@ -11,6 +11,7 @@
 
 export type Editor =
   | 'claude'
+  | 'opencode'
   | 'cursor'
   | 'windsurf'
   | 'copilot'
@@ -33,6 +34,9 @@ export function detectEditor(env: Env = process.env): Editor {
   // CLAUDE_CODE_ENTRYPOINT is the long-standing signal; CLAUDECODE=1 is set by
   // newer builds. Either identifies the Claude Code host.
   if (has('CLAUDE_CODE_ENTRYPOINT') || env.CLAUDECODE === '1') return 'claude';
+
+  // ── OpenCode sets OPENCODE=1 for its child processes, also inside an IDE terminal ─
+  if (env.OPENCODE === '1') return 'opencode';
 
   // ── VS Code forks (must precede the generic vscode check) ────────────────
   if (has('CURSOR_TRACE_ID') || env.TERM_PROGRAM === 'cursor') return 'cursor';

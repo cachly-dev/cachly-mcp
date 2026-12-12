@@ -27,11 +27,12 @@ import { VERDACHT_TAG, pruefeVerdacht } from './tuersteher.js';
 import { normalisiereFrist } from './fristen.js';
 import { pruefeListe, type PromptEintrag } from './prompts-ausliefern.js';
 
-export type SkillZiel = 'claude' | 'agents';
+export type SkillZiel = 'claude' | 'agents' | 'opencode';
 
 export const ZIEL_ORDNER: Record<SkillZiel, string> = {
   claude: '.claude/skills',
   agents: '.agents/skills',
+  opencode: '.opencode/skills',
 };
 
 /** Marker: nur Dateien mit dieser Zeile fasst `skills sync` an. */

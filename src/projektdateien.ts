@@ -245,7 +245,8 @@ export const ANWEISUNGS_DATEIEN: readonly AnweisungsDatei[] = [
   // AGENTS.md lesen Codex, Zed (als Rueckfall, siehe unten), Antigravity (agy
   // hielt sich damit am 30.11.2026 an das Protokoll; `.agents/` ist sein Projektordner)
   // und Grok Build (docs.x.ai/build/features/project-rules; `.grok/` ist sein Projektordner).
-  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity', 'grok'], ordner: ['.codex', '.agents', '.grok'] },
+  // OpenCode liest AGENTS.md (opencode.ai/docs/rules).
+  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity', 'grok', 'opencode'], ordner: ['.codex', '.agents', '.grok', '.opencode'] },
   { pfad: ['.github', 'copilot-instructions.md'], editoren: ['copilot'] },
   { pfad: ['.cursor', 'rules', 'cachly.mdc'], prefix: CURSOR_MDC_FRONTMATTER, editoren: ['cursor'], ordner: ['.cursor'] },
   { pfad: ['.windsurfrules'], editoren: ['windsurf'], ordner: ['.windsurf'] },

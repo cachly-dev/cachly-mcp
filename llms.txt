@@ -1,6 +1,6 @@
 # cachly AI Brain — MCP Server
 
-> Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
+> Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
 
 ## What cachly is
 
@@ -22,7 +22,7 @@ Free tier: 25 MB, no credit card, German servers (GDPR).
 
 ## Supported editors
 
-Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, JetBrains IDEs, Obsidian
+Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs, Obsidian
 
 Plugins: Claude Code (`/plugin marketplace add cachly-dev/cachly-mcp`), VS Code (https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain), JetBrains (https://plugins.jetbrains.com/plugin/32059-cachly-brain), Obsidian (https://cachly.dev/docs/obsidian).
 
