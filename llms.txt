@@ -1,14 +1,24 @@
-# cachly AI Brain — MCP Server
+# cachly AI Brain: MCP Server
 
-> Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
+> Explain it once. Every AI knows it. cachly is persistent shared memory for AI coding assistants. It keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
 
 ## What cachly is
 
 cachly is an MCP (Model Context Protocol) server that stores a project's experience: rules, decisions and fixed bugs. The built-in memory of Claude or ChatGPT keeps your preferences. cachly keeps what the project has learned, and it persists across sessions, tools, projects and team members.
 
-It works by maintaining a Causal Knowledge Graph (CKG) — a structured store of lessons, bug fixes, architecture decisions, deployment commands, and failure patterns. On every session start, the AI receives a briefing with relevant lessons. On every fix or commit, new lessons are automatically stored.
+It works by maintaining a Causal Knowledge Graph (CKG), a structured store of lessons, bug fixes, architecture decisions, deployment commands, and failure patterns. On every session start, the AI receives a briefing with relevant lessons. On every fix or commit, new lessons are automatically stored.
 
 **causal_trace**: given an error or problem description, it traces the causal chain through the graph (root cause → intermediate causes → known fix).
+
+## Quick facts
+
+- Product: persistent shared memory for AI coding assistants, delivered as an MCP server.
+- Package: `@cachly-dev/mcp-server` on npm, license Apache-2.0.
+- Hosting: lessons are stored in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in the EU.
+- Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card.
+- GDPR: data export (Art. 20) and erasure (Art. 17). Deleting your account in the dashboard is a hard delete: your Brains, search vectors, access keys and audit entries are removed immediately. Backups, Stripe invoices and server logs (up to 14 days) follow their own retention periods: https://cachly.dev/legal/privacy
+- 8 MIT licensed Agent Skills: https://cachly.dev/skills
+- Repo X-ray, a free web tool that needs no login: https://cachly.dev/roentgen
 
 ## Installation (zero config)
 
@@ -18,13 +28,36 @@ npx @cachly-dev/mcp-server@latest autopilot
 
 This command: authenticates via OAuth device flow (one browser click), auto-detects all installed editors, writes the correct MCP config for each, creates CLAUDE.md with Brain rules, installs a git post-commit hook.
 
-Free tier: 25 MB, no credit card, German servers (GDPR).
+Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card. Data is stored in Nuremberg, Germany.
 
 ## Supported editors
 
 Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs, Obsidian
 
+Setup pages: OpenCode https://cachly.dev/docs/setup#opencode, Antigravity https://cachly.dev/docs/claude-code-hooks#antigravity, Grok Build https://cachly.dev/docs/grok-build, all editors https://cachly.dev/integrations
+
 Plugins: Claude Code (`/plugin marketplace add cachly-dev/cachly-mcp`), VS Code (https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain), JetBrains (https://plugins.jetbrains.com/plugin/32059-cachly-brain), Obsidian (https://cachly.dev/docs/obsidian).
+
+## Omarchy and Agent Relay
+
+Agent Relay is an Omarchy shell plugin by Youssof Ashraf (MIT): https://github.com/YoussofAshraf/omarchy-agent-relay. When a coding agent nears its usage limit, it hands the task to the next agent with a written handoff. With `agent-relay handoff --memory cachly`, the handoff also asks the next agent to load the project's lessons from cachly.
+
+Install: `omarchy plugin add https://github.com/YoussofAshraf/omarchy-agent-relay.git --enable`
+
+Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-shared-memory-omarchy. Starter Brain with 8 field lessons: https://cachly.dev/starter-brains/omarchy-opencode
+
+## Agent Skills
+
+8 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
+
+- grill-with-brain: asks architecture and edge-case questions before any code, using the pitfalls your team already hit.
+- okf-knowledge-sync: exports lessons as an Open Knowledge Format folder and imports such folders.
+- cross-agent-handoff: hands work from one AI tool to the next with a session summary and an inbox message.
+- cachly-first-ten-minutes: takes you from installation to the first lesson your AI finds again.
+- cachly-debug-with-history: looks up earlier causes and fixes before debugging, then stores what worked.
+- cachly-team-memory: shares lessons across the team, onboards new people and writes handoffs.
+- agent-token-diet: spends fewer tokens with one task per session, a short Task-Pack and a log filter.
+- cachly-obsidian-vault: keeps lessons as Markdown notes in an Obsidian vault.
 
 ## Company knowledge
 
@@ -32,7 +65,7 @@ Confluence spaces sync hourly (page restrictions respected): https://cachly.dev/
 
 ## Privacy by design
 
-Stored data is in the EU. Search results are re-ranked by a model on cachly's own server in the EU. Storing and searching use only this re-ranker and an embedding model. By default, no generative AI model reads or rewrites your lessons. A small ranking model in the EU only scores them. The only exception is the opt-in Extended protection (off by default, per Brain), which has a model in an EU data centre check new lessons for smuggled instructions. A question in one language finds lessons written in another: https://cachly.dev/blog/cross-language-retrieval-ai-brain Before a lesson is stored, keys and passwords in it are redacted; the value never reaches the store. Lessons that try to give instructions to the reading AI are flagged and never reach an AI.
+Stored data is in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in the EU. Storing and searching use only this re-ranker and an embedding model. By default, no generative AI model reads or rewrites your lessons. A small ranking model in the EU only scores them. The only exception is the opt-in Extended protection (off by default, per Brain), which has a model in an EU data centre check new lessons for smuggled instructions. A question in one language finds lessons written in another: https://cachly.dev/blog/cross-language-retrieval-ai-brain Before a lesson is stored, keys and passwords in it are redacted; the value never reaches the store. Lessons that try to give instructions to the reading AI are flagged and never reach an AI.
 
 ## How it works
 
@@ -47,7 +80,7 @@ Stored data is in the EU. Search results are re-ranked by a model on cachly's ow
 The server knows 125 tools. An editor lists 27 entries by default: 26 core tools plus the dispatcher `cachly_tool`. The other tools run through `cachly_tool` by name; `describe: true` returns a tool's schema first. `CACHLY_ALLE_WERKZEUGE=1` lists all of them.
 
 ### Session & Memory
-- session_start: Single-call session briefing — last summary, open failures, recent lessons, brain health
+- session_start: Single-call session briefing: last summary, open failures, recent lessons, brain health
 - session_end: Save session summary when finishing work
 - session_handoff: Detailed handoff for next chat window
 - session_ping: Lightweight checkpoint every ~5 tool calls
@@ -59,11 +92,11 @@ The server knows 125 tools. An editor lists 27 entries by default: 26 core tools
 - recall_best_solution: Best known solution for a topic with success/failure history
 - smart_recall: BM25+ semantic search across all brain data (11 languages: EN DE FR ES IT PT ZH JA KO AR HE)
 - brain_search: Full-text search over all brain data
-- recall_at: Brain archaeology — see what a lesson looked like at a point in time
+- recall_at: Brain archaeology: see what a lesson looked like at a point in time
 
 ### Causal Analysis & Prediction
-- causal_trace: Root Cause Analysis through memory — problem → causal chain → known fix
-- brain_predict: Predictive pre-fetch — predicts likely failures given current context, returns fixes
+- causal_trace: Root Cause Analysis through memory: problem → causal chain → known fix
+- brain_predict: Predictive pre-fetch: predicts likely failures given current context, returns fixes
 - brain_predict_failures: Pre-deploy failure prediction with probability percentages
 - trace_dependency: Find all lessons that depend on a given prerequisite
 - knowledge_decay: Confidence scoring for every lesson
@@ -76,18 +109,18 @@ The server knows 125 tools. An editor lists 27 entries by default: 26 core tools
 - compact_recover: Reconstruct full context from Memory Crystal after context limit
 
 ### Memory Maintenance
-- memory_consolidate: Weekly garbage collector — deduplicates, detects contradictions, expires stale lessons
+- memory_consolidate: Weekly garbage collector: deduplicates, detects contradictions, expires stale lessons
 - memory_crystalize: Compress sessions into dense Memory Crystal snapshot
 - crystal_view: Inspect current Memory Crystal
 - brain_diff: See exactly what changed in the brain since a point in time
-- brain_doctor: Health check — lesson count, IQ boost %, open failures, recommendations
+- brain_doctor: Health check: lesson count, IQ boost %, open failures, recommendations
 - brain_from_git: Bootstrap brain lessons from existing git history
 
 ### Team Brain
 - team_learn: Store lesson in shared team brain
 - team_recall: Recall from shared team brain (shows who learned what)
 - team_synthesize: Merge multiple contributors' lessons on same topic into canonical version
-- madc_deliberate: Multi-Agent Deliberation Chamber — 6 specialist agents vote on conflicting lessons
+- madc_deliberate: Multi-Agent Deliberation Chamber: 6 specialist agents vote on conflicting lessons
 
 ### Knowledge Commons (Global)
 - syndicate: Contribute verified lesson to global Knowledge Commons
@@ -105,7 +138,7 @@ The server knows 125 tools. An editor lists 27 entries by default: 26 core tools
 - cls_ingest: Ingest learning signals from git commits, CI runs, IDE diagnostics without session_end
 - cls_install_hooks: Generate git post-commit hook and GitHub Actions step for automatic learning
 
-### Autopilot — self-managing AI instructions
+### Autopilot: self-managing AI instructions
 - autopilot: Generate a CLAUDE.md / copilot-instructions.md / .github/copilot-instructions.md from actual Brain content. Supports Claude, Cursor, Copilot, Windsurf, Gemini. style="minimal" for just the hooks, style="full" for complete ruleset with examples. Re-run as the Brain learns more to continuously upgrade the instructions file.
 
 ### Roadmap & Planning
@@ -126,7 +159,7 @@ The server knows 125 tools. An editor lists 27 entries by default: 26 core tools
 - index_project: Index source files for semantic search
 - detect_namespace: Classify prompts into semantic namespaces
 - get_connection_string: Get Redis/Valkey connection string
-- get_api_status: Full diagnostic — call when anything is broken
+- get_api_status: Full diagnostic: call when anything is broken
 
 ### Organization & Teams
 - list_orgs / create_org / invite_member / get_org_plan: Multi-tenant organization management
@@ -148,7 +181,7 @@ Each page names its source and date for every statement about another product.
 
 ## Pricing
 
-- Free: 1 Brain instance, one person, 500 recalls a month
+- Free: 1 Brain instance, 1 project, one person, 500 recalls a month
 - Solo (€9.90/mo): one person
 - Team (€15/mo) per seat, from 3 seats
 - Business (€29/mo) per seat, from 10 seats: SSO, audit log, Confluence and Jira connection, redaction of IBANs, card numbers and tax IDs before a lesson is stored (email addresses optional)
@@ -163,3 +196,6 @@ All plans: German servers, GDPR-compliant.
 - GitHub: https://github.com/cachly-dev/cachly-mcp
 - Docs: https://cachly.dev/docs/ai-memory
 - Dashboard: https://cachly.dev
+- Skills: https://cachly.dev/skills
+- Repo X-ray: https://cachly.dev/roentgen
+- Short version of this file: https://cachly.dev/llms.txt
