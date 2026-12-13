@@ -370,6 +370,7 @@ const EINGANG_SORTIER_GEWICHT = STELLSCHRAUBE_EINGANG_SORTIER_GEWICHT;
  * Speicher. Dann neu abtasten — nicht die 0,3 von damals uebernehmen.
  */
 import { upgradeNudge } from '../upgrade-nudge.js';
+import { claimErinnerung } from '../claim-erinnerung.js';
 import { recallTiefe, verlangteTiefe, TIEFE_VOLL, TIEFE_VOLL_MEHRTHEMIG } from '../recall-tiefe.js';
 import { nutzungInWorten, nutzungsSchluessel, verdichte } from '../werkzeug-nutzung.js';
 import { inWorten as lieferungInWorten, lieferBild, lieferSchluessel, trefferSchluessel } from '../geliefert.js';
@@ -858,6 +859,8 @@ const _recallGateCache = new Map<string, { gate: RecallGate; expiresAt: number }
  * a line that appears every time stops being read within a day.
  */
 const _noticeGezeigt = new Set<string>();
+/** Test-Brains, die in diesem Prozess schon an claim erinnert wurden. */
+const _claimGezeigt = new Set<string>();
 
 /**
  * Liefert den API-Hinweis (`notice`) unveraendert und hoechstens EINMAL je
@@ -4490,6 +4493,11 @@ async function handleBrainToolInner(
       if (!kompakt && recallGate.notice) {
         const noticeZeilen = noticeZeilenEinmal(instance_id, recallGate.notice);
         if (noticeZeilen.length > 0) lines.push('', ...noticeZeilen);
+      }
+
+      if (!kompakt) {
+        const erinnerung = claimErinnerung(resolveApiKey(), recallGate.used, instance_id, _claimGezeigt);
+        if (erinnerung) lines.push('', erinnerung);
       }
 
       // Versuch, Abschluss: Kanarienvogel gegen die WIRKLICH zusammengebaute

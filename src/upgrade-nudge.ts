@@ -1,3 +1,5 @@
+import { cachlyUrl } from './cachly-url.js';
+
 export interface UpgradeNudgeInput {
   used: number;
   limit: number;
@@ -24,5 +26,5 @@ export function upgradeNudge({ used, limit }: UpgradeNudgeInput): string | null 
 
   const remaining = Math.max(0, limit - used);
   const unit = remaining === 1 ? 'recall' : 'recalls';
-  return `📈 ${remaining} ${unit} left this month on the free plan — see cachly.dev/pricing to keep going.`;
+  return `📈 ${remaining} ${unit} left this month on the free plan. See ${cachlyUrl('/pricing', 'upgrade')} to keep going.`;
 }

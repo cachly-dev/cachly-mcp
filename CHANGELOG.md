@@ -7,6 +7,11 @@
 
 ---
 
+## [0.14.50] - 2026-12-13 - *"Clickable upgrade links."*
+
+- `smart_recall` reminds unlinked trial Brains once per process to run `claim`, starting at 15 recalls in the month. Before, the reminder came only in `session_start`, so someone who only recalled never saw it. Accounts that are not trial keys never see the line.
+- The 80 % recall hint now carries a clickable link (`https://cachly.dev/pricing?utm_source=upgrade`). Before it said `cachly.dev/pricing` without a scheme.
+
 ## [0.14.49] - 2026-12-12 - *"Fewer waits, exact error codes."*
 
 - `session_start` starts its independent reads at once (three key scans, last session, streak, rooms, recall limit, handoff, checkpoint, conflicts, roadmap and more). Before, about 20 reads ran one after another. With a fixed 40 ms per read: 1,530 ms down to 430 ms. Same number of reads, same briefing.
