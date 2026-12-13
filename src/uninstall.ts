@@ -15,6 +15,7 @@ import {
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
 import { OPENCODE_DATEIEN, ohneOpencodeMcpEintrag } from './opencode.js';
+import { PLUGIN_DATEI, PLUGIN_MARKE, istUnserPlugin, opencodePluginPfade } from './opencode-plugin.js';
 import { COPILOT_ABLAGE_ORDNER } from './copilot-hook.js';
 import { credentialsPath } from './credentials.js';
 import { defaultLedgerPath, readLedger } from './ambient-ledger.js';
@@ -98,7 +99,7 @@ function maskiere(s: string): string {
 const HEIM_DATEI_MUSTER = new RegExp(`^(?:${HEIM_DATEIEN.map(maskiere).join('|')})(?:\\.[\\w.-]*(?:tmp|genommen))?$`);
 
 const TMP_DATEI_MUSTER =
-  /^cachly-(?:ambient|kopie|leser-sicherung|lernen-arme|projektversionen|startwissen-import)-[\w.-]+\.(?:json|jsonl|lock|tmp)$/;
+  /^cachly-(?:ambient|kopie|leser-sicherung|lernen-arme|postfach|projektversionen|startwissen-import)-[\w.-]+\.(?:json|jsonl|lock|tmp)$/;
 
 const TMP_ORDNER: readonly string[] = ['cachly-lernen', basename(CURSOR_ABLAGE_ORDNER), basename(COPILOT_ABLAGE_ORDNER)];
 
@@ -642,6 +643,19 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
       plan.funde.push({ stufe: 'global', aktion: 'melden', pfad, was: 'has a "cachly" server entry that cachly did not write there. Remove it by hand.' });
     }
   }
+  // Das Auto-Memory-Plugin: nur unsere zwei Dateien, nie andere Plugins.
+  const gesehen = new Set<string>();
+  for (const xdg of [process.env.XDG_CONFIG_HOME, undefined]) {
+    const { plugin, helfer } = opencodePluginPfade({ heim: o.heim, xdg });
+    const t = liesDatei(plugin);
+    if (gesehen.has(plugin) || t === null || !istUnserPlugin(t)) continue;
+    gesehen.add(plugin);
+    plan.funde.push({ stufe: 'global', aktion: 'datei-loeschen', pfad: plugin, was: `${PLUGIN_MARKE.slice(3)} (memory in every OpenCode session)`, vorher: t });
+    if (liesDatei(helfer) !== null) {
+      plan.funde.push({ stufe: 'global', aktion: 'datei-loeschen', pfad: helfer, was: 'helper of the OpenCode plugin' });
+      plan.funde.push({ stufe: 'global', aktion: 'ordner-entfernen', pfad: dirname(helfer), was: 'its folder, if empty' });
+    }
+  }
   for (const fremd of fremde) {
     const t = liesDatei(fremd);
     if (t === null) continue;
@@ -911,6 +925,11 @@ export async function uninstallBefehl(argv: string[], u: UninstallUmgebung): Pro
   if (projektFunde.length > 0) zeigeFunde(`In this project (${u.projekt}):`, projektFunde, u);
   if (flags.global && globalFunde.length > 0) zeigeFunde('In your home folder and temp folder (--global):', globalFunde, u);
   zeigeVonHand(plan, flags.global, u);
+  // Das Plugin liegt im Benutzerordner und blendet weiter ein; das muss man wissen.
+  if (!flags.global && globalTun.some((f) => f.pfad.endsWith(PLUGIN_DATEI))) {
+    u.ausgabe('');
+    u.ausgabe('The cachly memory plugin for OpenCode stays active for all projects; "uninstall --global" removes it.');
+  }
   u.ausgabe('');
   u.ausgabe(KONTO_LOESCHEN);
 

@@ -25,6 +25,7 @@ import { ablageDatei } from '../gueltigkeit-version.js';
 import { CURSOR_ABLAGE_ORDNER } from '../cursor-hook.js';
 import { kopiePfad, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { COPILOT_ABLAGE_ORDNER } from '../copilot-hook.js';
+import { postfachLeser, postfachPfad } from '../postfach.js';
 import {
   entferneAnweisungsBlock, entferneGitHookBloecke, entferneHookEintraege, entferneMcpEintrag,
   fuehreAus, istCachlyAblage, istLeerNachRueckbau, klassifiziereAmbientHook, klassifiziereClaudeHook,
@@ -576,6 +577,9 @@ describe('Heimordner und Temp-Ordner (--global)', () => {
       basename(ablageDatei('/irgendein/ordner')), 'cachly-ambient-auffrischen-0123456789ab.lock', 'cachly-startwissen-import-0123456789ab.lock',
       basename(kopiePfad('0123456789abcdef', 'vektorcachly:lesson:vec:')), basename(kopiePfad('0123456789abcdef', LEKTIONS_KOPIE)),
       `${basename(kopiePfad('0123456789abcdef', 'wort-abc'))}.4711.tmp`,
+      // Postfach-Leser je Sitzung (postfach.ts), live gegen OpenCode 1.19.6: blieben nach uninstall --global liegen.
+      basename(postfachPfad(IID, 'opencode', postfachLeser('opencode', 'ses_1'))),
+      `${basename(postfachPfad(IID, 'claude', postfachLeser('claude', null)))}.4711.tmp`,
     ];
     for (const n of dateien) expect(istCachlyAblage(n, false), n).toBe(true);
     for (const n of [basename(lernOrdner()), basename(CURSOR_ABLAGE_ORDNER), basename(COPILOT_ABLAGE_ORDNER)]) {

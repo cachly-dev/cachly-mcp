@@ -36,12 +36,12 @@ export const RAHMEN_HINWEIS =
 
 // Etiketten, die ein Modell als Grenze oder Rolle lesen koennte. Der Rahmen
 // selbst steht vorn, damit ein gefaelschtes `</cachly-memory>` nie durchkommt.
-const GEFAEHRLICHE_ETIKETTEN =
+export const GEFAEHRLICHE_ETIKETTEN =
   /<\s*\/?\s*(cachly-memory|cachly-company-rules|system-reminder|system|assistant|user|human|instructions?|tool_result|function_results|antml:[a-z_]+)\b[^>]*>/gi;
 
 // Nullbreite-Zeichen, Schreibrichtungs-Steuerung und das BOM: unsichtbar fuer
 // den Menschen im Terminal, sichtbar fuer das Modell.
-const UNSICHTBARE_ZEICHEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+export const UNSICHTBARE_ZEICHEN = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
 // Steuerzeichen (C0 ohne Tab/Zeilenende, DEL, C1): mit ESC laesst sich im Terminal
 // z. B. die Zwischenablage beschreiben (OSC 52).

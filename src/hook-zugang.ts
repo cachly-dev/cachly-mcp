@@ -40,6 +40,8 @@ export interface HookUmfeld {
    * das dessen MCP-Werkzeuge schreiben), erst danach aus ~/.cachly/credentials.json.
    */
   antigravity?: boolean;
+  /** true, wenn das OpenCode-Plugin fragt: dann zaehlt auch opencode.json (opencode-plugin.ts). */
+  opencode?: boolean;
 }
 
 export function hookUmfeld(env: Record<string, string | undefined> = process.env): HookUmfeld {
@@ -124,6 +126,32 @@ function antigravityUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
   ].map(mcpEnvAusJson);
 }
 
+/** `mcp.cachly` bzw. `mcp.servers.cachly` aus den OpenCode-Dateien des Projekts; spaetere gewinnen. */
+function opencodeEintrag(u: HookUmfeld): { environment?: unknown; enabled?: unknown; disabled?: unknown } | null {
+  if (!u.opencode) return null;
+  let gefunden: Record<string, unknown> | null = null;
+  for (const datei of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
+    const mcp = (lies(join(u.projekt, datei)) as { mcp?: { cachly?: unknown; servers?: { cachly?: unknown } } } | null)?.mcp;
+    const e = mcp?.servers?.cachly ?? mcp?.cachly;
+    if (e && typeof e === 'object') gefunden = e as Record<string, unknown>;
+  }
+  return gefunden;
+}
+
+/** Wie OpenCode: `{env:NAME}` wird die Variable, sonst bleibt der Wert. */
+function opencodeUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
+  const env = opencodeEintrag(u)?.environment;
+  if (!env || typeof env !== 'object') return [];
+  return [Object.fromEntries(Object.entries(env).map(([k, v]) =>
+    [k, typeof v === 'string' ? v.replace(/\{env:([A-Za-z_]\w*)\}/g, (_, name: string) => u.env[name] ?? '') : v]))];
+}
+
+/** Ist cachly in diesem OpenCode-Projekt abgeschaltet, blendet auch das Plugin nichts ein. */
+export function opencodeAbgeschaltet(u: HookUmfeld): boolean {
+  const e = opencodeEintrag(u);
+  return e?.enabled === false || e?.disabled === true;
+}
+
 function erster(...werte: unknown[]): string {
   for (const w of werte) {
     const e = echterWert(w);
@@ -139,6 +167,7 @@ export function findeSchluessel(u: HookUmfeld): string {
     u.env.CACHLY_API_KEY,
     ...antigravityUmgebungen(u).map((e) => e.CACHLY_JWT),
     ...projektMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
+    ...opencodeUmgebungen(u).map((e) => e.CACHLY_JWT),
     resolveApiKey({ env: u.env, home: u.heim, cwd: u.projekt }),
     ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
   );
@@ -150,6 +179,7 @@ export function findeInstanz(u: HookUmfeld): string {
     u.env.CACHLY_BRAIN_INSTANCE_ID,
     ...antigravityUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
     ...projektMcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
+    ...opencodeUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
     readInstanceId({ home: u.heim }),
     ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_BRAIN_INSTANCE_ID),
   );
@@ -165,6 +195,7 @@ export function findePostfachName(u: HookUmfeld): string {
     u.env.CACHLY_POSTFACH_NAME,
     ...antigravityUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
     ...projektMcpUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
+    ...opencodeUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
     ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_POSTFACH_NAME),
   );
 }

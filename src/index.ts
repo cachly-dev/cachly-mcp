@@ -1246,6 +1246,7 @@ import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibu
 import { fehlendePflichtfelder } from './pflichtfelder.js';
 import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills, doppelteSkillOrdner } from './skills-sync.js';
 import { installOpencodeMcp, opencodeDa, opencodeSchnipsel, OPENCODE_DATEIEN } from './opencode.js';
+import { installOpencodePlugin } from './opencode-plugin.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
@@ -4516,12 +4517,29 @@ function reportEditorHooks(editor: keyof typeof EDITOR_HOOK_ZEILEN, r: EditorIns
 }
 
 /**
+ * Auto-memory for OpenCode (opencode-plugin.ts): a plugin in the user folder, so
+ * the project's git status stays clean. One line of output, never throws.
+ */
+async function installOpencodeMemory(pad: string): Promise<void> {
+  const { homedir } = await import('node:os');
+  const heim = process.env.HOME || process.env.USERPROFILE || homedir();
+  const r = await installOpencodePlugin({ heim, xdg: process.env.XDG_CONFIG_HOME, version: CURRENT_VERSION }).catch(() => null);
+  if (!r || r.status === 'skipped') {
+    console.log(`⚠️ ${pad}OpenCode memory plugin not installed: ${r?.grund ?? 'the file could not be written'}${r ? ` (${r.pfad})` : ''}`);
+    return;
+  }
+  const was = { written: 'Written', updated: 'Updated', unchanged: 'Already installed', kept: 'Kept' }[r.status];
+  console.log(`${r.status === 'written' || r.status === 'updated' ? '✅ ' : '✓  '}${pad}${was}: ${r.pfad} (memory shows up in every OpenCode session; restart OpenCode)`);
+}
+
+/**
  * Writes the MCP entry for Codex or Gemini CLI into the project and prints one
  * line (editor-mcp-eintrag.ts). If the file cannot be rewritten safely, it stays
  * as it is and the editor's own `mcp add` line is printed instead. Never throws.
  */
 async function installEditorMcp(editor: 'codex' | 'gemini' | 'antigravity' | 'grok' | 'opencode', projectDir: string, env: Record<string, string>, pad: string): Promise<void> {
   if (editor === 'opencode') {
+    await installOpencodeMemory(pad);
     // Eigener Schreiber (opencode.ts): anderes Format, und ein Schluessel aus der Datei zieht um.
     const o = await installOpencodeMcp(projectDir, env, (k) => uebernimmProjektSchluessel(k, {})).catch(() => null);
     if (!o || o.status === 'skipped') {
@@ -6193,6 +6211,7 @@ if (process.argv[2] === 'doctor') {
     inspectAmbientHooks,
     checkHooks,
     checkOpencode,
+    checkOpencodePlugin,
     checkLedger,
     renderDoctorReport,
     doctorExitCode,
@@ -6209,6 +6228,16 @@ if (process.argv[2] === 'doctor') {
     checkHooks(inspectAmbientHooks(process.cwd())),
     // OpenCode: keine Hooks, darum zaehlt der Eintrag in opencode.json (nur wenn es eine gibt).
     ...[checkOpencode(process.cwd())].filter((c): c is NonNullable<typeof c> => c !== null),
+    ...[checkOpencodePlugin(
+      { heim: process.env.HOME || process.env.USERPROFILE || (await import('node:os')).homedir(), xdg: process.env.XDG_CONFIG_HOME },
+      CURRENT_VERSION,
+      opencodeDa(
+        { heim: process.env.HOME || process.env.USERPROFILE || (await import('node:os')).homedir(), plattform: process.platform },
+        { path: process.env.PATH, xdg: process.env.XDG_CONFIG_HOME },
+        process.cwd(),
+        (await import('node:fs')).existsSync,
+      ),
+    )].filter((c): c is NonNullable<typeof c> => c !== null),
     checkLedger(await readLedger(), defaultLedgerPath()),
   ];
   // 05.12.2026: "Hooks ✅ wired for codex" hiess nicht, dass Codex sie ausfuehrt.

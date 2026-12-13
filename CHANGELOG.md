@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.51] - 2026-12-13 - *"OpenCode gets memory by itself."*
+
+- `init --editor opencode` and `autopilot` install a memory plugin in `$XDG_CONFIG_HOME/opencode` or `~/.config/opencode`. It adds the session briefing and matching lessons to the system prompt, in the same `<cachly-memory>` frame as in Claude Code. No file in your project.
+- OpenCode waits at most 2.5 seconds per message. Without a key, offline or on any error it goes on without memory.
+- `doctor` shows the state of the plugin. `uninstall --global` removes it and leaves other plugins alone.
+- `uninstall --global` now also removes the inbox reader files (`cachly-postfach-*.json`) from the temp folder. Before, one stayed behind per session in every editor.
+
 ## [0.14.50] - 2026-12-13 - *"Clickable upgrade links."*
 
 - `smart_recall` reminds unlinked trial Brains once per process to run `claim`, starting at 15 recalls in the month. Before, the reminder came only in `session_start`, so someone who only recalled never saw it. Accounts that are not trial keys never see the line.

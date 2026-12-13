@@ -50,6 +50,7 @@ import {
   findePostfachWecken,
   findeSchluessel,
   hookUmfeld,
+  opencodeAbgeschaltet,
   pluginVersion,
   projektHatHook,
   type HookUmfeld,
@@ -168,6 +169,9 @@ function editorLauf(a: HookAufruf, payload: unknown): Promise<string> | null {
   return null;
 }
 
+/** Schalter des OpenCode-Plugins (opencode-plugin.ts). Es schickt eine Claude-Nutzlast. */
+export const OPENCODE_FLAG = '--opencode';
+
 /** Der Editor aus Schalter und Nutzlast — fuer das Protokoll des Lernens (lernen.ts). */
 export function editorVon(args: string[], payload: unknown): string {
   if (args.includes(CURSOR_FLAG) || istCursorNutzlast(payload)) return 'cursor';
@@ -176,6 +180,7 @@ export function editorVon(args: string[], payload: unknown): string {
   if (args.includes(GEMINI_FLAG)) return 'gemini';
   if (args.includes(ANTIGRAVITY_FLAG)) return 'antigravity';
   if (args.includes(GROK_FLAG)) return 'grok';
+  if (args.includes(OPENCODE_FLAG)) return 'opencode';
   if (istFremdeLaufzeit(payload)) return 'vscode';
   return 'claude';
 }
@@ -259,6 +264,10 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     // MCP-Konfiguration kommt vor ~/.cachly/credentials.json (hook-zugang.ts).
     if (a.editor === 'antigravity') {
       a.umfeld = { ...a.umfeld, antigravity: true, projekt: antigravityWurzel(payload as AntigravityNutzlast | null) };
+    }
+    if (a.args.includes(OPENCODE_FLAG)) {
+      a.umfeld = { ...a.umfeld, opencode: true };
+      if (opencodeAbgeschaltet(a.umfeld)) return '';
     }
     if (a.args.includes(CURSOR_FLAG) || istCursorNutzlast(payload)) {
       return await cursorLauf(a, payload as CursorNutzlast | null);

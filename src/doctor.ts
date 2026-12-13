@@ -14,6 +14,7 @@ import { AMBIENT_HOOK_VERSION } from './ambient-hooks.js';
 import { netBalance, type TurnRecord } from './ambient-recall.js';
 import { cachlyUrl } from './cachly-url.js';
 import { befundOpencode } from './opencode.js';
+import { befundOpencodePlugin, type OpencodeOrte } from './opencode-plugin.js';
 
 export type DoctorStatus = 'ok' | 'warn' | 'fail';
 
@@ -323,6 +324,12 @@ export function checkOpencode(projectDir: string, lies: (p: string) => string | 
   return b ? { name: 'OpenCode', ...b } : null;
 }
 
+/** Das Auto-Memory-Plugin im Benutzerordner. null = weder OpenCode noch Plugin. */
+export function checkOpencodePlugin(orte: OpencodeOrte, version: string, opencodeGenutzt: boolean): DoctorCheck | null {
+  const b = befundOpencodePlugin(orte, version, opencodeGenutzt);
+  return b ? { name: 'OpenCode memory plugin', ...b } : null;
+}
+
 function liesText(pfad: string): string | null {
   try { return existsSync(pfad) ? readFileSync(pfad, 'utf-8') : null; } catch { return null; }
 }
@@ -339,7 +346,7 @@ export function checkHooks(inspection: HookInspection): DoctorCheck {
       name: 'Hooks',
       status: 'warn',
       detail: 'Ambient Recall hooks are not installed in this project',
-      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code; OpenCode has no hook file, it uses the MCP tools and AGENTS.md). Memory then injects itself (no hooks = pull-only).',
+      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code; OpenCode needs no hook file, `init --editor opencode` installs its memory plugin). Memory then injects itself (no hooks = pull-only).',
     };
   }
   const missingEvents = AMBIENT_EVENTS.filter((e) => !inspection.wiredEvents.includes(e));
