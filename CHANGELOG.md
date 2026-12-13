@@ -7,6 +7,12 @@
 
 ---
 
+## [0.14.52] - 2026-12-13 - *"Quieter output, smaller tool list."*
+
+- The CLI honors `NO_COLOR` (and `TERM=dumb`): no color codes in its output.
+- `autopilot --editor opencode` sets up OpenCode even when it is not detected.
+- Seven long tool descriptions are shorter. The core tool list went from 31,598 to 28,870 bytes (9 % less, measured as compact JSON).
+
 ## [0.14.51] - 2026-12-13 - *"OpenCode gets memory by itself."*
 
 - `init --editor opencode` and `autopilot` install a memory plugin in `$XDG_CONFIG_HOME/opencode` or `~/.config/opencode`. It adds the session briefing and matching lessons to the system prompt, in the same `<cachly-memory>` frame as in Claude Code. No file in your project.

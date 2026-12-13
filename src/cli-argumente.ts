@@ -127,7 +127,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   'ambient-credit': ['<tokens> [note]', 'Records tokens saved by the Brain in the local ledger.'],
   'ambient-recall': ['Internal: prompt hook, prints matching lessons for the editor.'],
   'ambient-stats': ['Shows the local hook ledger.'],
-  autopilot: ['[--instance-id <id>] [--api-url <url>] [--pair <code>]', 'One-step setup: signs in, picks a Brain and writes your editor configs.'],
+  autopilot: ['[--instance-id <id>] [--api-url <url>] [--pair <code>] [--editor opencode]', 'One-step setup: signs in, picks a Brain and writes your editor configs.'],
   autosetup: ['[--instance-id <id>] [--api-url <url>] [--yes]', 'Guided setup: signs in, picks a Brain and writes your editor configs.'],
   badge: ['Prints a README badge for your Brain.'],
   bench: ['[<corpus path>] [--json]', 'Runs the local search benchmark.'],

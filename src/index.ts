@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './farbe.js';
 import './cli-hilfe-vorab.js';
 import { setzeClientKennung } from './herkunft.js';
 import { jwtExpiryMs, checkJwt, handleApiError, diagnoseAuth, planAuthHeal,
@@ -5670,6 +5671,9 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (existsSync(resolve(cwd, '.grok')) || grokDa(heimInfo, process.env.GROK_HOME, existsSync)) detected.push('grok');
   // OpenCode: ~/.config/opencode, das Programm im PATH oder opencode.json / .opencode im Projekt.
   if (opencodeDa(heimInfo, { path: process.env.PATH, xdg: process.env.XDG_CONFIG_HOME }, cwd, existsSync)) detected.push('opencode');
+  // --editor <name> (Befehlsbox der Website): auch einrichten, wenn nicht gefunden.
+  const wunschEditor = leseFlag(_setupArgv, 'editor');
+  if (wunschEditor === 'opencode' && !detected.includes('opencode')) detected.push('opencode');
 
   const editorLabel = (e: string) =>
     ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity', grok: 'Grok Build', opencode: 'OpenCode' })[e] ?? e;

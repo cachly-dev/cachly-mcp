@@ -208,13 +208,7 @@ const TOOLS = [
   {
     name: 'semantic_search',
     description:
-      'Find cached entries that are semantically similar to a natural-language query. ' +
-      'Read-only — no side effects. ' +
-      'Returns an array of objects, each with: key, value, similarity_score (0–1), and namespace. ' +
-      'Returns an empty array if no entries meet the similarity threshold. ' +
-      'Embeddings are computed server-side by cachly in the EU (pgvector HNSW index). ' +
-      'Example: "find all cached responses about password reset" or "what did we answer about pricing?". ' +
-      'For exact key lookup see cache_get; for brain lessons see smart_recall.',
+      'Read-only search of cached entries by meaning. Returns key, value, similarity_score (0-1) and namespace; empty if nothing passes the threshold. Embeddings run server-side in the EU. Exact key: cache_get. Brain lessons: smart_recall.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -312,12 +306,7 @@ const TOOLS = [
   {
     name: 'index_project',
     description:
-      'Index local source files into the cachly semantic cache so AI assistants can use ' +
-      'semantic_search to find relevant files instead of re-reading the whole codebase every time. ' +
-      'Walks a directory recursively, reads each matching file, and stores a summary + path ' +
-      'as a semantic cache entry (prompt = file path + content excerpt, value = relative path). ' +
-      'Requires an embedding provider (OPENAI_API_KEY or CACHLY_EMBED_PROVIDER + key). ' +
-      'Run once, then re-run after major refactors. TTL=86400 (24h) keeps entries fresh.',
+      'Index local source files into the semantic cache so semantic_search finds files without re-reading the codebase. Needs an embedding provider (OPENAI_API_KEY or CACHLY_EMBED_PROVIDER + key). Entries live 24 h; re-run after large refactors.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -446,15 +435,7 @@ const TOOLS = [
   {
     name: 'remember_context',
     description:
-      'Save context information to the cache so you can recall it later without re-computing. ' +
-      'Perfect for caching: codebase overviews, file summaries, project structure, ' +
-      'frequently-accessed data, or "thinking" results like dependency analysis. ' +
-      'The AI assistant can use this to avoid re-reading the entire codebase every time. ' +
-      'Overwrites any existing value stored under the same key. ' +
-      'Returns { key, stored_at, ttl } confirming the saved context. ' +
-      'Example: remember_context("project overview", "This is a Next.js app with...") ' +
-      'then later: recall_context("project overview"). ' +
-      'Use recall_context to retrieve; use list_remembered to see all stored keys.',
+      'Save context (project overview, file summaries, analysis results) under a key so later sessions need not re-read the code. Overwrites any existing value under the key. Returns { key, stored_at, ttl }. Read it with recall_context; list_remembered shows all keys.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -859,12 +840,7 @@ const TOOLS = [
   {
     name: 'session_handoff',
     description:
-      'Save a detailed handoff for the NEXT chat window / session. ' +
-      'Stores: current progress, TODO list (done + remaining), changed files with descriptions, ' +
-      'instructions for the next assistant, and any incomplete work. ' +
-      'The next session_start automatically includes this handoff so the new window knows EXACTLY what happened and what remains. ' +
-      'Call this BEFORE closing a chat window, especially if work is incomplete. ' +
-      'This prevents the "continue" problem where new windows lose context, skip tasks, or produce broken code.',
+      'Save a handoff for the next chat window: done and open tasks, changed files, instructions. The next session_start includes it. Call before closing a window, above all with unfinished work.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1896,15 +1872,7 @@ const TOOLS = [
   {
     name: 'causal_trace',
     description:
-      'Root Cause Analysis through memory: given a problem description, traces the causal chain ' +
-      'from root cause through intermediate failures to the current symptom, then surfaces the ' +
-      'exact solution that worked before. Read-only — does not modify any stored data. ' +
-      'Requires prior learning: the Brain must already hold lessons saved via learn_from_attempts. ' +
-      'Returns an ordered chain of concepts with confidence scores plus the matching solution; ' +
-      'returns an empty chain with a message if no causal path is found. ' +
-      'Example: causal_trace(problem="auth breaks after restart") → ' +
-      '"Root: k8s:namespace-terminating → keycloak:jwks-race → Solution: PollUntilContextTimeout 3min". ' +
-      'For a direct topic lookup see recall_best_solution; causal_trace starts from a symptom and returns the full root-cause chain.',
+      'Root cause from memory: give an error or symptom, get the causal chain (root cause to symptom) and the fix that worked before. Read-only. Needs lessons stored with learn_from_attempts; returns an empty chain if none match. For a known topic use recall_best_solution.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1937,16 +1905,7 @@ const TOOLS = [
   {
     name: 'autopilot',
     description:
-      'Generate a CLAUDE.md / copilot-instructions.md that makes any AI self-managing forever. ' +
-      'Writes a configuration file to disk — will overwrite an existing file at the target path. ' +
-      'No auth required beyond a valid instance_id. ' +
-      'The generated file instructs Claude, Cursor, Copilot, Windsurf, or Gemini to automatically ' +
-      'call session_start at window open, learn_from_attempts after every fix, and session_end ' +
-      'before closing — without being asked. ' +
-      'Returns the generated file content as a string and the path where it was written. ' +
-      'Use style="minimal" for just the three hooks; style="full" for the complete ruleset with examples. ' +
-      'One command. Every AI. Always on. ' +
-      'Use setup_ai_memory instead if you want an interactive one-shot setup that also creates an instance.',
+      'Writes a CLAUDE.md / copilot-instructions.md that tells the AI to call session_start, learn_from_attempts and session_end on its own. Writing will overwrite an existing file at the target path. Returns content and path. style="minimal" = only these three hooks, "full" = all rules. To also create an instance, use setup_ai_memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2106,15 +2065,7 @@ const TOOLS = [
   {
     name: 'brain_predict',
     description:
-      'READ-ONLY — no side effects, no writes, no external network calls. ' +
-      'Predictive Pre-fetch Engine (PPE): given your current context, reads the causal knowledge graph (CKG) in your Brain ' +
-      'to predict likely failures and return the highest-confidence fixes. ' +
-      '"Pre-load" means results are returned inline — nothing is cached or persisted. ' +
-      'Requires a valid instance_id (your Brain). No rate limits. ' +
-      'Call at session start when working on a specific feature or debugging area. ' +
-      'Set scope="org" to widen prediction across your whole organisation — surfaces ' +
-      'cross-team risks ("failed 3× across 2 other teams") from the Org Knowledge Graph, ' +
-      'so an incident in one team becomes a vaccine for yours.',
+      'Read-only. Before a risky step: predicts likely failures for your context from the Brain\'s causal graph and returns the fixes inline. scope="org" adds failures from other teams of your organisation.',
     inputSchema: {
       type: 'object',
       properties: {
