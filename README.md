@@ -104,7 +104,7 @@ rule file. You can also add the server by hand (see [Manual Setup](#manual-setup
 
 ## Agent Skills in the plugin
 
-The plugin carries eight Agent Skills in `skills/`, also installable in other agents with `npx skills@latest add cachly-dev/skills`. Claude loads a skill only when its description matches the task.
+The plugin carries eight Agent Skills in `skills/`, also installable in other agents with `npx skills@latest add cachly-dev/skills` (the `skills` tool needs Node 22.20 or newer). Claude loads a skill only when its description matches the task.
 
 | Skill | What it does |
 |-------|--------------|
@@ -459,6 +459,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | `export` | Write every lesson to `lessons.md` and `lessons.jsonl` |
 | `skills sync` | Write proven team lessons and the approved skills from your dashboard as `SKILL.md` files into your repo (see below) |
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |
+| `unindex` | Remove the code index again, both copies. Lists the files first; `--yes` removes them |
 | `learn-git [repo]` | Learn lessons from recent git commits |
 
 | Team & sharing | |

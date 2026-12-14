@@ -8,6 +8,7 @@ import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from 
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
 import { waehleAnzeigeTreffer } from '../anzeige-filter.js';
 import { gitLesen, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
+import { gitSperre } from '../index-ordner.js';
 import { createRequire } from 'node:module';
 import { istMehrmandant } from '../remote-zugang.js';
 import { trageInBestandEin } from '../bestand-datei.js';
@@ -5675,7 +5676,9 @@ async function handleBrainToolInner(
       // cause was, what trap it avoided. The subject (%s) alone is just a heading.
       const ambientLearned: string[] = [];
       // workspace_path kommt vom Modell: ohne Shell, und nur wenn der Ordner existiert.
-      const endeOrdner = pruefeOrdner(workspace_path);
+      // Von selbst lernt cachly nicht aus dem Heimverzeichnis (Dotfiles) oder darueber.
+      let endeOrdner = pruefeOrdner(workspace_path);
+      if (endeOrdner && await gitSperre(endeOrdner)) endeOrdner = null;
       let ambientGeschwaerzt = 0;
       let ambientMarkiert = 0;
       let ambientPersonen = 0;

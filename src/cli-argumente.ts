@@ -6,7 +6,7 @@ export const BEKANNTE_BEFEHLE: readonly string[] = [
   'ambient-auffrischen', 'ambient-credit', 'ambient-recall', 'ambient-stats', 'autopilot', 'autosetup',
   'badge', 'bench', 'claim', 'cls-ingest', 'demo', 'digest', 'doctor', 'export', 'health', 'index', 'init',
   'import-docs', 'invite', 'join', 'learn-git', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'startwissen-import', 'status',
-  'tool-specs', 'uninstall', 'upgrade',
+  'tool-specs', 'uninstall', 'unindex', 'upgrade',
 ];
 
 export type ArgumentArt = 'server' | 'hilfe' | 'version' | 'unbekannt';
@@ -157,6 +157,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   status: ['Shows the connection status.'],
   'tool-specs': ['[--format openapi|anthropic|openai]', 'Prints the tool definitions.'],
   uninstall: ['[--dry-run] [--yes] [--global] [--project-dir <path>]', 'Removes what init, setup and autopilot wrote.'],
+  unindex: ['[--instance-id <id>] [--yes]', 'Removes the code index, both copies. Without --yes it only lists the files.'],
   upgrade: ['Shows how to upgrade your plan.'],
 };
 

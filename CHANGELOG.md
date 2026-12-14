@@ -7,13 +7,35 @@
 
 ---
 
+## [0.14.55] - 2026-12-14 - *"Remove the code index, and Hermes setup no longer damages your files."*
+
+Privacy, follow-up to 0.14.54:
+
+- New command `unindex`: it lists the files in the code index and removes nothing. `unindex --yes` removes both copies of each excerpt, the keyword copy and the copy in the semantic store. Lessons, memories and other entries stay.
+- When the server or `session_end` learns from git history by itself, it now skips your home folder, the folders above it and drive roots. This matters if you keep your dotfiles in a git repository there: its commit messages are no longer learned by itself. Calling `brain_from_git` yourself works as before.
+
+Hermes and config files, found by testing 0.14.53 against a real Hermes Agent:
+
+- Running `init` as root (as in the official Docker image) turned `config.yaml` into a root-only file that Hermes could not read. An existing file now keeps its owner and mode, new files belong to the owner of their folder, and `init` warns when you run it as root on another user's folder.
+- `uninstall` saves a backup before it changes `config.yaml` and replaces the file atomically. A full disk no longer leaves an empty file.
+- `uninstall` keeps comments that follow the cachly block, leaves files that are not UTF-8 alone, and follows a `config.yaml` that is a symlink. It says that it removed the cachly entry and that the file stays.
+- Files with CR-only line endings are refused instead of being made unreadable.
+- With an active Hermes profile, `init`, `health` and `doctor` use that profile.
+- When nothing could be written for Hermes, `init --client hermes` says `Hermes Agent is NOT configured` and exits with 1. It no longer offers a block that could create a second `mcp_servers` key.
+- `autopilot --client hermes` sets up Hermes only. It no longer writes files for other editors into your project.
+- cachly no longer writes `connect_timeout`, which Hermes reports as deprecated. Running `init` again removes the line that 0.14.53 wrote.
+- `doctor` warns about Node 18 and 19, names Node 22.20 for `npx skills add`, and no longer asks for hooks that Hermes does not have.
+- All editors: config files are replaced atomically, so a failed write leaves the old file as it was. For Claude Code, Cursor, Windsurf, VS Code and Cline, `init` reports a failed write and exits with 1.
+
 ## [0.14.54] - 2026-12-14 - *"The automatic index reads project folders only."*
 
 **Privacy fix. Please read.**
 
 What happened: up to 0.14.53, the server indexed the folder it was started in, after the first tool call, without checking what that folder is. Some clients start MCP servers in your home folder (Hermes Agent 1.0.3 always does). Then up to 150 files from your home folder were copied into your Brain: code and `.md` files, the first 1,200 characters of each, hidden folders included. In a test with Hermes, 149 files came from the home folder and none from the project.
 
-Is your Brain affected? Ask your AI to run `cache_keys` with the pattern `cachly:idx:*`. Keys with file names that do not belong to a project are from such a run. `cache_delete` removes them. Without that, entries from the automatic run expire 7 days after the last run that saw them, and this version stops those runs.
+Is your Brain affected? Update to 0.14.55 or later and run `npx @cachly-dev/mcp-server@latest unindex`. It lists the indexed files and removes nothing. File names that do not belong to a project are from such a run. `unindex --yes` removes the whole code index; a project is indexed again the next time the index runs there.
+
+The index keeps two copies of each excerpt. `cache_delete` on `cachly:idx:*` removes only the keyword copy. The copy in the semantic store stays until it expires, 7 days after the run that wrote it. An earlier version of this note said that `cache_delete` removes the entries. That was incomplete.
 
 What changes:
 

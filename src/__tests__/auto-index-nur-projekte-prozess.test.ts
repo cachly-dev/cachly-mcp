@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
@@ -167,8 +167,8 @@ function umgebung(extra: Record<string, string> = {}): Record<string, string> {
 }
 
 /** Der Server, wie ein Client ihn startet: `cwd` ist sein Arbeitsverzeichnis. */
-function starteServer(cwd: string) {
-  const kind = spawn(process.execPath, [tsxCli, einstieg], { cwd, env: umgebung(), stdio: ['pipe', 'pipe', 'pipe'] });
+function starteServer(cwd: string, extra: Record<string, string> = {}) {
+  const kind = spawn(process.execPath, [tsxCli, einstieg], { cwd, env: umgebung(extra), stdio: ['pipe', 'pipe', 'pipe'] });
   kinder.push(kind);
   let ausgabe = '';
   let fehler = '';
@@ -262,5 +262,56 @@ describe('index_project auf Zuruf', () => {
     expect(ausgabe).toContain('cachly does not index your home folder');
     expect(ausgabe).not.toContain('Indexing complete');
     expect(imIndex()).toEqual([]);
+  }, 60_000);
+});
+
+/*
+ * Derselbe Fehler auf dem zweiten Weg: Wer seine Einstellungsdateien mit Git
+ * verwaltet (Dotfiles), hat im Heimverzeichnis ein Repo. Der erste Sitzungsstart
+ * und session_end lernten daraus Commit-Betreffe und schickten sie ins Brain.
+ */
+describe('Git-Geschichte, die von selbst gelernt wird', () => {
+  const BETREFF = 'fix: zugang zur privaten steuerablage repariert';
+  const mitGit = { PATH: process.env.PATH ?? process.env.Path ?? '' };
+
+  function macheRepo(ordner: string): void {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: join(wurzel, 'keine-gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-c', 'user.name=probe', '-c', 'user.email=probe@example.invalid', ...args], { cwd: ordner, env, stdio: 'ignore' });
+    };
+    git('init', '-q');
+    lege(ordner, 'einstellung.txt', 'a\n');
+    git('add', 'einstellung.txt');
+    // session_end lernt nur aus Commits mit Text (mindestens 120 Zeichen).
+    git('commit', '-q', '-m', BETREFF, '-m', 'Die Ablage der Unterlagen war nach dem Umzug nicht mehr erreichbar. Ursache war ein alter Pfad in der Einstellung; er ist jetzt ersetzt.');
+  }
+
+  const hochgeladen = (): boolean => befehle.some((b) => b.some((teil) => teil.includes('steuerablage')));
+
+  it.each([
+    ['im Heimverzeichnis', () => heim],
+    ['in einem Unterordner des Heim-Repos', () => join(heim, 'Dokumente')],
+  ])('erster Sitzungsstart %s: kein Commit-Betreff geht hoch', async (_n, cwd) => {
+    macheRepo(heim);
+    await starteServer(cwd(), mitGit).werkzeug('list_remembered', {});
+    expect(hochgeladen()).toBe(false);
+  }, 60_000);
+
+  it('erster Sitzungsstart im Projekt: lernt weiter aus Git', async () => {
+    macheRepo(projekt);
+    await starteServer(projekt, mitGit).werkzeug('list_remembered', {});
+    expect(hochgeladen()).toBe(true);
+  }, 60_000);
+
+  it('session_end mit dem Heimverzeichnis: kein Commit-Betreff geht hoch', async () => {
+    macheRepo(heim);
+    await starteServer(projekt, mitGit).werkzeug('session_end', { instance_id: INSTANZ, summary: 'fertig', workspace_path: heim });
+    expect(hochgeladen()).toBe(false);
+  }, 60_000);
+
+  it('session_end im Projekt: lernt weiter aus den Commits', async () => {
+    macheRepo(projekt);
+    await starteServer(projekt, mitGit).werkzeug('session_end', { instance_id: INSTANZ, summary: 'fertig', workspace_path: projekt });
+    expect(hochgeladen()).toBe(true);
   }, 60_000);
 });

@@ -48,7 +48,7 @@ Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-
 
 ## Agent Skills
 
-8 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
+8 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. The `skills` tool needs Node 22.20 or newer. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
 
 - grill-with-brain: asks architecture and edge-case questions before any code, using the pitfalls your team already hit.
 - okf-knowledge-sync: exports lessons as an Open Knowledge Format folder and imports such folders.

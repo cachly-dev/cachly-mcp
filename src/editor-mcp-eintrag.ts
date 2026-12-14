@@ -20,10 +20,11 @@
  * `uninstall` nimmt beide Eintraege wieder heraus (uninstall.ts).
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { GEMINI_SETTINGS_DATEI } from './ambient-hooks.js';
 import { mitZeilenende } from './zeilenende.js';
+import { legeOrdnerAn, schreibeSicher } from './datei-sicher.js';
 
 export const CODEX_CONFIG_DATEI = '.codex/config.toml';
 /**
@@ -334,8 +335,8 @@ async function schreibeTomlMcp(projectDir: string, datei: string, env: Record<st
   const r = setzeCodexMcpEintrag(vorher, env, block);
   if ('grund' in r) return { datei, status: 'skipped', grund: r.grund };
   if (!r.changed) return { datei, status: 'unchanged' };
-  await mkdir(dirname(pfad), { recursive: true });
-  await writeFile(pfad, r.text, 'utf-8');
+  legeOrdnerAn(dirname(pfad));
+  schreibeSicher(pfad, r.text);
   return { datei, status: roh ? 'updated' : 'written' };
 }
 
@@ -399,8 +400,8 @@ async function schreibeMcpServersJson(
   }
   const neu = { ...d, mcpServers: { ...(d.mcpServers ?? {}), cachly: eintrag } };
   if (JSON.stringify(neu) === JSON.stringify(d)) return { datei, status: 'unchanged' };
-  await mkdir(dirname(pfad), { recursive: true });
-  await writeFile(pfad, mitZeilenende(JSON.stringify(neu, null, 2)), 'utf-8');
+  legeOrdnerAn(dirname(pfad));
+  schreibeSicher(pfad, mitZeilenende(JSON.stringify(neu, null, 2)));
   return { datei, status: roh ? 'updated' : 'written' };
 }
 

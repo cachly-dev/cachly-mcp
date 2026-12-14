@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   ANWEISUNGS_DATEIEN, CLAUDE_MD_MARKER_END, CLAUDE_MD_MARKER_START, EDITOR_FILES, blockMuster,
@@ -25,6 +25,7 @@ import { defaultKostprobePath } from './kostprobe.js';
 import { standPfad } from './neue-fassung.js';
 import { AUFTRAG, FEHLSCHLAG, SPERRE } from './konto-anlegen.js';
 import { netBalance } from './ambient-recall.js';
+import { schreibeSicher, sichere } from './datei-sicher.js';
 import { istTestSchluessel } from './uebernahme.js';
 
 export type Stufe = 'projekt' | 'global';
@@ -46,6 +47,8 @@ export interface Fund {
   vorher?: string;
   /** Neuer Inhalt bei `eintrag-entfernen` und `block-entfernen`. */
   nachher?: string;
+  /** Vor dem Aendern eine Kopie daneben legen. */
+  sichern?: boolean;
 }
 
 export interface VonHand {
@@ -73,6 +76,7 @@ export interface Zeile {
   fund: Fund;
   status: 'entfernt' | 'uebersprungen';
   grund?: string;
+  sicherung?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -141,6 +145,13 @@ function liesDatei(pfad: string): string | null {
     return null;
   }
 }
+
+/** `utf8` macht aus fremden Bytes U+FFFD; zurueckgeschrieben waeren z. B. Latin-1-Umlaute weg. */
+function istUtf8(pfad: string, gelesen: string): boolean {
+  try { return readFileSync(pfad).equals(Buffer.from(gelesen, 'utf8')); } catch { return false; }
+}
+
+const KEIN_UTF8 = 'is not UTF-8 text';
 
 function istVerzeichnis(pfad: string): boolean {
   try { return lstatSync(pfad).isDirectory(); } catch { return false; }
@@ -719,19 +730,42 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
  */
 function planeHermes(o: PlanEingabe, plan: Plan): void {
   const liste = (p: string): string[] => { try { return readdirSync(p); } catch { return []; } };
+  const echt = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+  const istVerknuepfung = (p: string): boolean => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
   const ort = { heim: o.heim, plattform: process.platform, hermesHome: o.hermesHome, localAppData: o.localAppData };
+  const gesehen = new Set<string>();
+  const neu = (p: string): boolean => {
+    const k = echt(p);
+    if (gesehen.has(k)) return false;
+    gesehen.add(k);
+    return true;
+  };
   for (const ordner of hermesAlleOrdner(ort, existsSync, liste)) {
+    if (!neu(ordner)) continue;
     const pfad = join(ordner, HERMES_CONFIG_DATEI);
-    const text = liesDatei(pfad);
+    // Eine Verknuepfung (Dotfiles): init schreibt ihr Ziel, also wird dort auch zurueckgebaut.
+    const ziel = istVerknuepfung(pfad) ? echt(pfad) : pfad;
+    const text = neu(ziel) ? liesDatei(ziel) : null;
     const r = text === null ? null : ohneHermesMcpEintrag(text);
     if (r && 'grund' in r) {
       plan.vonHand.push({ stufe: 'global', text: `${pfad}: ${r.grund}. Remove "cachly" under mcp_servers by hand if it is yours.` });
+    } else if (r && text !== null && !istUtf8(ziel, text)) {
+      plan.vonHand.push({ stufe: 'global', text: `${pfad}: ${KEIN_UTF8}, so uninstall leaves it. Remove "cachly" under mcp_servers by hand.` });
     } else if (r && text !== null) {
-      plan.funde.push({ stufe: 'global', aktion: 'eintrag-entfernen', pfad, was: 'MCP server entry "cachly" (Hermes Agent, all sessions); other servers and comments stay', vorher: text, nachher: r.text });
+      const was = 'MCP server entry "cachly" (Hermes Agent, all sessions); other servers and comments stay'
+        + (ziel === pfad ? '' : `; ${pfad} links here`);
+      plan.funde.push({ stufe: 'global', aktion: 'eintrag-entfernen', pfad: ziel, was, vorher: text, nachher: r.text, sichern: true });
     }
-    for (const n of liste(ordner)) {
-      if (n.startsWith(`${HERMES_CONFIG_DATEI}.cachly-backup-`)) {
-        plan.funde.push({ stufe: 'global', aktion: 'melden', pfad: join(ordner, n), was: 'your old Hermes config, saved before cachly changed it. It can hold keys; delete it yourself when you no longer need it.' });
+    // Sicherungen liegen neben der Datei, in die init geschrieben hat.
+    for (const [dir, datei] of new Map([[ordner, HERMES_CONFIG_DATEI], [dirname(ziel), basename(ziel)]])) {
+      for (const n of liste(dir)) {
+        const sicherung = n.startsWith(`${datei}.cachly-backup-`);
+        if (!sicherung && !n.startsWith(`${datei}.cachly-tmp-`)) continue;
+        plan.funde.push({
+          stufe: 'global', aktion: 'melden', pfad: join(dir, n),
+          was: (sicherung ? 'your old Hermes config, saved before cachly changed it.' : 'left over from an interrupted write of your Hermes config.')
+            + ' It can hold keys; delete it yourself when you no longer need it.',
+        });
       }
     }
     const skill = join(ordner, ...HERMES_SKILL_DATEI.split('/'));
@@ -782,7 +816,18 @@ export function fuehreAus(funde: Fund[]): Zeile[] {
       if (fund.aktion === 'datei-loeschen') rmSync(fund.pfad, { force: true });
       else if (fund.aktion === 'ordner-loeschen') rmSync(fund.pfad, { recursive: true, force: true });
       else if (fund.aktion === 'ordner-entfernen') rmdirSync(fund.pfad);
-      else writeFileSync(fund.pfad, fund.nachher ?? '', 'utf8');
+      else {
+        if (fund.vorher !== undefined && !istUtf8(fund.pfad, fund.vorher)) {
+          return { fund, status: 'uebersprungen', grund: `${KEIN_UTF8}; remove the cachly part by hand` };
+        }
+        let sicherung: string | undefined;
+        if (fund.sichern && fund.vorher !== undefined) {
+          accessSync(fund.pfad, constants.W_OK); // sonst bliebe eine Sicherung ohne Aenderung
+          sicherung = sichere(fund.pfad, fund.vorher);
+        }
+        schreibeSicher(fund.pfad, fund.nachher ?? '');
+        return { fund, status: 'entfernt', ...(sicherung ? { sicherung } : {}) };
+      }
       return { fund, status: 'entfernt' };
     } catch (e) {
       const grund = (e as NodeJS.ErrnoException).code === 'ENOTEMPTY' ? 'the folder is not empty' : (e as Error).message;
@@ -915,7 +960,13 @@ function zeigeErgebnis(zeilen: Zeile[], u: UninstallUmgebung): void {
   for (const z of zeilen) {
     if (z.fund.aktion === 'melden') continue;
     const status = z.status === 'entfernt' ? 'removed' : 'skipped';
-    u.ausgabe(`  ${status.padEnd(8)} ${zeigePfad(z.fund, u)}${z.grund ? `  (${z.grund})` : ''}`);
+    // "removed config.yaml" las sich wie eine geloeschte Datei: bei Eintraegen und Bloecken sagen, dass sie bleibt.
+    const teil = z.fund.aktion === 'eintrag-entfernen' ? 'entry' : z.fund.aktion === 'block-entfernen' ? 'block' : null;
+    const was = z.status === 'entfernt' && teil
+      ? `cachly ${teil} from ${zeigePfad(z.fund, u)}  (the file stays)`
+      : `${zeigePfad(z.fund, u)}${z.grund ? `  (${z.grund})` : ''}`;
+    u.ausgabe(`  ${status.padEnd(8)} ${was}`);
+    if (z.sicherung) u.ausgabe(`           Backup of the old file: ${z.sicherung}`);
   }
   const echte = zeilen.filter((z) => z.fund.aktion !== 'melden');
   u.ausgabe(`Done: ${echte.filter((z) => z.status === 'entfernt').length} removed, ${echte.filter((z) => z.status === 'uebersprungen').length} skipped.`);

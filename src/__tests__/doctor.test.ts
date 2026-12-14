@@ -29,7 +29,17 @@ describe('runtime + credential checks', () => {
     expect(checkNodeVersion('v20.11.0').status).toBe('ok');
     const old = checkNodeVersion('v16.20.0');
     expect(old.status).toBe('fail');
-    expect(old.hint).toContain('Node 18+');
+    expect(old.hint).toContain('Node 20+');
+  });
+
+  it('does not show a Node below the package requirement as green, and names what skills need', () => {
+    // Livetest 14.12.2026: Ubuntu 24.04 bringt Node 18 mit, `npx skills add` stuerzte dort ab.
+    const alt = checkNodeVersion('v18.19.1');
+    expect(alt.status).toBe('warn');
+    expect(alt.hint).toContain('Node 20+');
+    expect(alt.hint).toContain('22.20');
+    expect(checkNodeVersion('v22.16.0').detail).toContain('npx skills add` needs 22.20');
+    expect(checkNodeVersion('v22.20.0').detail).toBe('v22.20.0');
   });
 
   it('flags a missing credential as fail with the autopilot hint', () => {

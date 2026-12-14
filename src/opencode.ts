@@ -18,10 +18,11 @@
  * Kommentaren wird nicht angefasst.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { behalteEnv, behalteStarter, istVariablenVerweis, type McpEintragErgebnis } from './editor-mcp-eintrag.js';
 import { mitZeilenende } from './zeilenende.js';
+import { legeOrdnerAn, schreibeSicher } from './datei-sicher.js';
 
 export const OPENCODE_CONFIG_DATEI = 'opencode.json';
 /** Alle Projektdateien, die OpenCode liest; spaetere gewinnen. */
@@ -163,8 +164,8 @@ export async function installOpencodeMcp(
   };
   // Der Vergleich ueber die Werte: eine andere Einrueckung ist keine Aenderung.
   if (roh && JSON.stringify(neu) === JSON.stringify(d)) return { datei, status: 'unchanged', aus };
-  await mkdir(dirname(pfad), { recursive: true });
-  await writeFile(pfad, mitZeilenende(JSON.stringify(neu, null, 2)), 'utf-8');
+  legeOrdnerAn(dirname(pfad));
+  schreibeSicher(pfad, mitZeilenende(JSON.stringify(neu, null, 2)));
   return { datei, status: roh ? 'updated' : 'written', aus };
 }
 

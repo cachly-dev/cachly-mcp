@@ -193,7 +193,8 @@ export function sollSchreiben(d: AnweisungsDatei, projekt: string, heim: string,
   if (d.nurMitIdea && !gibtEs(verbinde(projekt, '.idea'))) return false;
   if (d.nurMit) {
     const imProjekt = (d.nurMit.projekt ?? []).some((o) => gibtEs(verbinde(projekt, o)));
-    const imHeim = (d.nurMit.heim ?? []).some((o) => gibtEs(verbinde(heim, o)));
+    // Wer Hermes nennt, bekommt keine Datei nur deshalb, weil im Benutzerordner ein anderes Werkzeug liegt.
+    const imHeim = editor !== 'hermes' && (d.nurMit.heim ?? []).some((o) => gibtEs(verbinde(heim, o)));
     if (!imProjekt && !imHeim) return false;
   }
   // Kundenweg-Test 12.11.2026: der erste init-Lauf legte rund 10 Dateien ins

@@ -15,11 +15,16 @@
  * (Paket yaml) liefert nur die Positionen, geaendert werden einzelne Stellen im
  * Text. Vor dem Schreiben wird das Ergebnis neu gelesen und mit dem erwarteten
  * Inhalt verglichen. Passt etwas nicht, bleibt die Datei, wie sie ist.
+ *
+ * Hermes selbst liest mit ruamel.yaml als YAML 1.1 (hermes_yaml.py) und lehnt
+ * doppelte Schluessel ab. Ein einzelnes \r ist dort ein Zeilenende, fuer das
+ * Paket yaml nicht: solche Dateien fasst cachly nicht an.
  */
 import { constants, existsSync } from 'node:fs';
-import { access, chmod, lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, lstat, readFile, realpath } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { isMap, isScalar, isSeq, parseDocument, type Pair, type YAMLMap } from 'yaml';
+import { legeOrdnerAn, schreibeSicher, sichere } from './datei-sicher.js';
 import { istPaketArg, istVariablenVerweis, type McpEintragStatus } from './editor-mcp-eintrag.js';
 
 export const HERMES_CONFIG_DATEI = 'config.yaml';
@@ -30,8 +35,12 @@ export const HERMES_SKILL_MARKE = '<!-- generated-by: cachly init (hermes) -->';
 const BEFEHL = 'npx';
 const PAKET_NEUESTE = '@cachly-dev/mcp-server@latest';
 const ARGS = ['-y', PAKET_NEUESTE] as const;
-/** Ein kalter `npx`-Start brauchte ~13 s; Hermes wartet ohne Angabe 30 bis 60 s. */
-const WARTEZEIT_SEKUNDEN = 90;
+/**
+ * 0.14.53 schrieb diese Zeile. Hermes meldet `connect_timeout` in jeder Sitzung
+ * als abgekuendigt (tools/mcp/transport.py, 14.12.2026) und wartet ohne Angabe
+ * 60 s; ein kalter `npx`-Start brauchte 7 bis 13 s.
+ */
+const ALTE_WARTEZEIT_ZEILE = 'connect_timeout: 90';
 const SCHLUESSEL_FELDER = ['CACHLY_JWT', 'CACHLY_API_KEY'] as const;
 /**
  * Hermes startet MCP-Server im Heimverzeichnis, nicht im Projekt: ein Auto-Index
@@ -91,13 +100,40 @@ export function aktivesHermesProfil(ordner: string, lies: (p: string) => string 
   return existiert(join(ordner, 'profiles', name)) ? name : null;
 }
 
+/**
+ * Der Ordner, den Hermes wirklich benutzt: bei aktivem Profil dessen Ordner,
+ * auch wenn HERMES_HOME auf die Wurzel zeigt (hermes_cli/main.py). Ist `ordner`
+ * selbst schon ein Profil, bleibt es dabei.
+ */
+export function hermesZielOrdner(
+  ordner: string,
+  lies: (p: string) => string | null,
+  existiert: (p: string) => boolean,
+): { ordner: string; profil: string | null } {
+  const profil = basename(dirname(ordner)) === 'profiles' ? null : aktivesHermesProfil(ordner, lies, existiert);
+  return { ordner: profil ? join(ordner, 'profiles', profil) : ordner, profil };
+}
+
+/**
+ * Laeuft cachly als root und der Hermes-Ordner gehoert jemand anderem
+ * (`docker exec` ohne `--user`), liegt der Schluessel in /root/.cachly und
+ * Hermes findet ihn nicht.
+ */
+export function hermesRootHinweis(ordner: string, eigeneUid: number | undefined, ordnerUid: number | undefined): string | null {
+  if (eigeneUid !== 0 || ordnerUid === undefined || ordnerUid === 0) return null;
+  return `You are running as root, but ${ordner} belongs to user ${ordnerUid}. `
+    + "Your cachly key is saved in root's home, which Hermes cannot read. Run this again as that user, "
+    + 'for example: docker exec --user hermes <container> npx -y @cachly-dev/mcp-server@latest init --client hermes';
+}
+
 // ── config.yaml lesen und gezielt aendern ───────────────────────────────────
 
 export type HermesAenderung =
   | { art: 'geaendert'; text: string }
   | { art: 'unveraendert'; aus: boolean }
   | { art: 'behalten'; grund: string }
-  | { art: 'unlesbar'; grund: string };
+  /** `form`: gueltiges YAML, nur in einer Schreibweise, die cachly nicht aendert. */
+  | { art: 'unlesbar'; grund: string; form?: true };
 
 type Schnitt = { von: number; bis: number; neu: string };
 type Json = Record<string, unknown>;
@@ -112,7 +148,10 @@ function kanonisch(x: unknown): string {
   return JSON.stringify(sortiere(x));
 }
 
+const NUR_CR = /\r(?!\n)/;
+
 function lese(text: string) {
+  if (NUR_CR.test(text)) return { grund: 'has CR-only line endings (save it with LF or CRLF line endings)' };
   const doc = parseDocument(text, { keepSourceTokens: true, merge: true, uniqueKeys: true, logLevel: 'silent' });
   if (doc.errors.length > 0) {
     const zeile = doc.errors[0]!.linePos?.[0]?.line;
@@ -143,9 +182,9 @@ const nachZeile = (text: string, pos: number): number => {
 };
 
 /**
- * Hermes liest die Datei mit PyYAML (YAML 1.1), gegengelesen wird mit `yaml` (1.2).
- * Darum nur Text, den beide gleich lesen: In "..." liest PyYAML U+0085, U+2028 und
- * U+2029 als Zeilenumbruch, und U+007F bis U+009F oder U+FEFF lassen es die ganze
+ * Hermes liest die Datei als YAML 1.1 (ruamel.yaml), gegengelesen wird mit `yaml` (1.2).
+ * Darum nur Text, den beide gleich lesen: In "..." liest YAML 1.1 U+0085, U+2028 und
+ * U+2029 als Zeilenumbruch, und U+007F bis U+009F oder U+FEFF lassen die ganze
  * Datei ablehnen. Diese Zeichen stehen als \u-Folge da; JSON.stringify macht das nicht.
  */
 const yamlText = (v: unknown): string =>
@@ -178,7 +217,6 @@ function feldZeilen(env: Json, einzug: number, schritt: number): string[] {
   return [
     `${p}command: ${yamlText(BEFEHL)}`,
     `${p}args: [${ARGS.map((a) => yamlText(a)).join(', ')}]`,
-    `${p}connect_timeout: ${WARTEZEIT_SEKUNDEN}`,
     `${p}env:`,
     ...envZeilen(env, einzug + schritt),
   ];
@@ -187,7 +225,19 @@ function feldZeilen(env: Json, einzug: number, schritt: number): string[] {
 const blockZeilen = (env: Json, einzug: number, schritt: number): string[] =>
   [`${' '.repeat(einzug)}cachly:`, ...feldZeilen(env, einzug + schritt, schritt)];
 
-const neuerEintrag = (env: Json): Json => ({ command: BEFEHL, args: [...ARGS], connect_timeout: WARTEZEIT_SEKUNDEN, env });
+const neuerEintrag = (env: Json): Json => ({ command: BEFEHL, args: [...ARGS], env });
+
+/** Die ganze Zeile aus 0.14.53, wenn sie noch so dasteht. Ein eigener Wert oder ein Kommentar dahinter bleibt. */
+function alteWartezeit(text: string, wurzel: unknown): Schnitt | null {
+  const server = isMap(wurzel) ? paarVon(wurzel, 'mcp_servers')?.value : null;
+  const karte = isMap(server) ? paarVon(server, 'cachly')?.value : null;
+  const paar = isMap(karte) && !karte.flow ? paarVon(karte, 'connect_timeout') : undefined;
+  if (!paar) return null;
+  const pos = bereich(paar.key)![0];
+  const von = zeilenAnfang(text, pos);
+  const bis = nachZeile(text, pos);
+  return text.slice(von, bis).trim() === ALTE_WARTEZEIT_ZEILE ? { von, bis, neu: '' } : null;
+}
 
 /**
  * Die Stellen, an denen ein vorhandener Eintrag anders werden soll. Geaendert
@@ -270,6 +320,7 @@ export function setzeHermesMcpEintrag(
   if ('grund' in gelesen) return { art: 'unlesbar', grund: gelesen.grund! };
   const { doc, js } = gelesen;
   const unlesbar = (grund: string): HermesAenderung => ({ art: 'unlesbar', grund });
+  const andereForm = (grund: string): HermesAenderung => ({ art: 'unlesbar', grund, form: true });
   if (js !== null && js !== undefined && !istObjekt(js)) return unlesbar('is not a YAML mapping');
   const server = istObjekt(js) ? js.mcp_servers : undefined;
   if (server !== null && server !== undefined && !istObjekt(server)) return unlesbar('has an "mcp_servers" field that is not a mapping');
@@ -277,6 +328,7 @@ export function setzeHermesMcpEintrag(
   if (alt !== null && alt !== undefined && !istObjekt(alt)) return unlesbar('has a "cachly" entry that is not a mapping');
 
   let soll: Json;
+  let altlast: Schnitt | null = null;
   if (!istObjekt(alt)) {
     soll = neuerEintrag({ ...vorgaben, ...env });
   } else {
@@ -288,6 +340,8 @@ export function setzeHermesMcpEintrag(
     const altEnv = istObjekt(alt.env) ? alt.env : {};
     const fehlendeVorgaben = Object.fromEntries(Object.entries(vorgaben).filter(([k]) => !altEnv[k]));
     soll = { ...alt, args: args.map((a) => (unser(a) ? PAKET_NEUESTE : a)), env: { ...altEnv, ...fehlendeVorgaben, ...env } };
+    altlast = alteWartezeit(text, doc.contents);
+    if (altlast) delete soll.connect_timeout;
     if (kanonisch(soll) === kanonisch(alt)) return { art: 'unveraendert', aus: alt.enabled === false };
   }
 
@@ -297,11 +351,11 @@ export function setzeHermesMcpEintrag(
   if (istLeererWert(wurzel)) {
     schnitte = [einfuegen(text, text.length, ['mcp_servers:', ...blockZeilen(soll.env as Json, 2, 2)], eol)];
   } else if (!isMap(wurzel) || wurzel.flow) {
-    return unlesbar(nichtSo);
+    return andereForm(nichtSo);
   } else {
     const paar = paarVon(wurzel, 'mcp_servers');
     if (!paar) {
-      if (server !== undefined) return unlesbar(nichtSo);
+      if (server !== undefined) return andereForm(nichtSo);
       const e = spalte(text, bereich((wurzel.items[0] as Pair).key)![0]);
       schnitte = [einfuegen(text, text.length,
         [`${' '.repeat(e)}mcp_servers:`, ...blockZeilen(soll.env as Json, e + 2, 2)], eol)];
@@ -312,13 +366,13 @@ export function setzeHermesMcpEintrag(
         schnitte = [...ohneWertZeichen(text, karte),
           einfuegen(text, nachZeile(text, pos), blockZeilen(soll.env as Json, spalte(text, pos) + 2, 2), eol)];
       } else if (!isMap(karte) || karte.flow) {
-        return unlesbar(nichtSo);
+        return andereForm(nichtSo);
       } else {
         const eintrag = paarVon(karte, 'cachly');
         const kindEinzug = spalte(text, bereich((karte.items[0] as Pair).key)![0]);
         const schritt = Math.max(2, kindEinzug - spalte(text, pos));
         if (!eintrag) {
-          if (alt !== undefined) return unlesbar(nichtSo);
+          if (alt !== undefined) return andereForm(nichtSo);
           schnitte = [einfuegen(text, nachZeile(text, pos), blockZeilen(soll.env as Json, kindEinzug, schritt), eol)];
         } else if (istLeererWert(eintrag.value) || istLeereKlammer(eintrag.value)) {
           const k = bereich(eintrag.key)![0];
@@ -326,7 +380,7 @@ export function setzeHermesMcpEintrag(
             einfuegen(text, nachZeile(text, k), feldZeilen(soll.env as Json, spalte(text, k) + schritt, schritt), eol)];
         } else {
           const s = istObjekt(alt) ? aenderungen(text, eol, eintrag, alt, soll) : null;
-          if (!s) return unlesbar(nichtSo);
+          if (!s) return andereForm(nichtSo);
           schnitte = s;
         }
       }
@@ -334,14 +388,18 @@ export function setzeHermesMcpEintrag(
   }
 
   // Kein Schnitt nimmt eine Zeile weg: so kann kein Kommentar verloren gehen.
-  if (schnitte.some((s) => text.slice(s.von, s.bis).includes('\n'))) return unlesbar(nichtSo);
-  const neu = [...schnitte].sort((a, b) => b.von - a.von).reduce((t, s) => t.slice(0, s.von) + s.neu + t.slice(s.bis), text);
+  // Einzige Ausnahme ist die eigene Zeile von frueher, die ohne Kommentar ist.
+  if (schnitte.some((s) => text.slice(s.von, s.bis).includes('\n'))) return andereForm(nichtSo);
+  if (altlast) schnitte.push(altlast);
+  // Von hinten nach vorn; an gleicher Stelle erst wegnehmen, dann einfuegen.
+  const neu = [...schnitte].sort((a, b) => b.von - a.von || b.bis - a.bis)
+    .reduce((t, s) => t.slice(0, s.von) + s.neu + t.slice(s.bis), text);
 
   // Gegenlesen: ausser `mcp_servers.cachly` darf sich nichts aendern.
   const nachher = lese(neu);
   const erwartet = { ...(istObjekt(js) ? js : {}), mcp_servers: { ...(istObjekt(server) ? server : {}), cachly: soll } };
   if ('grund' in nachher || kanonisch(nachher.js) !== kanonisch(erwartet)) {
-    return unlesbar('cannot be changed without touching other settings');
+    return andereForm('cannot be changed without touching other settings');
   }
   return { art: 'geaendert', text: bom + neu };
 }
@@ -372,17 +430,24 @@ export function ohneHermesMcpEintrag(roh: string): { text: string } | { grund: s
   const pos = bereich(eintrag.key)![0];
   const einzug = spalte(text, pos);
   const start = zeilenAnfang(text, pos);
+  // `ende` ist die letzte Zeile, die wirklich zum Eintrag gehoert. Kommentare
+  // bleiben alle: die dazwischen werden aufgehoben, die danach (samt
+  // Leerzeilen) gar nicht erst angefasst.
   let ende = nachZeile(text, pos);
-  while (ende < text.length) {
-    const weiter = nachZeile(text, ende);
-    const zeile = text.slice(ende, weiter);
-    if (zeile.trim() !== '' && zeile.length - zeile.trimStart().length <= einzug) break;
-    ende = weiter;
+  const kommentare: string[] = [];
+  let offen: string[] = [];
+  for (let i = ende; i < text.length; i = nachZeile(text, i)) {
+    const zeile = text.slice(i, nachZeile(text, i));
+    const inhalt = zeile.trim();
+    if (inhalt === '') continue;
+    if (inhalt.startsWith('#')) { offen.push(zeile); continue; }
+    if (zeile.length - zeile.trimStart().length <= einzug) break;
+    kommentare.push(...offen);
+    offen = [];
+    ende = nachZeile(text, i);
   }
-  // Leerzeilen am Ende trennen den naechsten Abschnitt und bleiben.
-  while (ende > start && text.slice(zeilenAnfang(text, ende - 1), ende).trim() === '') ende = zeilenAnfang(text, ende - 1);
 
-  let neu = text.slice(0, start) + text.slice(ende);
+  let neu = text.slice(0, start) + kommentare.join('') + text.slice(ende);
   const server = (js as Json).mcp_servers as Json;
   const { cachly: _weg, ...uebrig } = server;
   const erwartet: Json = { ...(js as Json), mcp_servers: uebrig };
@@ -403,9 +468,13 @@ export function ohneHermesMcpEintrag(roh: string): { text: string } | { grund: s
   return gleich ? { text: bom + neu } : nichtSo;
 }
 
-/** Die Zeilen, die der Nutzer selbst einfuegt, wenn cachly die Datei nicht anfasst. */
+/** Der Eintrag zum Selbsteinfuegen (setup_ai_memory). `init` bietet ihn fuer vorhandene Dateien nicht mehr an. */
 export function hermesYamlSchnipsel(env: Record<string, string>): string {
-  return ['mcp_servers:', ...blockZeilen({ ...HERMES_VORGABEN, ...env }, 2, 2)].join('\n');
+  return [
+    '# Already have "mcp_servers:"? Put only the lines under it there: a second one breaks the file.',
+    'mcp_servers:',
+    ...blockZeilen({ ...HERMES_VORGABEN, ...env }, 2, 2),
+  ].join('\n');
 }
 
 // ── Auf die Platte ──────────────────────────────────────────────────────────
@@ -420,46 +489,8 @@ export interface HermesErgebnis {
   aus?: boolean;
   /** Der Eintrag traegt einen Klartext-Schluessel; er geht vor credentials.json. */
   eigenerSchluessel?: boolean;
-}
-
-const nurFuerMich = (pfad: string): Promise<void> => chmod(pfad, 0o600).catch(() => {});
-
-/** Neue Datei neben das Ziel, dann umbenennen: nie eine halbe config.yaml. */
-async function schreibeAtomar(ziel: string, inhalt: string): Promise<void> {
-  const neben = `${ziel}.cachly-tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
-  await writeFile(neben, inhalt, { encoding: 'utf-8', mode: 0o600, flag: 'wx' });
-  try {
-    await nurFuerMich(neben);
-    for (let versuch = 1; ; versuch++) {
-      try {
-        await rename(neben, ziel);
-        return;
-      } catch (e) {
-        // Windows: ein Virenscanner oder Editor haelt die Datei einen Moment offen.
-        const code = (e as NodeJS.ErrnoException).code;
-        if (versuch >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw e;
-        await new Promise((r) => setTimeout(r, 100 * versuch));
-      }
-    }
-  } catch (e) {
-    await unlink(neben).catch(() => {});
-    throw e;
-  }
-}
-
-/** Kopie der alten Fassung; ueberschreibt nie eine fruehere. */
-async function sichere(ziel: string, inhalt: string): Promise<string> {
-  const stempel = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
-  for (let n = 1; ; n++) {
-    const pfad = `${ziel}.cachly-backup-${stempel}${n > 1 ? `-${n}` : ''}`;
-    try {
-      await writeFile(pfad, inhalt, { encoding: 'utf-8', mode: 0o600, flag: 'wx' });
-      await nurFuerMich(pfad);
-      return pfad;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 100) throw e;
-    }
-  }
+  /** Bei `skipped`: `hermes` = Hermes selbst eintragen lassen, sonst erst die Datei reparieren. */
+  rat?: 'hermes' | 'reparieren';
 }
 
 function zustand(text: string): { aus: boolean; eigenerSchluessel: boolean } {
@@ -474,7 +505,8 @@ function zustand(text: string): { aus: boolean; eigenerSchluessel: boolean } {
 
 /**
  * Schreibt oder aktualisiert den Eintrag in `<ordner>/config.yaml`. Alte Fassung
- * als Sicherung daneben, Rechte 0600 (unter Windows regelt das der Benutzerordner).
+ * als Sicherung daneben. Besitzer und Rechte einer vorhandenen Datei bleiben;
+ * eine neue bekommt 0600 und den Besitzer des Ordners (datei-sicher.ts).
  */
 export async function installHermesMcp(
   ordner: string,
@@ -482,7 +514,8 @@ export async function installHermesMcp(
   vorgaben: Record<string, string> = {},
 ): Promise<HermesErgebnis> {
   const pfad = join(ordner, HERMES_CONFIG_DATEI);
-  const uebersprungen = (grund: string): HermesErgebnis => ({ pfad, status: 'skipped', grund });
+  const uebersprungen = (grund: string, rat: 'hermes' | 'reparieren' = 'reparieren'): HermesErgebnis =>
+    ({ pfad, status: 'skipped', grund, rat });
   const da = existsSync(pfad);
   if (!da && await lstat(pfad).then((s) => s.isSymbolicLink(), () => false)) return uebersprungen('is a link to a file that does not exist');
   // Eine Verknuepfung (Dotfiles) bleibt eine; geschrieben wird ihr Ziel.
@@ -497,16 +530,13 @@ export async function installHermesMcp(
     if (roh.includes('\u0000')) return uebersprungen('is not UTF-8 text');
   }
   const r = setzeHermesMcpEintrag(roh, env, vorgaben);
-  if (r.art === 'unlesbar') return uebersprungen(r.grund);
+  if (r.art === 'unlesbar') return uebersprungen(r.grund, r.form ? 'hermes' : 'reparieren');
   if (r.art === 'behalten') return { pfad, status: 'kept', grund: r.grund };
-  if (r.art === 'unveraendert') {
-    await nurFuerMich(ziel);
-    return { pfad, status: 'unchanged', ...zustand(roh) };
-  }
+  if (r.art === 'unveraendert') return { pfad, status: 'unchanged', ...zustand(roh) };
   if (da && !await access(ziel, constants.W_OK).then(() => true, () => false)) return uebersprungen('is read-only');
-  await mkdir(dirname(ziel), { recursive: true, mode: 0o700 });
-  const sicherung = roh ? await sichere(ziel, roh) : undefined;
-  await schreibeAtomar(ziel, r.text);
+  legeOrdnerAn(dirname(ziel), 0o700);
+  const sicherung = roh ? sichere(ziel, roh) : undefined;
+  schreibeSicher(ziel, r.text, { neuModus: 0o600 });
   return { pfad, status: da ? 'updated' : 'written', ...(sicherung ? { sicherung } : {}), ...zustand(r.text) };
 }
 
@@ -565,8 +595,8 @@ export async function installHermesSkill(ordner: string): Promise<{ pfad: string
   const alt = existsSync(pfad) ? await readFile(pfad, 'utf-8') : null;
   if (alt !== null && alt.replace(/\r\n/g, '\n') === neu) return { pfad, status: 'unchanged' };
   if (alt !== null && !alt.includes(HERMES_SKILL_MARKE)) return { pfad, status: 'kept' };
-  await mkdir(dirname(pfad), { recursive: true });
-  await writeFile(pfad, neu, 'utf-8');
+  legeOrdnerAn(dirname(pfad));
+  schreibeSicher(pfad, neu);
   return { pfad, status: alt === null ? 'written' : 'updated' };
 }
 
@@ -590,7 +620,7 @@ export function befundHermes(
   const text = lies(pfad);
   if (text === null) return { status: 'warn', detail: `${pfad} not found`, hint };
   const gelesen = lese(text.replace(/^\uFEFF/, ''));
-  if ('grund' in gelesen) return { status: 'warn', detail: `${pfad} ${gelesen.grund}`, hint: 'Hermes cannot read it either. Fix the YAML.' };
+  if ('grund' in gelesen) return { status: 'warn', detail: `${pfad} ${gelesen.grund}`, hint: 'Fix the file, then run init again.' };
   const e = eintragAus(gelesen.js);
   if (!istObjekt(e)) return { status: 'warn', detail: `no "cachly" server under mcp_servers in ${pfad}`, hint };
   if (e.enabled === false) return { status: 'warn', detail: `"cachly" is switched off in ${pfad}`, hint: 'Set `enabled: true`, then run /reload mcp in Hermes.' };

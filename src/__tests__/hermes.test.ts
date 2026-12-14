@@ -43,7 +43,6 @@ function nurDazugekommen(alt: string, neu: string): string[] {
 const EINTRAG = {
   command: 'npx',
   args: ['-y', '@cachly-dev/mcp-server@latest'],
-  connect_timeout: 90,
   env: { CACHLY_AUTO_INDEX: 'false', CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' },
 };
 
@@ -97,7 +96,6 @@ describe('neuer Eintrag', () => {
       '  cachly:',
       '    command: "npx"',
       '    args: ["-y", "@cachly-dev/mcp-server@latest"]',
-      '    connect_timeout: 90',
       '    env:',
       '      CACHLY_AUTO_INDEX: "false"',
       '      CACHLY_BRAIN_INSTANCE_ID: "inst-neu"',
@@ -331,17 +329,17 @@ describe('Schreiben auf die Platte', () => {
     expect(readFileSync(join(o, 'config.yaml')).equals(roh)).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32')('Rechte 0600 fuer Datei und Sicherung, auch beim unveraenderten Lauf', async () => {
+  it.skipIf(process.platform === 'win32')('Rechte der vorhandenen Datei bleiben, Sicherung und neue Datei bekommen 0600', async () => {
     const o = neuerOrdner();
     const datei = join(o, 'config.yaml');
     writeFileSync(datei, VOLL);
     chmodSync(datei, 0o644);
     const r = await installHermesMcp(o, ENV);
-    expect(statSync(datei).mode & 0o777).toBe(0o600);
+    expect(statSync(datei).mode & 0o777).toBe(0o644);
     expect(statSync(r.sicherung!).mode & 0o777).toBe(0o600);
-    chmodSync(datei, 0o644);
-    await installHermesMcp(o, ENV);
-    expect(statSync(datei).mode & 0o777).toBe(0o600);
+    const neu = neuerOrdner();
+    await installHermesMcp(neu, ENV);
+    expect(statSync(join(neu, 'config.yaml')).mode & 0o777).toBe(0o600);
   });
 
   it.skipIf(process.platform === 'win32')('Verknuepfung bleibt eine Verknuepfung, geschrieben wird das Ziel', async () => {

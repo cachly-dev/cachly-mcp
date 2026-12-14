@@ -1,5 +1,5 @@
 /**
- * Welche Ordner darf der Code-Index lesen?
+ * Welche Ordner darf cachly von selbst lesen (Code-Index, Git-Geschichte)?
  *
  * Anlass (14.12.2026, Livetest mit Hermes Agent 1.0.3): Nach dem ersten
  * Werkzeugaufruf indizierte der Server sein Arbeitsverzeichnis, ungeprueft.
@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
-import { ausschlussGrund } from './startwissen.js';
+import { ausschlussGrund, echteGitWurzel } from './startwissen.js';
 
 /** Woran ein Projektordner zu erkennen ist. */
 const MERKMALE = [
@@ -47,6 +47,18 @@ export function indexSperre(ordner: string, env: Umgebung = process.env): string
   if (wege.includes('')) return 'your home folder';
   const darunter = (r: string): boolean => r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r);
   return wege.some(darunter) ? 'a folder above your home folder' : '';
+}
+
+/**
+ * Darf cachly aus diesem Ordner von selbst die Git-Geschichte lernen? '' = darf.
+ * Geprueft wird auch die Git-Wurzel: Bei einer Dotfiles-Sammlung gehoert jeder
+ * Unterordner ohne eigenes Repo zum Repo des Heimverzeichnisses.
+ */
+export async function gitSperre(ordner: string, env: Umgebung = process.env): Promise<string> {
+  const eigene = indexSperre(ordner, env);
+  if (eigene) return eigene;
+  const wurzel = await echteGitWurzel(ordner);
+  return wurzel ? indexSperre(wurzel, env) : '';
 }
 
 /** Darf der Index hier von selbst lesen? Nur in einem Projekt. */

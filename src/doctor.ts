@@ -29,20 +29,24 @@ export interface DoctorCheck {
   hint?: string;
 }
 
-const MIN_NODE_MAJOR = 18;
+/** package.json `engines`. Darunter laeuft oft noch etwas, zugesagt ist es nicht. */
+const MIN_NODE_MAJOR = 20;
+/** Ohne eingebautes fetch geht nichts. */
+const FETCH_NODE_MAJOR = 18;
+/** `npx skills add` (Paket skills 1.11.0, 14.12.2026) stuerzt darunter ab. */
+const SKILLS_NODE = [22, 20] as const;
 
-/** Node runtime new enough for fetch/AbortSignal (>= 18). */
 export function checkNodeVersion(version: string = process.version): DoctorCheck {
-  const major = Number(version.replace(/^v/, '').split('.')[0]);
-  if (Number.isFinite(major) && major >= MIN_NODE_MAJOR) {
-    return { name: 'Node.js', status: 'ok', detail: `${version}` };
+  const [major = NaN, minor = 0] = version.replace(/^v/, '').split('.').map(Number);
+  const install = `Install a current LTS from nodejs.org; \`npx skills add\` needs ${SKILLS_NODE.join('.')}+.`;
+  if (!Number.isFinite(major) || major < FETCH_NODE_MAJOR) {
+    return { name: 'Node.js', status: 'fail', detail: `${version} — too old`, hint: `cachly needs Node ${MIN_NODE_MAJOR}+. ${install}` };
   }
-  return {
-    name: 'Node.js',
-    status: 'fail',
-    detail: `${version} — too old`,
-    hint: `cachly needs Node ${MIN_NODE_MAJOR}+ (built-in fetch). Install a current LTS from nodejs.org.`,
-  };
+  if (major < MIN_NODE_MAJOR) {
+    return { name: 'Node.js', status: 'warn', detail: `${version} — older than the package supports`, hint: `cachly needs Node ${MIN_NODE_MAJOR}+. ${install}` };
+  }
+  const fuerSkills = major > SKILLS_NODE[0] || (major === SKILLS_NODE[0] && minor >= SKILLS_NODE[1]);
+  return { name: 'Node.js', status: 'ok', detail: fuerSkills ? version : `${version} (fine for cachly; \`npx skills add\` needs ${SKILLS_NODE.join('.')}+)` };
 }
 
 /** Credential present and roughly the right shape (cky_… API key or JWT). */
@@ -341,13 +345,23 @@ function liesText(pfad: string): string | null {
   try { return existsSync(pfad) ? readFileSync(pfad, 'utf-8') : null; } catch { return null; }
 }
 
-export function checkHooks(inspection: HookInspection): DoctorCheck {
+/** Hat das Projekt cachly-Dateien fuer ein anderes Werkzeug als Hermes? */
+export function andererEditorImProjekt(projectDir: string, lies: (p: string) => string | null = liesText): boolean {
+  return ['CLAUDE.md', '.mcp.json', '.claude/settings.json', '.cursor/mcp.json', '.vscode/mcp.json', '.codex/config.toml',
+    '.gemini/settings.json', '.agents/mcp_config.json', '.grok/config.toml', 'opencode.json']
+    .some((rel) => lies(join(projectDir, rel))?.includes('cachly'));
+}
+
+export function checkHooks(inspection: HookInspection, { hermesAllein = false }: { hermesAllein?: boolean } = {}): DoctorCheck {
   if (!inspection.settingsExists || inspection.wiredEvents.length === 0) {
     const andere = inspection.editorHooks ?? [];
     const plugin = inspection.pluginHooks ?? [];
     if (andere.length > 0 || plugin.length > 0) {
       const wo = [...(plugin.length ? [`Claude Code via the cachly-brain plugin (${plugin.join(', ')})`] : []), ...andere];
       return { name: 'Hooks', status: 'ok', detail: `Ambient Recall hooks wired for ${wo.join(', ')}` };
+    }
+    if (hermesAllein) {
+      return { name: 'Hooks', status: 'ok', detail: 'not needed: Hermes Agent has no hook files, it gets cachly through MCP and AGENTS.md' };
     }
     return {
       name: 'Hooks',
