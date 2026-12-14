@@ -142,7 +142,8 @@ const WURZEL = resolve(__dirname, '..', '..', '..', '..');
 const DOKU = [
   'README.md',
   'sdk/mcp/README.md',
-  'web/app/docs/setup/page.tsx',
+  // Seit #1688 teilen sich die Doku-Seiten den Block aus dieser Datei (OPENCODE_JSON).
+  'web/lib/opencode-config.ts',
   'web/app/docs/mcp/page.tsx',
   'web/app/(marketing)/blog/opencode-claude-code-shared-memory-omarchy/page.tsx',
 ];
@@ -157,6 +158,10 @@ describe('Beispiele in README und auf cachly.dev', () => {
     const d = JSON.parse(opencodeConfig('inst-1', 'cky_live_x'));
     expect(gueltig(d)).toEqual([]);
     expect(d.mcp.cachly.timeout).toBe(90000);
+  });
+
+  it.each(['web/app/docs/setup/page.tsx', 'web/app/docs/opencode/page.tsx'])('%s zeigt den gemeinsamen Block', (rel) => {
+    expect(readFileSync(join(WURZEL, rel), 'utf-8')).toContain('{OPENCODE_JSON}');
   });
 
   it.each(DOKU)('%s: gueltig und in der Form, die autopilot schreibt', async (rel) => {
