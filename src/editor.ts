@@ -12,6 +12,7 @@
 export type Editor =
   | 'claude'
   | 'opencode'
+  | 'hermes'
   | 'cursor'
   | 'windsurf'
   | 'copilot'
@@ -71,6 +72,11 @@ export function detectEditor(env: Env = process.env): Editor {
   ) {
     return 'vscode';
   }
+
+  // ── Hermes Agent gibt seinem MCP-Server HERMES_HOME mit und sonst kaum etwas aus
+  // der Shell (tools/mcp/transport.py). Zuletzt geprueft: wer HERMES_HOME global
+  // gesetzt hat, bleibt in jedem anderen Werkzeug dieses Werkzeug.
+  if (has('HERMES_HOME')) return 'hermes';
 
   return 'unknown';
 }

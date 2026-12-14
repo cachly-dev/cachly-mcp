@@ -7,6 +7,15 @@
 
 ---
 
+## [0.14.53] - 2026-12-14 - *"Hermes Agent gets the same memory."*
+
+- `init --client hermes` (same as `--editor hermes`) sets up Hermes Agent: the `cachly` server under `mcp_servers` in `config.yaml` and the skill `skills/cachly-memory/SKILL.md`. `--no-skill` leaves the skill out.
+- `init` without a named client and `autopilot` set Hermes up too when `$HERMES_HOME`, `~/.hermes` or `%LOCALAPPDATA%\hermes` exists.
+- The existing `config.yaml` is edited in place: other servers, settings and comments stay as they are. A backup is written next to it, the file is replaced atomically with mode 0600, and a file that cannot be changed safely is left alone with the block printed for you.
+- Every value cachly writes into `config.yaml` reads the same in PyYAML (what Hermes uses) and in YAML 1.2: line-break and control characters (U+0085, U+2028, U+2029, U+007F to U+009F, U+FEFF) are written as `\u` escapes, and names like `ON` or `yes` are quoted.
+- `doctor` and `health` show the Hermes entry. `uninstall --global` removes entry and skill. `brain_portability` lists Hermes.
+- New bundled dependency: `yaml` (ISC), built into the package like the other two, so `npx` still installs one package.
+
 ## [0.14.52] - 2026-12-13 - *"Quieter output, smaller tool list."*
 
 - The CLI honors `NO_COLOR` (and `TERM=dumb`): no color codes in its output.

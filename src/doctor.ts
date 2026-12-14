@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { AMBIENT_HOOK_VERSION } from './ambient-hooks.js';
 import { netBalance, type TurnRecord } from './ambient-recall.js';
 import { cachlyUrl } from './cachly-url.js';
+import { befundHermes } from './hermes.js';
 import { befundOpencode } from './opencode.js';
 import { befundOpencodePlugin, type OpencodeOrte } from './opencode-plugin.js';
 
@@ -322,6 +323,12 @@ const AMBIENT_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'
 export function checkOpencode(projectDir: string, lies: (p: string) => string | null = liesText): DoctorCheck | null {
   const b = befundOpencode(projectDir, lies);
   return b ? { name: 'OpenCode', ...b } : null;
+}
+
+/** Hermes Agent: der Eintrag in seiner config.yaml. null = kein Hermes auf diesem Rechner. */
+export function checkHermes(ordner: string, lies: (p: string) => string | null = liesText, existiert: (p: string) => boolean = existsSync): DoctorCheck | null {
+  const b = befundHermes(ordner, lies, existiert);
+  return b ? { name: 'Hermes Agent', ...b } : null;
 }
 
 /** Das Auto-Memory-Plugin im Benutzerordner. null = weder OpenCode noch Plugin. */

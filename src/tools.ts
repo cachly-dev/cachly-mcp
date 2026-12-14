@@ -1051,10 +1051,10 @@ const TOOLS = [
     description:
       'Bring your own model, keep your brain: the same memory in every AI editor. ' +
       'Returns your Brain ID plus ready-to-paste MCP config snippets for every compatible AI client: ' +
-      'Claude Code, Cursor, Windsurf, GitHub Copilot (VS Code), OpenCode, Cline, Zed, Continue. ' +
-      'All 8 clients connect to the same Brain: same lessons, crystals, predictions, and team data. ' +
+      'Claude Code, Cursor, Windsurf, GitHub Copilot (VS Code), OpenCode, Hermes Agent, Cline, Zed, Continue. ' +
+      'All 9 clients connect to the same Brain: same lessons, crystals, predictions, and team data. ' +
       'Use autopilot to configure all detected editors in one command. ' +
-      'Example: brain_portability() → config blocks for 8 clients + model-neutrality proof table.',
+      'Example: brain_portability() → config blocks for 9 clients + model-neutrality proof table.',
     inputSchema: {
       type: 'object',
       properties: {

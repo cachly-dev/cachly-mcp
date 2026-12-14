@@ -25,6 +25,7 @@ import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
          ckgUpsertServiceNode } from '../ckg.js';
 import { safeJsonParse, scanKeys , leseOderNull, darfHeraus } from '../utils.js';
+import { hermesYamlSchnipsel } from '../hermes.js';
 import { sitzungsKennung, startmarkenSchluessel, gehoertDieserSitzung } from '../sitzungs-kennung.js';
 import { ersparteMinuten, istStarterLektion, zaehltAlsErsparnis } from '../wertbeitrag.js';
 import { lessonPreviewLines, trimTo, type PreviewLesson } from '../lesson-preview.js';
@@ -7205,6 +7206,15 @@ async function handleBrainToolInner(
           }, null, 2),
         },
         {
+          name: 'Hermes Agent',
+          slug: 'hermes',
+          icon: '🪽',
+          configPath: '~/.hermes/config.yaml (Windows: %LOCALAPPDATA%\\hermes), or $HERMES_HOME/config.yaml',
+          // Ohne Schluessel: der Server liest ~/.cachly/credentials.json.
+          configBlock: hermesYamlSchnipsel({ CACHLY_BRAIN_INSTANCE_ID: instance_id }),
+          lang: 'yaml',
+        },
+        {
           name: 'Zed',
           slug: 'zed',
           icon: '⚡',
@@ -7258,7 +7268,7 @@ async function handleBrainToolInner(
           `#### ${c.icon} ${c.name}`,
           `Config: \`${c.configPath}\``,
           ``,
-          '```json',
+          '```' + ('lang' in c ? c.lang : 'json'),
           c.configBlock,
           '```',
           ``,

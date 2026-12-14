@@ -245,8 +245,12 @@ export const ANWEISUNGS_DATEIEN: readonly AnweisungsDatei[] = [
   // AGENTS.md lesen Codex, Zed (als Rueckfall, siehe unten), Antigravity (agy
   // hielt sich damit am 30.11.2026 an das Protokoll; `.agents/` ist sein Projektordner)
   // und Grok Build (docs.x.ai/build/features/project-rules; `.grok/` ist sein Projektordner).
-  // OpenCode liest AGENTS.md (opencode.ai/docs/rules).
-  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity', 'grok', 'opencode'], ordner: ['.codex', '.agents', '.grok', '.opencode'] },
+  // OpenCode liest AGENTS.md (opencode.ai/docs/rules), Hermes Agent auch.
+  { pfad: ['AGENTS.md'], editoren: ['codex', 'zed', 'antigravity', 'grok', 'opencode', 'hermes'], ordner: ['.codex', '.agents', '.grok', '.opencode'] },
+  // Hermes Agent laedt nur die erste Datei: .hermes.md bzw. HERMES.md verdecken
+  // AGENTS.md (Doku "Context Files", 14.12.2026). Darum dort mit hinein, wenn es sie gibt.
+  { pfad: ['.hermes.md'], nurMit: { projekt: ['.hermes.md'] } },
+  { pfad: ['HERMES.md'], nurMit: { projekt: ['HERMES.md'] } },
   { pfad: ['.github', 'copilot-instructions.md'], editoren: ['copilot'] },
   { pfad: ['.cursor', 'rules', 'cachly.mdc'], prefix: CURSOR_MDC_FRONTMATTER, editoren: ['cursor'], ordner: ['.cursor'] },
   { pfad: ['.windsurfrules'], editoren: ['windsurf'], ordner: ['.windsurf'] },

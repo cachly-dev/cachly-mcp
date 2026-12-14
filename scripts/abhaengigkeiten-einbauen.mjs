@@ -17,6 +17,9 @@
  * `@modelcontextprotocol/sdk` (zieht express, zod, ajv u. a.) und `ioredis`.
  * Gebraucht werden davon fuenf Einstiege.
  *
+ * `yaml` (14.12.2026, ISC, ohne eigene Abhaengigkeiten) liest die config.yaml
+ * von Hermes Agent (src/hermes.ts) und wird ebenso eingebaut.
+ *
  * ── Was dieses Skript tut ────────────────────────────────────────────────
  *
  * 1. Es sucht in dist/ jeden Import eines Fremdpakets (esbuild liest die
@@ -29,7 +32,7 @@
  * Der EIGENE Code bleibt Datei fuer Datei, wie tsc ihn erzeugt
  * (paket-schliessen.mjs erklaert, warum er nicht gebuendelt wird: 57
  * dynamische Importe). Darum hat das Paket danach keine `dependencies` mehr
- * (package.json fuehrt beide unter devDependencies), und npx laedt 1 Paket.
+ * (package.json fuehrt sie unter devDependencies), und npx laedt 1 Paket.
  *
  * ── Waechter ─────────────────────────────────────────────────────────────
  *
@@ -49,7 +52,7 @@ import { build } from 'esbuild';
 const PAKET = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(PAKET, 'dist');
 const VENDOR = join(DIST, 'vendor');
-const EINGEBAUT = new Set(['@modelcontextprotocol/sdk', 'ioredis']);
+const EINGEBAUT = new Set(['@modelcontextprotocol/sdk', 'ioredis', 'yaml']);
 const KERN = new Set(builtinModules);
 
 const istKern = (s) => s.startsWith('node:') || KERN.has(s) || KERN.has(s.split('/')[0]);

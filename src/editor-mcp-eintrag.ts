@@ -56,7 +56,7 @@ const SERVER_PAKET = '@cachly-dev/mcp-server';
 
 export interface Starter { command: string; args: string[] }
 
-const istPaketArg = (a: string): boolean => a === SERVER_PAKET || a.startsWith(SERVER_PAKET + '@');
+export const istPaketArg = (a: string): boolean => a === SERVER_PAKET || a.startsWith(SERVER_PAKET + '@');
 
 /**
  * Der Startbefehl eines vorhandenen cachly-Eintrags, wenn er dasselbe Paket

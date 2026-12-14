@@ -54,7 +54,13 @@ export default defineConfig({
     // KI-Postfach (src/postfach.ts) ebenso aus: sonst fragt jeder Hook-Test nach Post und
     // laesst je Test-Instanz einen Gelesen-Zeiger in os.tmpdir() liegen (gezaehlt 03.12.2026:
     // rund 60 Dateien je Lauf der Suite). Die Postfach-Tests schalten es ausdruecklich an.
-    env: { CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0' },
+    // Hermes Agent liegt beim Nutzer: setup/autopilot/uninstall aus einem Test duerfen
+    // die echte config.yaml eines Entwicklers nie finden (hermes.ts).
+    env: {
+      CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0',
+      HERMES_HOME: join(tmpdir(), 'cachly-test-ohne-hermes'),
+      LOCALAPPDATA: join(tmpdir(), 'cachly-test-ohne-localappdata'),
+    },
     isolate: true,
     poolOptions: {
       threads: {

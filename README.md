@@ -23,7 +23,7 @@ A small ranking model in the EU only scores them.
 [![mcptry](https://mcptry.com/badge/io.github.cachly-dev/mcp-server)](https://mcptry.com/servers/io.github.cachly-dev/mcp-server)
 [![cachly-dev/cachly-mcp MCP server](https://glama.ai/mcp/servers/cachly-dev/cachly-mcp/badges/score.svg)](https://glama.ai/mcp/servers/cachly-dev/cachly-mcp)
 
-**Works with** Claude Code · Cursor · GitHub Copilot · OpenCode · Windsurf · Cline · Continue.dev · Zed ·
+**Works with** Claude Code · Cursor · GitHub Copilot · OpenCode · Hermes Agent · Windsurf · Cline · Continue.dev · Zed ·
 Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs · Obsidian
 
 [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) ·
@@ -45,7 +45,7 @@ e-mail, and your Brain is ready on EU servers. A new account starts on the Free 
 the same key if you upgrade later. Check it with
 `claude mcp list`: you should see `plugin:cachly-brain:cachly … ✔ Connected`.
 
-**Cursor, OpenCode, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build**, one command:
+**Cursor, OpenCode, Hermes Agent, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build**, one command:
 
 ```bash
 npx @cachly-dev/mcp-server@latest autopilot
@@ -573,6 +573,7 @@ Manual snippets are in [Manual Setup](#manual-setup).
 | **Windsurf** | yes, detected via `~/.codeium/windsurf` or `.windsurf/` | `~/.codeium/windsurf/mcp_config.json` | yes | The only file Windsurf reads MCP servers from; restart Windsurf after setup |
 | **VS Code + Copilot** | yes, detected via `.vscode/` | `.vscode/mcp.json`, hooks in `.github/hooks/cachly-ambient.json` | no | Needs the VS Code MCP support or Copilot chat. Briefing at session start, lessons before each prompt |
 | **OpenCode** | yes, detected via `~/.config/opencode`, `opencode` on PATH, `opencode.json` or `.opencode/`; or `init --editor opencode` | `opencode.json` or `opencode.jsonc` (`mcp.cachly`), rules in `AGENTS.md` | yes, as a plugin | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. Your other settings stay. A file with comments is left alone and the entry is printed. A memory plugin in `~/.config/opencode/plugins` (or under `$XDG_CONFIG_HOME`) adds matching lessons to each prompt and nothing to the project; `uninstall --global` removes it |
+| **Hermes Agent** (Nous Research) | yes, detected via `$HERMES_HOME`, `~/.hermes` or `%LOCALAPPDATA%\hermes`; or `init --client hermes` | `mcp_servers.cachly` in `config.yaml` in the Hermes folder, skill in `skills/cachly-memory/`, rules in `AGENTS.md` | yes | No key in the file: the server reads `~/.cachly/credentials.json`. Only the `cachly` entry is written: your other servers, settings and comments stay, and the old file is saved as `config.yaml.cachly-backup-<time>`. `uninstall --global` removes entry and skill |
 | **Codex CLI** | yes, detected via `~/.codex` | `.codex/config.toml` (`[mcp_servers.cachly]`), hooks in `.codex/hooks.json` | no | Codex loads both once you trust the folder; confirm the hook once in `/hooks` |
 | **Gemini CLI** | yes, detected via `~/.gemini` | `mcpServers.cachly` and `hooks` in `.gemini/settings.json` | no | Gemini loads both once you trust the folder. Lessons are appended to the prompt (`BeforeAgent`) |
 | **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), hooks in `.agents/hooks.json` (briefing at session start, lessons before each step), rules in `AGENTS.md`; `setup` and `autopilot` also write the global `~/.gemini/config/mcp_config.json` (the IDE reads that one; a different `cachly` entry you wrote by hand stays unless you add `--replace-antigravity`) | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add --env CACHLY_BRAIN_INSTANCE_ID=<id> cachly npx -y @cachly-dev/mcp-server@latest` |
@@ -658,6 +659,35 @@ writes the config for every editor it finds.
 ```
 
 The server takes your key from `~/.cachly/credentials.json`. `timeout` gives a cold `npx` start 90 seconds; without it OpenCode gives up after 30. Check the connection with `opencode mcp list`.
+</details>
+
+<details>
+<summary><b>Hermes Agent</b> (<code>~/.hermes/config.yaml</code>, on Windows <code>%LOCALAPPDATA%\hermes\config.yaml</code>)</summary>
+
+```bash
+npx @cachly-dev/mcp-server@latest init --client hermes
+```
+
+This writes the entry below and the skill `cachly-memory`, which tells Hermes when to use its
+memory (leave it out with `--no-skill`). If `HERMES_HOME` is set, that folder is used.
+
+```yaml
+mcp_servers:
+  cachly:
+    command: "npx"
+    args: ["-y", "@cachly-dev/mcp-server@latest"]
+    connect_timeout: 90
+    env:
+      CACHLY_BRAIN_INSTANCE_ID: "your-brain-id"
+```
+
+With the Hermes command line instead (`--args` has to come last):
+
+```bash
+hermes mcp add cachly --command npx --env CACHLY_BRAIN_INSTANCE_ID=your-brain-id --args -y @cachly-dev/mcp-server@latest
+```
+
+Check it with `hermes mcp test cachly`, then type `/reload mcp` in a running session.
 </details>
 
 <details>

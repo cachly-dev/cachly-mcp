@@ -15,6 +15,7 @@ import {
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
 import { OPENCODE_DATEIEN, ohneOpencodeMcpEintrag } from './opencode.js';
+import { HERMES_CONFIG_DATEI, HERMES_SKILL_DATEI, HERMES_SKILL_MARKE, hermesAlleOrdner, ohneHermesMcpEintrag } from './hermes.js';
 import { PLUGIN_DATEI, PLUGIN_MARKE, istUnserPlugin, opencodePluginPfade } from './opencode-plugin.js';
 import { COPILOT_ABLAGE_ORDNER } from './copilot-hook.js';
 import { credentialsPath } from './credentials.js';
@@ -63,6 +64,9 @@ export interface PlanEingabe {
   projekt: string;
   heim: string;
   tmp: string;
+  /** $HERMES_HOME und %LOCALAPPDATA%: ohne Angabe zaehlt nur, was unter `heim` liegt. */
+  hermesHome?: string;
+  localAppData?: string;
 }
 
 export interface Zeile {
@@ -710,17 +714,47 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
 }
 
 /**
+ * Hermes Agent (hermes.ts): der Eintrag in config.yaml und der Skill, je
+ * Hermes-Ordner und Profil. Andere Server und Kommentare bleiben.
+ */
+function planeHermes(o: PlanEingabe, plan: Plan): void {
+  const liste = (p: string): string[] => { try { return readdirSync(p); } catch { return []; } };
+  const ort = { heim: o.heim, plattform: process.platform, hermesHome: o.hermesHome, localAppData: o.localAppData };
+  for (const ordner of hermesAlleOrdner(ort, existsSync, liste)) {
+    const pfad = join(ordner, HERMES_CONFIG_DATEI);
+    const text = liesDatei(pfad);
+    const r = text === null ? null : ohneHermesMcpEintrag(text);
+    if (r && 'grund' in r) {
+      plan.vonHand.push({ stufe: 'global', text: `${pfad}: ${r.grund}. Remove "cachly" under mcp_servers by hand if it is yours.` });
+    } else if (r && text !== null) {
+      plan.funde.push({ stufe: 'global', aktion: 'eintrag-entfernen', pfad, was: 'MCP server entry "cachly" (Hermes Agent, all sessions); other servers and comments stay', vorher: text, nachher: r.text });
+    }
+    for (const n of liste(ordner)) {
+      if (n.startsWith(`${HERMES_CONFIG_DATEI}.cachly-backup-`)) {
+        plan.funde.push({ stufe: 'global', aktion: 'melden', pfad: join(ordner, n), was: 'your old Hermes config, saved before cachly changed it. It can hold keys; delete it yourself when you no longer need it.' });
+      }
+    }
+    const skill = join(ordner, ...HERMES_SKILL_DATEI.split('/'));
+    const s = liesDatei(skill);
+    if (s !== null && s.includes(HERMES_SKILL_MARKE)) {
+      plan.funde.push({ stufe: 'global', aktion: 'datei-loeschen', pfad: skill, was: 'cachly-memory skill for Hermes Agent', vorher: s });
+    }
+  }
+}
+
+/**
  * Sammelt alles, was cachly auf diesem Rechner geschrieben hat, und sagt zu
  * jedem Fund, was damit geschaehe. Liest nur, schreibt nichts.
  */
 export function plane(eingabe: PlanEingabe): Plan {
-  const o: PlanEingabe = { projekt: resolve(eingabe.projekt), heim: resolve(eingabe.heim), tmp: resolve(eingabe.tmp) };
+  const o: PlanEingabe = { ...eingabe, projekt: resolve(eingabe.projekt), heim: resolve(eingabe.heim), tmp: resolve(eingabe.tmp) };
   const plan: Plan = { funde: [], vonHand: [], instanz: '' };
   planeMcp(o, plan);
   planeAnweisungen(o, plan);
   planeHooks(o, plan);
   planeGitHook(o, plan);
   planeGlobal(o, plan);
+  planeHermes(o, plan);
   plan.funde.push(...leereOrdner(plan.funde, 'projekt', o.projekt, o.tmp));
   plan.funde.push(...leereOrdner(plan.funde, 'global', o.heim, o.tmp));
   return plan;
@@ -812,6 +846,8 @@ export async function sammleBestand(e: BestandEingabe): Promise<Bestand> {
 }
 
 export interface UninstallUmgebung {
+  hermesHome?: string;
+  localAppData?: string;
   projekt: string;
   heim: string;
   tmp: string;
@@ -899,7 +935,7 @@ function parseFlags(argv: string[]): { dryRun: boolean; ja: boolean; global: boo
  */
 export async function uninstallBefehl(argv: string[], u: UninstallUmgebung): Promise<number> {
   const flags = parseFlags(argv);
-  const plan = plane({ projekt: u.projekt, heim: u.heim, tmp: u.tmp });
+  const plan = plane({ projekt: u.projekt, heim: u.heim, tmp: u.tmp, hermesHome: u.hermesHome, localAppData: u.localAppData });
   const bestand = await sammleBestand({
     heim: u.heim, schluessel: u.schluessel, instanz: u.instanz || plan.instanz, apiUrl: u.apiUrl, fetchFn: u.fetchFn,
   });
@@ -929,6 +965,10 @@ export async function uninstallBefehl(argv: string[], u: UninstallUmgebung): Pro
   if (!flags.global && globalTun.some((f) => f.pfad.endsWith(PLUGIN_DATEI))) {
     u.ausgabe('');
     u.ausgabe('The cachly memory plugin for OpenCode stays active for all projects; "uninstall --global" removes it.');
+  }
+  if (!flags.global && globalTun.some((f) => f.was.includes('Hermes Agent'))) {
+    u.ausgabe('');
+    u.ausgabe('Hermes Agent keeps the cachly memory for all projects; "uninstall --global" removes it.');
   }
   u.ausgabe('');
   u.ausgabe(KONTO_LOESCHEN);

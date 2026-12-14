@@ -1248,6 +1248,9 @@ import { fehlendePflichtfelder } from './pflichtfelder.js';
 import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills, doppelteSkillOrdner } from './skills-sync.js';
 import { installOpencodeMcp, opencodeDa, opencodeSchnipsel, OPENCODE_DATEIEN } from './opencode.js';
 import { installOpencodePlugin } from './opencode-plugin.js';
+import {
+  aktivesHermesProfil, hermesDa, hermesOrdner, hermesYamlSchnipsel, installHermesMcp, installHermesSkill, type HermesOrt,
+} from './hermes.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
@@ -2773,6 +2776,14 @@ export function mcpAddBefehl(editor: string, env: Record<string, string>): { bef
       wo: '.grok/config.toml',
     };
   }
+  if (editor === 'hermes') {
+    // hermes_cli/subcommands/mcp.py (14.12.2026): --env nimmt mehrere K=V hinter EINEM
+    // Schalter (ein zweites --env ersetzt das erste), --args schluckt alles danach.
+    return {
+      befehl: `hermes mcp add cachly --command npx --env ${paare.join(' ')} --args -y @cachly-dev/mcp-server@latest`,
+      wo: '$HERMES_HOME/config.yaml',
+    };
+  }
   if (editor === 'antigravity') {
     // `agy mcp add [flags] <name> <commandOrUrl> [args...]` (agy 1.5.20); unter Windows laeuft npx ueber cmd /c.
     const start = process.platform === 'win32' ? 'cmd /c npx' : 'npx';
@@ -4202,7 +4213,7 @@ if (process.argv[2] === 'demo') {
   console.log('');
   console.log(`  \x1b[90m🔗 Shareable preview:\x1b[0m \x1b[36m${previewURL}\x1b[0m`);
   console.log('');
-  console.log('  Works with: Claude Code · Cursor · Windsurf · Copilot · OpenCode · Cline · Zed');
+  console.log('  Works with: Claude Code · Cursor · Windsurf · Copilot · OpenCode · Hermes Agent · Cline · Zed');
   console.log('  GDPR · EU-hosted · free tier, no credit card');
   console.log('');
   process.exit(0);
@@ -4491,7 +4502,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('bench', 'Recall quality vs flat-file memory');
   zeile('tool-specs | openapi', 'Tool definitions for other agent frameworks');
   console.log('');
-  console.log('  \x1b[90mWorks with: Claude Code · Cursor · Windsurf · GitHub Copilot · OpenCode · Cline · Zed\x1b[0m');
+  console.log('  \x1b[90mWorks with: Claude Code · Cursor · Windsurf · GitHub Copilot · OpenCode · Hermes Agent · Cline · Zed\x1b[0m');
   // Aus TOOLS statt getippt — dieselbe Zahl stand auf der Landingpage
   // gleichzeitig als 122 und als 126, weil beide von Hand gepflegt wurden.
   console.log(`  \x1b[90mGDPR · EU-hosted · ${TOOLS.length} MCP tools\x1b[0m`);
@@ -4531,6 +4542,49 @@ async function installOpencodeMemory(pad: string): Promise<void> {
   }
   const was = { written: 'Written', updated: 'Updated', unchanged: 'Already installed', kept: 'Kept' }[r.status];
   console.log(`${r.status === 'written' || r.status === 'updated' ? '✅ ' : '✓  '}${pad}${was}: ${r.pfad} (memory shows up in every OpenCode session; restart OpenCode)`);
+}
+
+/** Where Hermes Agent lives for this process (HERMES_HOME, %LOCALAPPDATA%\\hermes or ~/.hermes). */
+function hermesOrt(): HermesOrt {
+  const { heim, plattform } = diesesHeim();
+  return { heim, plattform, hermesHome: process.env.HERMES_HOME, localAppData: process.env.LOCALAPPDATA };
+}
+
+/**
+ * Hermes Agent keeps its MCP servers and skills in its own home, not in the
+ * project (hermes.ts). Writes the entry and the cachly-memory skill
+ * (--no-skill leaves the skill out). Never throws; true = the entry is in place.
+ */
+async function installHermes(env: Record<string, string>, vorgaben: Record<string, string>, pad: string): Promise<boolean> {
+  const { existsSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const ordner = hermesOrdner(hermesOrt(), existsSync);
+  const r = await installHermesMcp(ordner, env, vorgaben)
+    .catch((e) => ({ pfad: join(ordner, 'config.yaml'), status: 'skipped' as const, grund: `could not be written (${(e as Error).message})` }));
+  if (r.status === 'skipped') {
+    console.log(`⚠️ ${pad}${r.pfad} ${r.grund}. Left untouched. Add this to it yourself:`);
+    console.log(hermesYamlSchnipsel({ ...vorgaben, ...env }).split('\n').map((z) => `   ${pad}${z}`).join('\n'));
+    console.log(`   ${pad}or run: ${mcpAddBefehl('hermes', { ...vorgaben, ...env })!.befehl}`);
+  } else if (r.status === 'kept') {
+    console.log(`ℹ️  ${pad}${r.pfad} ${r.grund}. Left as it is. To replace it, delete that entry and run again.`);
+  } else {
+    const was = r.status === 'written' ? 'Written' : r.status === 'updated' ? 'Updated' : 'Already configured';
+    console.log(`${r.status === 'unchanged' ? '✓  ' : '✅ '}${pad}${was}: ${r.pfad} (MCP server cachly for Hermes Agent${r.aus ? ', switched off in that file and left off' : ''})`);
+    if (r.sicherung) console.log(`   ${pad}Backup of the old file: ${r.sicherung}`);
+    if (r.eigenerSchluessel) console.log(`   ${pad}The entry has its own CACHLY_JWT. It wins over ~/.cachly/credentials.json.`);
+  }
+  if (!process.argv.includes('--no-skill')) {
+    const s = await installHermesSkill(ordner).catch(() => null);
+    if (!s) console.log(`⚠️ ${pad}The cachly-memory skill for Hermes could not be written.`);
+    else if (s.status === 'kept') console.log(`ℹ️  ${pad}${s.pfad} is your own file. Left as it is.`);
+    else console.log(`${s.status === 'unchanged' ? '✓  ' : '✅ '}${pad}${s.status === 'unchanged' ? 'Already installed' : s.status === 'updated' ? 'Updated' : 'Written'}: ${s.pfad} (tells Hermes when to use its memory)`);
+  }
+  const lies = (p: string): string | null => { try { return readFileSync(p, 'utf-8'); } catch { return null; } };
+  const profil = aktivesHermesProfil(ordner, lies, existsSync);
+  if (profil) {
+    console.log(`ℹ️  ${pad}The Hermes profile "${profil}" looks active. It has its own config: run again with HERMES_HOME=${join(ordner, 'profiles', profil)}`);
+  }
+  return r.status !== 'skipped';
 }
 
 /**
@@ -4610,7 +4664,7 @@ if (process.argv[2] === 'init') {
   const argv = process.argv.slice(3);
   // cli-1 (03.11.2026): ein folgendes --flag ist kein Wert (sonst wurde "--api-key" die Instanz).
   const flag = (name: string) => leseFlag(argv, name);
-  const ohneWert = flagsOhneWert(argv, ['instance-id', 'api-key', 'pair', 'editor', 'project-dir', 'api-url']);
+  const ohneWert = flagsOhneWert(argv, ['instance-id', 'api-key', 'pair', 'editor', 'client', 'project-dir', 'api-url']);
   if (ohneWert.length > 0) {
     console.error(`\nMissing value for ${ohneWert.map((n) => `--${n}`).join(', ')}. Nothing was written.\n`);
     process.exit(1);
@@ -4619,7 +4673,8 @@ if (process.argv[2] === 'init') {
   let instanceId = flag('instance-id') ?? process.env.CACHLY_BRAIN_INSTANCE_ID;
   let apiKey     = flag('api-key')     ?? process.env.CACHLY_JWT;
   const pairCode = flag('pair');
-  const editor     = (flag('editor') ?? 'claude').toLowerCase();
+  // --client ist der zweite Name fuer --editor (Hermes, OpenCode und Co. sind keine Editoren).
+  const editor     = (flag('editor') ?? flag('client') ?? 'claude').toLowerCase();
   const projectDir = resolve(flag('project-dir') ?? '.');
   // Self-hosting: --api-url overrides the backend baked into the written config.
   const apiUrlFlag = flag('api-url');
@@ -4675,7 +4730,7 @@ if (process.argv[2] === 'init') {
   }
 
   if (!instanceId || !apiKey) {
-    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
+    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor|--client claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode|hermes] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
     console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx @cachly-dev/mcp-server@latest autopilot\n');
     console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
     process.exit(1);
@@ -4683,7 +4738,7 @@ if (process.argv[2] === 'init') {
 
   // cli-1 + cli-6 (03.11.2026): erst pruefen, dann schreiben. Vorher ueberschrieb ein
   // Tippfehler den funktionierenden Schluessel in credentials.json und meldete Erfolg.
-  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity', 'grok', 'opencode']);
+  const eingabeFehler = pruefeInitEingaben({ instanceId, apiKey, editor }, [...Object.keys(EDITOR_FILES), 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'hermes']);
   if (eingabeFehler.length > 0) {
     console.error('\nNothing was written:');
     for (const f of eingabeFehler) console.error(`  - ${f}`);
@@ -4716,7 +4771,11 @@ if (process.argv[2] === 'init') {
     projektOrdner: projectDir,
   });
 
-  if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok' || editor === 'opencode') {
+  if (editor === 'hermes') {
+    sichereSchluessel();
+    console.log('');
+    await installHermes(buildServerEnv(apiKey, instanceId), teamPostfachInit, '');
+  } else if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok' || editor === 'opencode') {
     sichereSchluessel();
     console.log('');
     await installEditorMcp(editor, projectDir, buildServerEnv(apiKey, instanceId, { extraEnv: teamPostfachInit }), '');
@@ -4736,6 +4795,16 @@ if (process.argv[2] === 'init') {
       console.log(`\n✅ ${configExisted ? 'Updated' : 'Written'}: ${configFile}`);
     } else {
       console.log(`\n✓  Already configured: ${configFile} (no change)`);
+    }
+  }
+
+  // Ohne --editor/--client: liegt Hermes Agent auf diesem Rechner (HERMES_HOME, ~/.hermes,
+  // %LOCALAPPDATA%\hermes), bekommt es denselben Brain. Wer ein Ziel nennt, bekommt nur das.
+  if (flag('editor') === undefined && flag('client') === undefined) {
+    const { existsSync: hermesExistiert } = await import('node:fs');
+    if (hermesDa(hermesOrt(), hermesExistiert)) {
+      console.log('\nℹ️  Hermes Agent found on this machine, setting it up too (name one client with --editor to skip it).');
+      await installHermes(buildServerEnv(apiKey, instanceId), teamPostfachInit, '');
     }
   }
 
@@ -4790,7 +4859,9 @@ if (process.argv[2] === 'init') {
 
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   console.log(`\n🧠 Cachly AI Brain configured for ${editor === 'claude' ? 'Claude Code' : editor}! (${initSecs}s)`);
-  console.log(editor === 'opencode'
+  console.log(editor === 'hermes'
+    ? `   Start a new Hermes session (or type /reload mcp in a running one). Check with \`hermes mcp test cachly\`.`
+    : editor === 'opencode'
     ? `   Start \`opencode\` in this folder (check with \`opencode mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
     : editor === 'grok'
     ? `   Start \`grok\` in this folder — the \`cachly\` MCP tools will appear (check with \`grok mcp list\`). The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.
@@ -4901,7 +4972,7 @@ if (process.argv[2] === 'status') {
 if (process.argv[2] === 'health') {
   const { existsSync } = await import('node:fs');
   const { readFile } = await import('node:fs/promises');
-  const { resolve } = await import('node:path');
+  const { resolve, join } = await import('node:path');
 
   const cwd = process.cwd();
   let passed = 0;
@@ -5042,6 +5113,7 @@ if (process.argv[2] === 'health') {
     { editor: 'Antigravity',     path: '.agents/mcp_config.json' },
     { editor: 'Antigravity (global)', path: resolve(diesesHeim().heim, ANTIGRAVITY_GLOBAL_DATEI) },
     { editor: 'Grok Build',      path: '.grok/config.toml' },
+    { editor: 'Hermes Agent',    path: join(hermesOrdner(hermesOrt(), existsSync), 'config.yaml') },
     ...OPENCODE_DATEIEN.map((path) => ({ editor: 'OpenCode', path })),
   ];
   let configsFound = 0;
@@ -5671,12 +5743,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (existsSync(resolve(cwd, '.grok')) || grokDa(heimInfo, process.env.GROK_HOME, existsSync)) detected.push('grok');
   // OpenCode: ~/.config/opencode, das Programm im PATH oder opencode.json / .opencode im Projekt.
   if (opencodeDa(heimInfo, { path: process.env.PATH, xdg: process.env.XDG_CONFIG_HOME }, cwd, existsSync)) detected.push('opencode');
-  // --editor <name> (Befehlsbox der Website): auch einrichten, wenn nicht gefunden.
-  const wunschEditor = leseFlag(_setupArgv, 'editor');
-  if (wunschEditor === 'opencode' && !detected.includes('opencode')) detected.push('opencode');
+  // Hermes Agent: $HERMES_HOME, ~/.hermes oder unter Windows %LOCALAPPDATA%\hermes.
+  if (hermesDa(hermesOrt(), existsSync)) detected.push('hermes');
+  // --editor <name> (Befehlsbox der Website) bzw. --client <name>: auch einrichten, wenn nicht gefunden.
+  const wunschEditor = (leseFlag(_setupArgv, 'editor') ?? leseFlag(_setupArgv, 'client'))?.toLowerCase();
+  if ((wunschEditor === 'opencode' || wunschEditor === 'hermes') && !detected.includes(wunschEditor)) detected.push(wunschEditor);
 
   const editorLabel = (e: string) =>
-    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity', grok: 'Grok Build', opencode: 'OpenCode' })[e] ?? e;
+    ({ claude: 'Claude Code', cursor: 'Cursor', windsurf: 'Windsurf', copilot: 'GitHub Copilot', continue: 'Continue.dev', cline: 'Cline (VSCode)', zed: 'Zed', antigravity: 'Antigravity', grok: 'Grok Build', opencode: 'OpenCode', hermes: 'Hermes Agent' })[e] ?? e;
 
   // Auto-configure all detected editors — no prompt needed.
   const editorsToSetup = detected;
@@ -5703,7 +5777,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     tier: instance.tier,
   });
   // Antigravity hat eine eigene Datei und einen eigenen Schreiber (unten, installEditorMcp).
-  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity' && e !== 'grok' && e !== 'opencode')) {
+  for (const editor of editorsToSetup.filter((e) => e !== 'antigravity' && e !== 'grok' && e !== 'opencode' && e !== 'hermes')) {
     const ziel = mcpZiel(editor, cwd);
     const configFile = ziel.anzeige;
     const configPath = ziel.pfad;
@@ -5915,6 +5989,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // OpenCode: opencode.json im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('opencode')) {
     await installEditorMcp('opencode', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
+  }
+  // Hermes Agent: config.yaml und Skill in seinem Ordner; die Regeln stehen in AGENTS.md.
+  if (editorsToSetup.includes('hermes')) {
+    await installHermes(buildServerEnv('', instance.id), teamPostfachSetup, ' ');
   }
   // Grok Build (xAI): .grok/config.toml im Projekt; die Regeln stehen in AGENTS.md.
   if (editorsToSetup.includes('grok')) {
@@ -6184,6 +6262,8 @@ if (process.argv[2] === 'uninstall') {
   const argv = process.argv.slice(3);
   const flag = (name: string) => { const i = argv.indexOf(`--${name}`); return i !== -1 ? argv[i + 1] : undefined; };
   const umgebung: UninstallUmgebung = {
+    hermesHome: process.env.HERMES_HOME,
+    localAppData: process.env.LOCALAPPDATA,
     projekt: resolve(flag('project-dir') ?? '.'),
     heim: process.env.HOME ?? process.env.USERPROFILE ?? process.env.APPDATA ?? homedir(),
     tmp: tmpdir(),
@@ -6216,6 +6296,7 @@ if (process.argv[2] === 'doctor') {
     checkHooks,
     checkOpencode,
     checkOpencodePlugin,
+    checkHermes,
     checkLedger,
     renderDoctorReport,
     doctorExitCode,
@@ -6232,6 +6313,7 @@ if (process.argv[2] === 'doctor') {
     checkHooks(inspectAmbientHooks(process.cwd())),
     // OpenCode: keine Hooks, darum zaehlt der Eintrag in opencode.json (nur wenn es eine gibt).
     ...[checkOpencode(process.cwd())].filter((c): c is NonNullable<typeof c> => c !== null),
+    ...[checkHermes(hermesOrdner(hermesOrt(), (await import('node:fs')).existsSync))].filter((c): c is NonNullable<typeof c> => c !== null),
     ...[checkOpencodePlugin(
       { heim: process.env.HOME || process.env.USERPROFILE || (await import('node:os')).homedir(), xdg: process.env.XDG_CONFIG_HOME },
       CURRENT_VERSION,

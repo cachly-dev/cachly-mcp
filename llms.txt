@@ -1,6 +1,6 @@
 # cachly AI Brain: MCP Server
 
-> Explain it once. Every AI knows it. cachly is persistent shared memory for AI coding assistants. It keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
+> Explain it once. Every AI knows it. cachly is persistent shared memory for AI coding assistants. It keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, Hermes Agent, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
 
 ## What cachly is
 
@@ -32,9 +32,9 @@ Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card. Data is stor
 
 ## Supported editors
 
-Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, JetBrains IDEs, Obsidian
+Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, Hermes Agent, JetBrains IDEs, Obsidian
 
-Setup pages: OpenCode https://cachly.dev/docs/setup#opencode, Antigravity https://cachly.dev/docs/claude-code-hooks#antigravity, Grok Build https://cachly.dev/docs/grok-build, all editors https://cachly.dev/integrations
+Setup pages: Hermes Agent https://cachly.dev/docs/hermes-agent (`npx @cachly-dev/mcp-server@latest init --client hermes`), OpenCode https://cachly.dev/docs/setup#opencode, Antigravity https://cachly.dev/docs/claude-code-hooks#antigravity, Grok Build https://cachly.dev/docs/grok-build, all editors https://cachly.dev/integrations
 
 Plugins: Claude Code (`/plugin marketplace add cachly-dev/cachly-mcp`), VS Code (https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain), JetBrains (https://plugins.jetbrains.com/plugin/32059-cachly-brain), Obsidian (https://cachly.dev/docs/obsidian).
 
@@ -48,7 +48,7 @@ Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-
 
 ## Agent Skills
 
-8 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
+8 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
 
 - grill-with-brain: asks architecture and edge-case questions before any code, using the pitfalls your team already hit.
 - okf-knowledge-sync: exports lessons as an Open Knowledge Format folder and imports such folders.
