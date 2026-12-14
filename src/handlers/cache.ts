@@ -10,6 +10,7 @@ import { detectNamespace } from '../namespace.js';
 import { simpleHash } from '../confidence.js';
 import { scanKeys } from '../utils.js';
 import { cachlyUrl } from '../cachly-url.js';
+import { indexSperre } from '../index-ordner.js';
 
 interface SemanticSearchResponse {
   found: boolean; id?: string; similarity?: number; prompt?: string;
@@ -530,7 +531,9 @@ export async function handleCacheTool(
           if (files.length >= max_files) break;
           const full = join(d, entry.name as unknown as string);
           if (entry.isDirectory()) {
-            if (['.git', 'node_modules', 'dist', 'build', '.next', '__pycache__', 'vendor'].includes(entry.name as unknown as string))
+            // Punkt-Ordner (.git, .venv, .ssh, .config, .claude ...) sind nie Projektcode.
+            const name = String(entry.name);
+            if (name.startsWith('.') || ['node_modules', 'dist', 'build', '__pycache__', 'vendor'].includes(name))
               continue;
             await walk(full);
           } else if (entry.isFile() && ALLOWED_EXT.has(extname(entry.name as unknown as string).toLowerCase())) {
@@ -544,6 +547,11 @@ export async function handleCacheTool(
         const alias = (args as { path?: unknown }).path;
         if (typeof alias === 'string' && alias.trim()) dir = alias;
         else return '❌ index_project needs `dir`: the absolute path of the folder to index.';
+      }
+      // Heimverzeichnis, alles darueber und Wurzeln: auch nicht auf Zuruf (index-ordner.ts).
+      const sperre = indexSperre(dir);
+      if (sperre) {
+        return `❌ index_project does not read ${sperre} (\`${dir}\`): private files would be copied into your Brain. Pass the folder of one project as \`dir\`.`;
       }
       await walk(dir);
 

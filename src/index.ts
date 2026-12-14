@@ -1211,6 +1211,7 @@ import { CODEX_FREIGABE_HINWEIS } from './codex-hook.js';
 import { GROK_FREIGABE_HINWEIS } from './grok-hook.js';
 import { behalteEnv, behalteStarter, istVariablenVerweis } from './editor-mcp-eintrag.js';
 import { mitZeilenende } from './zeilenende.js';
+import { autoIndexErlaubt, indexSperre } from './index-ordner.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
   resolveApiKey, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
@@ -2514,7 +2515,10 @@ function starteAutoIndex(instanceId: string): void {
   // der Werkzeugaufruf, der die Sitzung ausloest, auf getConnection — bei einem
   // neuen Brain, das noch startet, 6 bis 12 s, obwohl die Antwort selbst
   // sofort feststand (leeres-brain.ts).
-  if (process.env.CACHLY_AUTO_INDEX !== 'false') {
+  // Nur in einem Projekt (index-ordner.ts): manche Clients starten den Server im
+  // Heimverzeichnis, und dort liegen private Dateien.
+  const ordner = process.cwd();
+  if (process.env.CACHLY_AUTO_INDEX !== 'false' && autoIndexErlaubt(ordner)) {
     void (async () => {
       const redis = await getConnection(instanceId);
       // Stufe 2: Der Index ist Wissen (cachly:idx, cachly:index). Ein Mitglied
@@ -2528,7 +2532,7 @@ function starteAutoIndex(instanceId: string): void {
         await redis.set(`cachly:index:last_indexed:${instanceId}`, String(Date.now()), 'EX', 90000);
         await handleTool('index_project', {
           instance_id: instanceId,
-          dir: process.cwd(),
+          dir: ordner,
           max_files: 150,
           ttl: 86400 * 7, // cache for 7 days
           namespace: 'cachly:sem:code',
@@ -6077,6 +6081,12 @@ if (process.argv[2] === 'index') {
     console.error('   export CACHLY_BRAIN_INSTANCE_ID=<uuid>');
     console.error('   export CACHLY_JWT=<cky_live_...>');
     console.error('   npx @cachly-dev/mcp-server@latest index ./my-project\n');
+    process.exit(1);
+  }
+
+  const sperre = indexSperre(dir);
+  if (sperre) {
+    console.error(`\n❌  cachly does not index ${sperre} (${dir}): private files would be copied into your Brain.\n    Pass the folder of one project.\n`);
     process.exit(1);
   }
 

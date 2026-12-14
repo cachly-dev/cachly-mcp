@@ -33,6 +33,11 @@ const ARGS = ['-y', PAKET_NEUESTE] as const;
 /** Ein kalter `npx`-Start brauchte ~13 s; Hermes wartet ohne Angabe 30 bis 60 s. */
 const WARTEZEIT_SEKUNDEN = 90;
 const SCHLUESSEL_FELDER = ['CACHLY_JWT', 'CACHLY_API_KEY'] as const;
+/**
+ * Hermes startet MCP-Server im Heimverzeichnis, nicht im Projekt: ein Auto-Index
+ * hat dort nichts zu lesen. Gilt nur, wo der Eintrag keinen eigenen Wert hat.
+ */
+const HERMES_VORGABEN: Record<string, string> = { CACHLY_AUTO_INDEX: 'false' };
 
 // ── Wo Hermes wohnt ─────────────────────────────────────────────────────────
 
@@ -255,8 +260,9 @@ function aenderungen(text: string, eol: string, paar: Pair, alt: Json, soll: Jso
 export function setzeHermesMcpEintrag(
   roh: string,
   env: Record<string, string>,
-  vorgaben: Record<string, string> = {},
+  eigeneVorgaben: Record<string, string> = {},
 ): HermesAenderung {
+  const vorgaben = { ...HERMES_VORGABEN, ...eigeneVorgaben };
   const bom = roh.charCodeAt(0) === 0xfeff ? roh.slice(0, 1) : '';
   const text = roh.slice(bom.length);
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
@@ -399,7 +405,7 @@ export function ohneHermesMcpEintrag(roh: string): { text: string } | { grund: s
 
 /** Die Zeilen, die der Nutzer selbst einfuegt, wenn cachly die Datei nicht anfasst. */
 export function hermesYamlSchnipsel(env: Record<string, string>): string {
-  return ['mcp_servers:', ...blockZeilen(env, 2, 2)].join('\n');
+  return ['mcp_servers:', ...blockZeilen({ ...HERMES_VORGABEN, ...env }, 2, 2)].join('\n');
 }
 
 // ── Auf die Platte ──────────────────────────────────────────────────────────

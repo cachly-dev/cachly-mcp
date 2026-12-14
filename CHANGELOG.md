@@ -7,6 +7,21 @@
 
 ---
 
+## [0.14.54] - 2026-12-14 - *"The automatic index reads project folders only."*
+
+**Privacy fix. Please read.**
+
+What happened: up to 0.14.53, the server indexed the folder it was started in, after the first tool call, without checking what that folder is. Some clients start MCP servers in your home folder (Hermes Agent 1.0.3 always does). Then up to 150 files from your home folder were copied into your Brain: code and `.md` files, the first 1,200 characters of each, hidden folders included. In a test with Hermes, 149 files came from the home folder and none from the project.
+
+Is your Brain affected? Ask your AI to run `cache_keys` with the pattern `cachly:idx:*`. Keys with file names that do not belong to a project are from such a run. `cache_delete` removes them. Without that, entries from the automatic run expire 7 days after the last run that saw them, and this version stops those runs.
+
+What changes:
+
+- The automatic index runs only in a project folder: one with `.git`, `package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml` or a similar file. A subfolder of a project is no longer indexed by itself.
+- Your home folder, every folder above it and drive roots are never indexed, not even when you call `index_project` or `index` on them.
+- Hidden folders (`.ssh`, `.config`, `.venv` and so on) are skipped.
+- `init --client hermes` also writes `CACHLY_AUTO_INDEX: "false"` into the Hermes entry.
+
 ## [0.14.53] - 2026-12-14 - *"Hermes Agent gets the same memory."*
 
 - `init --client hermes` (same as `--editor hermes`) sets up Hermes Agent: the `cachly` server under `mcp_servers` in `config.yaml` and the skill `skills/cachly-memory/SKILL.md`. `--no-skill` leaves the skill out.

@@ -44,7 +44,7 @@ const EINTRAG = {
   command: 'npx',
   args: ['-y', '@cachly-dev/mcp-server@latest'],
   connect_timeout: 90,
-  env: { CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' },
+  env: { CACHLY_AUTO_INDEX: 'false', CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' },
 };
 
 const VOLL = `# Hermes Einstellungen (von Hand gepflegt)
@@ -99,6 +99,7 @@ describe('neuer Eintrag', () => {
       '    args: ["-y", "@cachly-dev/mcp-server@latest"]',
       '    connect_timeout: 90',
       '    env:',
+      '      CACHLY_AUTO_INDEX: "false"',
       '      CACHLY_BRAIN_INSTANCE_ID: "inst-neu"',
     ]);
     const vorher = parse(VOLL);
@@ -134,7 +135,7 @@ describe('neuer Eintrag', () => {
 
   it('Team-Vorgaben stehen im neuen Eintrag', () => {
     const neu = geaendert('', ENV, { CACHLY_POSTFACH_WECKEN: '1' });
-    expect(parse(neu).mcp_servers.cachly.env).toEqual({ CACHLY_POSTFACH_WECKEN: '1', CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' });
+    expect(parse(neu).mcp_servers.cachly.env).toEqual({ CACHLY_AUTO_INDEX: 'false', CACHLY_POSTFACH_WECKEN: '1', CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' });
   });
 
   it('zweiter Lauf: unveraendert', () => {
@@ -164,11 +165,11 @@ describe('vorhandener cachly-Eintrag', () => {
       include: [smart_recall, learn_from_attempts]
 `;
 
-  it('nur Paket und Instanz werden neu, alles andere bleibt Zeile fuer Zeile', () => {
+  it('nur Paket und Instanz werden neu (dazu der Auto-Index), alles andere bleibt Zeile fuer Zeile', () => {
     const neu = geaendert(ALT);
     const a = ALT.split('\n');
-    const b = neu.split('\n');
-    expect(b.length).toBe(a.length);
+    const b = neu.split('\n').filter((z) => z !== '      CACHLY_AUTO_INDEX: "false"');
+    expect(neu.split('\n').length).toBe(a.length + 1);
     expect(b.filter((z, i) => z !== a[i])).toEqual([
       '      - "@cachly-dev/mcp-server@latest"  # festgehalten',
       '      CACHLY_BRAIN_INSTANCE_ID: "inst-neu"   # alt',
@@ -185,21 +186,21 @@ describe('vorhandener cachly-Eintrag', () => {
     const neu = geaendert(alt);
     nurDazugekommen(alt, neu);
     expect(parse(neu).mcp_servers.cachly).toEqual({
-      command: 'cmd', args: ['/c', 'npx', '-y', '@cachly-dev/mcp-server@latest'], env: ENV,
+      command: 'cmd', args: ['/c', 'npx', '-y', '@cachly-dev/mcp-server@latest'], env: { CACHLY_AUTO_INDEX: 'false', ...ENV },
     });
   });
 
   it('env vorhanden, Instanz fehlt: eine Zeile dazu', () => {
     const alt = 'mcp_servers:\n  cachly:\n    command: npx\n    args: [-y, "@cachly-dev/mcp-server@latest"]\n    env:\n      A: "1"\n';
     const neu = geaendert(alt);
-    expect(nurDazugekommen(alt, neu)).toEqual(['      CACHLY_BRAIN_INSTANCE_ID: "inst-neu"']);
+    expect(nurDazugekommen(alt, neu)).toEqual(['      CACHLY_AUTO_INDEX: "false"', '      CACHLY_BRAIN_INSTANCE_ID: "inst-neu"']);
   });
 
   it('env in einer Zeile {…}: wird dort ergaenzt, Werte bleiben', () => {
     const alt = 'mcp_servers:\n  cachly:\n    command: npx\n    args: [-y, "@cachly-dev/mcp-server@latest"]\n    env: {A: "1", N: 2}  # kurz\n';
     const neu = geaendert(alt);
     expect(neu).toContain('# kurz');
-    expect(parse(neu).mcp_servers.cachly.env).toEqual({ A: '1', N: 2, CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' });
+    expect(parse(neu).mcp_servers.cachly.env).toEqual({ A: '1', N: 2, CACHLY_AUTO_INDEX: 'false', CACHLY_BRAIN_INSTANCE_ID: 'inst-neu' });
   });
 
   it('cachly: ohne Wert bekommt die Felder darunter', () => {
@@ -208,7 +209,7 @@ describe('vorhandener cachly-Eintrag', () => {
   });
 
   it('Team-Vorgabe ueberschreibt keinen eigenen Wert', () => {
-    const alt = 'mcp_servers:\n  cachly:\n    command: npx\n    args: [-y, "@cachly-dev/mcp-server@latest"]\n    env:\n      CACHLY_POSTFACH_NAME: marc\n      CACHLY_BRAIN_INSTANCE_ID: inst-neu\n';
+    const alt = 'mcp_servers:\n  cachly:\n    command: npx\n    args: [-y, "@cachly-dev/mcp-server@latest"]\n    env:\n      CACHLY_POSTFACH_NAME: marc\n      CACHLY_AUTO_INDEX: "false"\n      CACHLY_BRAIN_INSTANCE_ID: inst-neu\n';
     expect(setzeHermesMcpEintrag(alt, ENV, { CACHLY_POSTFACH_NAME: 'anders' })).toEqual({ art: 'unveraendert', aus: false });
   });
 
