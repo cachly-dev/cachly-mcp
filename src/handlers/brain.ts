@@ -3637,6 +3637,8 @@ async function handleBrainToolInner(
         hausWert?: number;
         /** Absoluter Wortbeleg aus search.ts — siehe abstention.ts. */
         wortBelege?: number;
+        /** Davon tragender Anteil (wort-gewicht.ts); fehlt bei kleinem Bestand. */
+        wortGewicht?: number;
         matchType: 'keyword' | 'semantic' | 'ckg' | 'hybrid'; subQuery?: string;
         contextBoost?: boolean;
       };
@@ -3689,6 +3691,7 @@ async function handleBrainToolInner(
           hybridScore: basis * (semHits.length > 0 ? 0.7 : 1.0),
           matchedWords: m.matchedWords, matchType: 'keyword', subQuery: m.subQuery,
           wortBelege: m.wortBelege,
+          wortGewicht: m.wortGewicht,
           // Nur Beleg: weder hausWert noch hybridScore sehen diese Zahl.
           lokalNaehe: lokaleNaehe.get(m.key),
         });
@@ -4138,7 +4141,7 @@ async function handleBrainToolInner(
        * taugt nicht.
        */
       const abstention = beurteileTreffer(
-        hybridResults.map((r) => ({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })),
+        hybridResults.map((r) => ({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })),
       );
       if (abstention.schweigen) {
         void vermerkeAusgang(redis, instance_id, 'schweigen');
@@ -4202,6 +4205,7 @@ async function handleBrainToolInner(
               belegteGesamt: abstention.belegte,
               istBelegt: (r) => istBelegt({
                 wortBelege: r.wortBelege,
+                wortGewicht: r.wortGewicht,
                 semScore: r.semScore,
                 lokalNaehe: r.lokalNaehe,
                 ckgScore: r.ckgScore,
@@ -4236,7 +4240,7 @@ async function handleBrainToolInner(
           const belegteAlter: number[] = [];
           for (const r of hybridResults) {
             if (!r.key.startsWith('cachly:lesson:best:')) continue;
-            if (!istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })) continue;
+            if (!istBelegt({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })) continue;
             const l = safeJsonParse<{ ts?: string; verified_at?: string }>(r.content, {});
             const stand = Date.parse(l.verified_at ?? l.ts ?? '');
             if (Number.isFinite(stand)) belegteAlter.push(Math.floor((Date.now() - stand) / 86_400_000));
@@ -4333,7 +4337,7 @@ async function handleBrainToolInner(
             // sonst liest die KI nur die ersten Zeilen und haelt Nachbarn fuer Belege.
             // Nur wenn die Liste gemischt ist; bei lauter Belegten waere es Laerm.
             const ohneBelegMarke = abstention.belegte > 0 && abstention.belegte < hybridResults.length
-              && !istBelegt({ wortBelege: r.wortBelege, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })
+              && !istBelegt({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })
               ? ' · ⚠️ no evidence' : '';
             lines.push(kompakt
               ? `**${label}**${alterBadge}${ohneBelegMarke}`

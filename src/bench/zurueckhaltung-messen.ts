@@ -172,10 +172,13 @@ async function main(): Promise<void> {
    * niemand merkt es, weil der Nutzer nur sieht, dass nichts da war. Deshalb
    * bricht der Lauf daran ab.
    *
-   * Die zweite Zahl ist bewusst KEIN Tor. Sie ist heute niedrig, und das ist
-   * ein bekannter, gemessener Mangel (siehe zeugen-abtasten.ts). Ein rotes Tor
-   * daraus zu machen, bevor ein taugliches Mass gefunden ist, wuerde nur dazu
-   * fuehren, dass jemand die Schwelle hochdreht und dabei Treffer frisst.
+   * Die zweite Zahl ist bewusst KEIN Tor. Sie war am 27.08.2026 bei 0 von 10
+   * (siehe zeugen-abtasten.ts) und steht seit 16.12.2026 bei 3 von 10: Woerter,
+   * die in mehr als 20 % der Lektionen stehen, tragen keinen Beleg mehr, und
+   * mittelhaeufige zaehlen halb (wort-gewicht.ts, Zahlen in
+   * rangfolge-stellschrauben.ts). Ein rotes Tor daraus zu machen, bevor ein
+   * taugliches Mass gefunden ist, wuerde nur dazu fuehren, dass jemand die
+   * Schwelle hochdreht und dabei Treffer frisst.
    */
   if (falschStumm.length > 0) {
     console.error(

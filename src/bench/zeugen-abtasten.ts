@@ -49,6 +49,13 @@
  * "EIN Beleg genuegt", sondern "ein klar niedriger Kosinus schlaegt einen
  * schwachen Wortbeleg". Das braucht eine eigene Messung.
  *
+ * STAND 16.12.2026: teilweise geschlossen, ohne dieses Mass. Die Seltenheit des
+ * SELTENSTEN Worts trennt nicht; die Haeufigkeit jedes GETROFFENEN Worts schon
+ * teilweise: Alltagswoerter ("im", "welche", "braucht") tragen 0, mittelhaeufige
+ * 0,5 (wort-gewicht.ts). 3 von 10 Fremdfragen werden verschwiegen, 0 von 100
+ * echten. Was bleibt: ein einzelnes seltenes Wort, das zufaellig im Bestand
+ * steht ("erkenne", "stimme"), belegt weiter.
+ *
  * Aufruf:  npx tsx src/bench/zeugen-abtasten.ts
  */
 import { readFileSync } from 'node:fs';

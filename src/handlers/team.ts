@@ -18,6 +18,9 @@ import {
 } from '../projektdateien.js';
 import { aussetzerEinzelheit, aussetzerErklaerung, leseVermerke } from '../aussetzer.js';
 import { schwaerzeFelder } from '../geheimnis-filter.js';
+import { pruefeRegeldateien, leseRegeldateien, regelHygieneZeilen } from '../regel-hygiene.js';
+import { istMehrmandant } from '../remote-zugang.js';
+import { indexSperre } from '../index-ordner.js';
 import { holePersonendatenArten, personendatenHinweis, schwaerzePersonendatenLektion } from '../personendaten-stufe.js';
 import { VERDACHT_TAG, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, istMarkiert, markiert, weitergabeHinweis, zurueckgehaltenZeile } from '../schreibtor.js';
@@ -1108,7 +1111,7 @@ export async function handleTeamTool(
     }
 
     case 'brain_doctor': {
-      const { instance_id, workspace_path: drWorkspacePath = '' } = args as { instance_id: string; workspace_path?: string };
+      const { instance_id, workspace_path: drWorkspacePath = '', cwd: drCwd = '' } = args as { instance_id: string; workspace_path?: string; cwd?: string };
       const redis = await getConnection(instance_id);
       const issues: string[] = [];
       const checks: string[] = [];
@@ -1446,6 +1449,33 @@ export async function handleTeamTool(
             checks.push(`✅ **@cachly-dev/openclaw installed** (LLM cost caching active)`);
           }
         } catch { /* no package.json or unreadable */ }
+      }
+
+      // ── Regeldateien (regel-hygiene.ts) ──────────────────────────────────
+      //
+      // Der Doctor las bisher nur den Speicher. Die Dateien, die den Agenten
+      // steuern, sah er nie: ein Schluessel in CLAUDE.md, ein versteckter
+      // Befehl im HTML-Kommentar, zwei Regeldateien ohne Bezug. Sechs feste
+      // Dateien, nur lesen, kein Netz, nie ein Schluesselwert in der Ausgabe.
+      //
+      // Im Mehrmandanten-Betrieb (HTTP) laeuft der Server auf FREMDEM Boden:
+      // der Pfad kaeme vom Client, gelesen wuerde die Platte des Servers. Dort
+      // entfaellt die Pruefung ganz, auch ohne Pfad (kein Rueckfall auf cwd).
+      //
+      // Ohne ausdruecklichen Pfad gilt das Arbeitsverzeichnis, aber nie das
+      // Heimverzeichnis oder eine Laufwerks-Wurzel (index-ordner.ts): Dort sind
+      // .cursor/mcp.json und .gemini/settings.json die GLOBALEN Dateien des
+      // Nutzers, keine des Projekts. Ein genannter Pfad gilt immer.
+      if (!istMehrmandant()) {
+        try {
+          const genannt = drWorkspacePath || drCwd;
+          const wurzel = genannt || process.env.CACHLY_WORKSPACE || process.cwd();
+          if (genannt || !indexSperre(wurzel)) {
+            const rh = regelHygieneZeilen(pruefeRegeldateien(leseRegeldateien(wurzel)));
+            checks.push(...rh.gesund);
+            issues.push(...rh.massnahmen);
+          }
+        } catch { /* Auskunft, kein Gate: ein Lesefehler kippt den Doctor nicht */ }
       }
 
       if (lastSession) {

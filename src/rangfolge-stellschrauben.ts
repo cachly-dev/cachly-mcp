@@ -188,7 +188,9 @@ export const NAH_ANZAHL = 3;
  * Zahl je ausgeliefert wurde.
  *
  * Zwei unscharfe Treffer (Tippfehler-Toleranz, je 0,5) reichen ebenfalls, ein
- * einzelner nicht.
+ * einzelner nicht. GILT NUR NOCH UNTER GEWICHT_MIN_BESTAND (200 Lektionen):
+ * darueber zaehlt das Wortgewicht (wort-gewicht.ts), in dem Alltagswoerter 0
+ * tragen und ein unscharfer Treffer allein nichts belegt.
  *
  * Diese Schwelle darf keinen Treffer fressen, der geholfen haette; sie faengt
  * nur die Faelle ab, in denen KEIN getipptes Wort vorkommt und der Treffer
@@ -503,3 +505,66 @@ export const EINBLENDUNG_DECKUNG = 0.5;
  * B-Bestaetigung, Werkzeug `src/bench/einblendung-messen.ts`.
  */
 export const EINBLENDUNG_ZEUGE = 0.5;
+
+/**
+ * Wann ein getipptes Wort als Beleg zaehlt: die fuenf Zahlen hinter
+ * `wort-gewicht.ts` (16.12.2026).
+ *
+ * Anlass: die Zurueckhaltung schwieg bei 0 von 10 Fremdfragen, weil
+ * Alltagswoerter ("im", "zu", "welche", "braucht") und zufaellige unscharfe
+ * Treffer die Schwelle WORT_BELEG_SCHWELLE (1) allein erreichten.
+ *
+ * GEMESSEN am eingefrorenen Satz (499 Lektionen, 100 Fragen mit Antwort,
+ * 10 Fremdfragen aus zurueckhaltung-messen.ts, Wortsuche ohne Bedeutungsdienst):
+ *
+ *                                         vorher   nachher
+ *   Fremdfragen verschwiegen (Handler)     0/10     3/10
+ *   Fremdfragen verschwiegen (Wortsuche)   0/10     4/10
+ *   echte Fragen faelschlich verschwiegen  0/100    0/100   (Tor, muss 0 sein)
+ *
+ * Die 100 Fragen wurden nach geradem und ungeradem Index getrennt gezaehlt:
+ * beide Haelften 0 falsch verschwiegen, in allen 8 abgetasteten Zellen (Alltag
+ * ab 10 oder 20 %, mittel ab 1, 2, 3 oder 5 %). Die Schwelle `mittel` 0,02
+ * liegt auf dem Plateau 0,01 bis 0,02 (4 von 10, Wortsuche); ab 0,03 faellt der
+ * Gewinn auf 2, ohne dass das falsche Schweigen steigt. Die Gefahr liegt also
+ * nur in die zahme Richtung. Eine Aufteilung in Einstell- und Pruefhaelfte
+ * mit einmaliger Bestaetigung ist das NICHT: beide Haelften sind in die Wahl
+ * eingeflossen.
+ *
+ * Kleine Bestaende (zufaellige Teilmengen des Satzes, je 6 Ziehungen, nur
+ * Fragen, deren Antwort in der Teilmenge liegt; Top 10 der Wortsuche):
+ *
+ *   Bestand   echte Fragen   falsch verschwiegen   Fremdfragen verschwiegen
+ *   200       290            0                     14 von 60
+ *   250       342            0                     16 von 60
+ *   300       401            1                     14 von 60
+ *   400       505            0                     12 von 60
+ *
+ * Der eine Fall bei 300 ist eine Umschreibung ohne gemeinsames Fachwort
+ * ("Weshalb darf unsere Ausliefer-Pipeline nicht mehr direkt auf den
+ * Live-Server zugreifen?" gegen englische Lektionen): im Test fehlt der
+ * Bedeutungsdienst, im Betrieb belegt ihn die Bedeutungsnaehe.
+ *
+ * Unter GEWICHT_MIN_BESTAND (200) Eintraegen ist das Gewicht aus, damit ein
+ * kleines Brain nie strenger beurteilt wird als vorher. ALLTAG_MIN_LEKTIONEN
+ * und MITTEL_MIN_LEKTIONEN sind absolute Untergrenzen, damit die Anteile bei
+ * wenigen Lektionen nicht zufaellig greifen.
+ *
+ * Preis: ein Tippfehler zaehlt nicht mehr als Wortbeleg. Mit je einem
+ * Tippfehler im laengsten Wort aller 100 Fragen schweigt 1 (vorher 0).
+ *
+ * Aenderung nur mit neuem Lauf von `npm run bench:zurueckhaltung`
+ * (falsch verschwiegen muss 0 bleiben) und Eintrag der Zahlen hier.
+ *
+ * ALLTAG_ANTEIL = 0,2: ein Wort in mehr als 20 % der Lektionen ist
+ * alltaeglich und traegt 0.
+ */
+export const ALLTAG_ANTEIL = 0.2;
+/** Ein Wort ist erst alltaeglich, wenn es zugleich in mindestens 20 Lektionen steht. */
+export const ALLTAG_MIN_LEKTIONEN = 20;
+/** Ein Wort in mehr als 2 % (0,02) der Lektionen ist mittelhaeufig und traegt 0,5. */
+export const MITTEL_ANTEIL = 0.02;
+/** Ein Wort ist erst mittelhaeufig, wenn es zugleich in mindestens 10 Lektionen steht. */
+export const MITTEL_MIN_LEKTIONEN = 10;
+/** Unter 200 Eintraegen im Wortbestand wird nicht gewichtet (altes Zaehlen). */
+export const GEWICHT_MIN_BESTAND = 200;

@@ -69,6 +69,15 @@
  * Deshalb greift sie nur, wenn ALLE Treffer unbelegt sind — nicht "die
  * schwachen wegfiltern". Entweder die Liste taugt, oder sie taugt nicht.
  *
+ * ── Stand 16.12.2026: das Wort zaehlt nach seiner Haeufigkeit ───────────────
+ *
+ * `wortBelege` ist der rohe Zaehler (jedes getroffene Wort 1, unscharf 0,5).
+ * Ab 200 Lektionen gilt im Urteil stattdessen `wortGewicht` (wort-gewicht.ts):
+ * Woerter, die in mehr als 20 % der Lektionen stehen, tragen 0, mittelhaeufige
+ * 0,5, und ein unscharfer Treffer allein belegt nichts. Damit schweigt der
+ * Abruf bei Fremdfragen, die nur ueber "im", "welche", "braucht" trafen.
+ * Darunter gilt weiter der rohe Zaehler.
+ *
  * Reines Modul: Belege hinein, Urteil heraus. Die Schwellen sind
  * Stellschrauben und stehen bei den anderen in rangfolge-stellschrauben.ts.
  */
@@ -83,6 +92,12 @@ import {
 export type TrefferBeleg = {
   /** Wie viele getippte Woerter wirklich im Treffer stehen (exakt 1, unscharf 0,5). */
   wortBelege?: number;
+  /**
+   * Wie viel davon traegt (wort-gewicht.ts): Alltagswoerter 0, mittelhaeufige
+   * 0,5, seltene 1, je getipptem Wort. Fehlt das Feld (kleiner Bestand, alter
+   * Aufrufer), gilt `wortBelege`. Ist es da, ersetzt es `wortBelege` im Urteil.
+   */
+  wortGewicht?: number;
   /** Bedeutungsnaehe als Kosinus (0..1), falls der Abgleich gelaufen ist. */
   semScore?: number;
   /**
@@ -127,6 +142,10 @@ export type AbstentionSchwellen = {
 
 const zahl = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
+/** Die Wortzahl, die im Urteil gilt: das Gewicht, sonst der rohe Beleg. */
+const wortZahl = (t: TrefferBeleg): number =>
+  t.wortGewicht !== undefined ? zahl(t.wortGewicht) : zahl(t.wortBelege);
+
 /**
  * Taugt diese Trefferliste, oder ist "nichts Passendes" die ehrlichere
  * Antwort?
@@ -146,7 +165,7 @@ const zahl = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v
  */
 export function istBelegt(t: TrefferBeleg, schwellen: AbstentionSchwellen = {}): boolean {
   return (
-    zahl(t.wortBelege) >= (schwellen.woerter ?? WORT_BELEG_SCHWELLE) ||
+    wortZahl(t) >= (schwellen.woerter ?? WORT_BELEG_SCHWELLE) ||
     zahl(t.semScore) >= (schwellen.naehe ?? SINN_BELEG_SCHWELLE) ||
     zahl(t.lokalNaehe) >= (schwellen.lokal ?? SINN_LOKAL_BELEG_SCHWELLE) ||
     zahl(t.ckgScore) >= (schwellen.kante ?? CKG_BELEG_SCHWELLE)
@@ -164,7 +183,7 @@ export function beurteileTreffer(
   let belegte = 0;
 
   for (const t of treffer) {
-    const w = zahl(t.wortBelege);
+    const w = wortZahl(t);
     const s = zahl(t.semScore);
     const l = zahl(t.lokalNaehe);
     if (w > besteWortBelege) besteWortBelege = w;
@@ -225,7 +244,7 @@ export function abstentionSatz(
     // Der benannte Zaehl-Grund zuerst (Karte 4ssv2t1qqlu6): "N betrachtet,
     // keiner belegt" ist ein strukturiertes Signal, kein weiches Nein. Danach
     // die gelesenen Werte, damit das Urteil nachpruefbar bleibt.
-    `${urteil.geprueft} candidates checked, none confirmed — the best contained ${urteil.besteWortBelege} of the searched words (needed: ${woerterSchwelle}), ` +
+    `${urteil.geprueft} candidates checked, none confirmed; the best had word evidence ${urteil.besteWortBelege} (needed: ${woerterSchwelle}; words found in more than 20% of lessons count 0), ` +
       `highest semantic similarity ${urteil.besteNaehe.toFixed(2)} (needed: ${naeheSchwelle.toFixed(2)}), ` +
       `highest local vector similarity ${urteil.besteLokaleNaehe.toFixed(2)} (needed: ${lokalSchwelle.toFixed(2)}).`,
     'They are deliberately NOT shown: a weak match looks like a strong one, and the difference matters.',

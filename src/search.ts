@@ -1,4 +1,5 @@
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
+import { wortGewichtBerechnen, STANDARD_SCHWELLEN, type WortGewichtSchwellen } from './wort-gewicht.js';
 import { createHash } from 'node:crypto';
 import { werteMitKopie } from './plattenkopie.js';
 import { zeitpunkt } from './zeitmessung.js';
@@ -1667,6 +1668,14 @@ export interface KeywordMatch {
    * Fuer die Frage "taugt das ueberhaupt?" braucht es eine absolute Zahl.
    */
   wortBelege: number;
+  /**
+   * Wie viel von `wortBelege` wirklich traegt (wort-gewicht.ts): je GETIPPTEM
+   * Wort, nach Haeufigkeit im Bestand. Alltagswoerter ("im", "welche") zaehlen
+   * 0, mittelhaeufige 0,5, seltene 1. Nur gesetzt, wenn der Bestand gross
+   * genug ist; sonst fehlt das Feld und `wortBelege` gilt wie bisher.
+   * `wortBelege` selbst bleibt unveraendert: Anzeige und Raeume lesen es.
+   */
+  wortGewicht?: number;
 }
 
 /**
@@ -2416,6 +2425,32 @@ export async function treffeUeberDateipfad(
 }
 
 /**
+ * Wie oft ein Wort in LEKTIONEN steht (nicht in Code-Auszuegen und Kontext).
+ *
+ * Der Wortbestand enthaelt auch `cachly:idx:*` und `cachly:ctx:*`. Ein Brain
+ * mit 20 Lektionen und einem Index von 250 Dateien zaehlt 270 Eintraege, und
+ * Woerter, die im Code in jeder Datei stehen ("config", "deploy"), sind dort
+ * alltaeglich. Fuer das Wortgewicht (wort-gewicht.ts) gilt aber nur, was in
+ * Lektionen steht: sonst wuerde eine Lektion ueber "config" als Alltagswort
+ * verschwiegen. Einmal je Bestand berechnet.
+ */
+const _lektionenStatistik = new WeakMap<Wortbestand, { n: number; df: Map<string, number> }>();
+function lektionenStatistik(bestand: Wortbestand): { n: number; df: Map<string, number> } {
+  const da = _lektionenStatistik.get(bestand);
+  if (da) return da;
+  const df = new Map<string, number>();
+  let n = 0;
+  for (const doc of bestand.docs) {
+    if (!doc.key.startsWith('cachly:lesson:best:')) continue;
+    n++;
+    for (const t of new Set(doc.tokens)) df.set(t, (df.get(t) ?? 0) + 1);
+  }
+  const neu = { n, df };
+  _lektionenStatistik.set(bestand, neu);
+  return neu;
+}
+
+/**
  * Die Bewertung selbst — alles, was von der FRAGE abhaengt.
  *
  * Unveraendert aus keywordSearch herausgeloest: dieselbe Reihenfolge,
@@ -2426,9 +2461,14 @@ function keywordSearchMitBestand(
   bestand: Wortbestand,
   query: string,
   topK: number,
+  gewichtSchwellen: WortGewichtSchwellen = STANDARD_SCHWELLEN,
 ): KeywordMatch[] {
   const { docs, avgDL, docFreq } = bestand;
   const N = docs.length;
+  // Nur Lektionen bestimmen, was alltaeglich ist (siehe lektionenStatistik).
+  // Der billige Vorab-Test spart die Zaehlung bei kleinen Bestaenden.
+  const lektStat = N >= gewichtSchwellen.mindestBestand ? lektionenStatistik(bestand) : null;
+  const lektionen = lektStat && lektStat.n >= gewichtSchwellen.mindestBestand ? lektStat : null;
 
   // Bezugszeitpunkt fuer das Alter. Im Produkt ist es die Uhr. Im Messmodus
   // (CACHLY_RECALL_NUR_LESEN=1) ist es der juengste Zeitstempel im Bestand:
@@ -2515,6 +2555,23 @@ function keywordSearchMitBestand(
     // Synonyme) machte den Titel-Bonus schwaecher. Zwei Stellschrauben, die
     // gegeneinander arbeiteten, ohne dass es jemandem auffiel.
     const kernTokens = new Set(tokenize(sq, { crossLingualExpand: false }));
+
+    // Die getippten Woerter, je Wort die Token, in die es zerfaellt (Wort und
+    // Stamm, camelCase-Teile). Gebraucht fuer `wortGewicht`: "echten" und
+    // "echt" sind EIN Wort und duerfen nicht zweimal als Beleg zaehlen.
+    // Token, die in keinem Wort landen, bilden je eine eigene Gruppe.
+    const wortGruppen: string[][] = [];
+    {
+      const verteilt = new Set<string>();
+      for (const wort of sq.split(/[^\p{L}\p{N}]+/u)) {
+        if (!wort) continue;
+        const gr = [...new Set(tokenize(wort, { crossLingualExpand: false }))].filter((t) => kernTokens.has(t));
+        if (gr.length === 0) continue;
+        wortGruppen.push(gr);
+        for (const t of gr) verteilt.add(t);
+      }
+      for (const t of kernTokens) if (!verteilt.has(t)) wortGruppen.push([t]);
+    }
 
     // Pre-compute query bigrams for proximity boost
     const queryBigrams = new Set<string>();
@@ -2621,6 +2678,20 @@ function keywordSearchMitBestand(
             else if (unscharf.has(kt)) wortBelege += 0.5;
           }
 
+          // Gewicht je getipptem Wort (wort-gewicht.ts). Nur, wenn der Bestand
+          // gross genug ist; das Tor sitzt in wortGewichtBerechnen.
+          const funde: (number | null)[] = lektionen
+            ? wortGruppen.map((gr) => {
+              let kleinsterDf: number | null = null;
+              for (const t of gr) {
+                if (!exakt.has(t)) continue;
+                const df = lektionen.df.get(t) ?? 0;
+                if (kleinsterDf === null || df < kleinsterDf) kleinsterDf = df;
+              }
+              return kleinsterDf;
+            })
+            : [];
+
           allMatches.set(doc.key, {
             key: doc.key,
             content: doc.content,
@@ -2628,6 +2699,7 @@ function keywordSearchMitBestand(
             matchedWords: [...new Set(matchedWords)],
             subQuery: subQueries.length > 1 ? sq : undefined,
             wortBelege,
+            wortGewicht: wortGewichtBerechnen(funde, lektionen?.n ?? 0, gewichtSchwellen),
           });
         }
       }
