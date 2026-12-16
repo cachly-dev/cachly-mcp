@@ -50,6 +50,16 @@ export interface HookPayload {
   transcript_path?: string;
   /** Present on Stop — true when this turn already continues because of a Stop hook. */
   stop_hook_active?: boolean;
+  /** PreCompact: 'manual' (/compact) or 'auto'. */
+  trigger?: string;
+  /** PreCompact: the text passed to /compact, or null. */
+  custom_instructions?: string | null;
+  /** PostToolUse / PostToolUseFailure. */
+  tool_use_id?: string;
+  tool_response?: unknown;
+  /** PostToolUseFailure: what went wrong; for Bash it starts with `Exit code N`. */
+  error?: unknown;
+  is_interrupt?: boolean;
   session_id?: string;
   cwd?: string;
 }

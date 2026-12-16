@@ -136,8 +136,17 @@ describe('Plugin — hooks.json', () => {
     hooks: Record<string, Array<{ hooks: Array<{ type: string; command: string; timeout?: number }> }>>;
   };
 
-  it('liefert genau SessionStart, UserPromptSubmit und Stop', () => {
+  it('liefert genau PLUGIN_HOOK_EVENTS: SessionStart, UserPromptSubmit, Stop, PreCompact und die Bash-Wache', () => {
     expect(Object.keys(hooksJson.hooks).sort()).toEqual([...PLUGIN_HOOK_EVENTS].sort());
+    expect([...PLUGIN_HOOK_EVENTS].sort()).toEqual(['PostToolUse', 'PostToolUseFailure', 'PreCompact', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+  });
+
+  it('die Bash-Wache laeuft nur nach Bash, PreCompact hoechstens 5 s', () => {
+    const matcher = (e: string) => (hooksJson.hooks[e] as Array<{ matcher?: string }>).map((g) => g.matcher);
+    expect(matcher('PostToolUse')).toEqual(['Bash']);
+    expect(matcher('PostToolUseFailure')).toEqual(['Bash']);
+    expect(matcher('PreCompact')).toEqual([undefined]);
+    expect(hooksJson.hooks.PreCompact[0].hooks[0].timeout).toBeLessThanOrEqual(5);
   });
 
   it('jeder Befehl ruft das Buendel direkt mit node, dem Ereignis und --plugin — kein npx', () => {
@@ -220,7 +229,7 @@ beforeAll(async () => {
         res.end(JSON.stringify({ lessons: [JSON.stringify(LEKTION)] }));
         return;
       }
-      if (req.url?.endsWith('/learn') || req.url?.endsWith('/ambient-events')) {
+      if (req.url?.endsWith('/learn') || req.url?.endsWith('/ambient-events') || req.url?.endsWith('/context')) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end('{"ok":true}');
         return;
@@ -415,6 +424,99 @@ describe('Plugin-Lauf — das echte Buendel', () => {
     await installAmbientHooks(projekt, instanz);
     const r = await lauf(BUENDEL, ['UserPromptSubmit'], prompt());
     expect(r.stdout).toContain('fail2ban');
+  });
+});
+
+// Wie Claude Code einen Zug ins Protokoll schreibt (Ausschnitt). Das Token ist unecht.
+const UNECHT = 'ghp_' + 'Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2';
+const zeile = (o: object) => JSON.stringify(o);
+function schreibeProtokoll(pfad: string) {
+  writeFileSync(pfad, [
+    zeile({ type: 'user', message: { role: 'user', content: `Niemals force-push. Schluessel token: ${UNECHT}` } }),
+    zeile({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: join(projekt, 'src', 'kern.ts') } }] } }),
+    zeile({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: 'ok' }] } }),
+    zeile({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'npm run build' } }] } }),
+    zeile({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'Exit code 2\nerror TS2304', is_error: true }] } }),
+  ].join('\n'), 'utf8');
+}
+
+describe('PreCompact und Bash-Wache: das echte Buendel', () => {
+  it('PreCompact sichert, SessionStart(compact) stellt den Stand vor das Briefing; /context bekommt nur Geschwaerztes', async () => {
+    schreibeJson(join(heim, '.cachly', 'credentials.json'), { apiKey: 'cky_k', instanceId: instanz });
+    const protokollPfad = join(tmp, 'sitzung.jsonl');
+    schreibeProtokoll(protokollPfad);
+    const vor = await lauf(BUENDEL, ['PreCompact', '--plugin'], {
+      hook_event_name: 'PreCompact', session_id: 's-compact', transcript_path: protokollPfad, cwd: projekt, trigger: 'manual', custom_instructions: null,
+    });
+    expect(vor.status).toBe(0);
+    expect(vor.stdout).toContain('src/kern.ts');
+    const ctx = anfragen.find((x) => x.pfad.endsWith('/context'))!;
+    expect(ctx.pfad).toBe(`/api/v1/instances/${instanz}/context`);
+    expect(ctx.body).not.toContain(UNECHT);
+    expect(JSON.parse(ctx.body).key).toBe('vor-compact_s-compact');
+
+    const nach = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's-compact', cwd: projekt });
+    const kontext: string = JSON.parse(nach.stdout).hookSpecificOutput.additionalContext;
+    expect(kontext.startsWith('[cachly] In-flight work saved right before compaction (manual)')).toBe(true);
+    expect(kontext).toContain('src/kern.ts');
+    expect(kontext).toContain('`npm run build` exit 2: error TS2304');
+    expect(kontext).toContain('Niemals force-push.');
+    expect(kontext).not.toContain(UNECHT);
+    // Das Briefing kommt danach wie immer.
+    expect(kontext).toContain('fail2ban');
+    // Nur einmal.
+    const wieder = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's-compact', cwd: projekt });
+    expect(wieder.stdout).not.toContain('In-flight work');
+  });
+
+  it('PreCompact mit haengendem Server: Exit 0 an der Frist; die lokale Sicherung gilt auch ohne Schluessel', async () => {
+    const stumm = createServer(() => { /* nie antworten */ });
+    await new Promise<void>((r) => stumm.listen(0, '127.0.0.1', () => r()));
+    try {
+      schreibeJson(join(heim, '.cachly', 'credentials.json'), { apiKey: 'cky_k', instanceId: instanz });
+      const protokollPfad = join(tmp, 'sitzung.jsonl');
+      schreibeProtokoll(protokollPfad);
+      const start = Date.now();
+      const r = await lauf(BUENDEL, ['PreCompact', '--plugin'], { hook_event_name: 'PreCompact', session_id: 's2', transcript_path: protokollPfad, cwd: projekt, trigger: 'auto' }, {
+        CACHLY_API_URL: `http://127.0.0.1:${(stumm.address() as AddressInfo).port}`,
+      });
+      expect(r.status).toBe(0);
+      // Abruf 1 s, Gesamtfrist 1,5 s; dazu der Prozessstart auf geteilten Rechnern.
+      expect(Date.now() - start).toBeLessThan(grenzeNachLeerlauf(0, 4000, 5000));
+    } finally {
+      stumm.closeAllConnections();
+      await new Promise<void>((r) => stumm.close(() => r()));
+    }
+    // Ohne Schluessel: kein Netz, aber die Sicherung kommt nach dem Verdichten zurueck.
+    rmSync(join(heim, '.cachly', 'credentials.json'), { force: true });
+    const nach = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's2', cwd: projekt });
+    expect(nach.status).toBe(0);
+    expect(nach.stdout).toContain('In-flight work saved right before compaction (auto)');
+  });
+
+  it('Bash rot, dann gruen: genau eine Lektion ueber /learn; ein Erfolg ohne offenen Fehlschlag fragt nichts', async () => {
+    schreibeJson(join(heim, '.cachly', 'credentials.json'), { apiKey: 'cky_k', instanceId: instanz });
+    const bash = (e: string, command: string, extra: object = {}) => ({ hook_event_name: e, session_id: 's3', cwd: projekt, tool_name: 'Bash', tool_input: { command }, ...extra });
+
+    const nichts = await lauf(BUENDEL, ['PostToolUse', '--plugin'], bash('PostToolUse', 'npm test', { tool_response: { stdout: 'ok', stderr: '', interrupted: false } }));
+    expect(nichts.status).toBe(0);
+    expect(nichts.stdout).toBe('');
+    expect(anfragen).toEqual([]);
+
+    const rot = await lauf(BUENDEL, ['PostToolUseFailure', '--plugin'], bash('PostToolUseFailure', `TOKEN=${UNECHT} npm test`, { error: 'Exit code 1\nFAIL src/a.test.ts', is_interrupt: false, tool_use_id: 'b9' }));
+    expect(rot.stdout).toBe('');
+    expect(anfragen).toEqual([]);
+
+    const gruen = await lauf(BUENDEL, ['PostToolUse', '--plugin'], bash('PostToolUse', 'npm test', { tool_response: { stdout: 'ok', stderr: '', interrupted: false } }));
+    expect(gruen.stdout).toBe('');
+    const lernen = anfragen.filter((x) => x.pfad.endsWith('/learn'));
+    expect(lernen).toHaveLength(1);
+    expect(lernen[0].pfad).toBe(`/api/v1/instances/${instanz}/learn`);
+    const body = JSON.parse(lernen[0].body);
+    expect(body.topic).toBe('auto:bash-fix-npm-test');
+    expect(body.source).toBe('ambient-bash');
+    expect(body.what_failed).toContain('FAIL src/a.test.ts');
+    expect(lernen[0].body).not.toContain(UNECHT);
   });
 });
 

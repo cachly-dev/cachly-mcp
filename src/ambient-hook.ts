@@ -83,6 +83,8 @@ import {
   type AntigravityNutzlast,
 } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok-hook.js';
+import { holeSicherung, vorCompactSichern, wiederherstellungsText } from './vor-compact.js';
+import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -100,7 +102,7 @@ export const KONTO_FRIST_MS = 5_000;
 /** Unterbefehl, mit dem der Hook seinen Bestand im Hintergrund auffrischt. */
 export const AUFFRISCHEN = 'ambient-auffrischen';
 
-const EREIGNISSE = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop']);
+const EREIGNISSE = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop', 'PreCompact', 'PostToolUse', 'PostToolUseFailure']);
 
 export interface HookAufruf {
   /** Argumente nach dem Skript: `[<Ereignis>] [--plugin]`. */
@@ -295,6 +297,52 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     }
     if (a.args.includes('--plugin') && ereignis && projektHatHook(ereignis, a.umfeld)) return '';
 
+    // Bash-Wache (16.12.2026, bash-wache.ts): nur Claude Code, nur Bash. Ein
+    // Fehlschlag wird lokal gemerkt; erst der Erfolg desselben Befehls fragt
+    // nach dem Schluessel und schickt EINE Lektion. Nie eine Ausgabe.
+    if (ereignis === 'PostToolUse' || ereignis === 'PostToolUseFailure') {
+      if (a.editor !== 'claude' || payload?.tool_name !== 'Bash') return '';
+      const lern = bashWache(payload, a.umfeld.heim);
+      if (!lern) return '';
+      const jwtB = findeSchluessel(a.umfeld);
+      const instB = findeInstanz(a.umfeld);
+      if (!jwtB || !instB) return '';
+      await (a.fetchFn ?? fetch)(`${a.apiUrl}/api/v1/instances/${instB}/learn`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${jwtB}`,
+          ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
+        },
+        body: JSON.stringify(lern),
+        signal: AbortSignal.timeout(WACHE_ABRUF_MS),
+      }).catch(() => undefined);
+      return '';
+    }
+
+    // Vor dem Verdichten (16.12.2026, vor-compact.ts): lokal sichern ohne
+    // Schluessel, mit Schluessel zusaetzlich an /context. Gesamtfrist 1,5 s.
+    if (ereignis === 'PreCompact') {
+      if (a.editor !== 'claude' || !payload) return '';
+      const jwtC = findeSchluessel(a.umfeld);
+      const instC = findeInstanz(a.umfeld);
+      return await vorCompactSichern({
+        payload,
+        heim: a.umfeld.heim,
+        projekt: a.umfeld.projekt,
+        cfg: jwtC && instC ? { apiUrl: a.apiUrl, jwt: jwtC, instanceId: instC } : null,
+        kopf: projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
+        fetchFn: a.fetchFn,
+      });
+    }
+
+    // Nach dem Verdichten: der gesicherte Arbeitsstand steht vor dem Briefing,
+    // auch ohne Schluessel (er liegt lokal).
+    const nachCompact = ereignis === 'SessionStart' && payload?.source === 'compact' && a.editor === 'claude'
+      ? holeSicherung(a.umfeld.heim, a.umfeld.projekt, payload.session_id ?? '')
+      : null;
+    const sicherungsText = nachCompact ? wiederherstellungsText(nachCompact) : '';
+
     // Schreibbeleg (07.10.2026): braucht keinen Schluessel, nur das Protokoll
     // des Zugs. Behauptet die Antwort eine Speicherung ohne erfolgreichen
     // Schreibaufruf, geht sie einmal zurueck — und es wird nichts gelernt.
@@ -320,7 +368,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     if (!jwt && ereignis === 'SessionStart' && a.args.includes('--plugin') && !istInstanzKennung(instanceId)) {
       const konto = await legeKontoAn(a);
       if (konto?.anmeldungNoetig) {
-        return hookAusgabe('SessionStart', konto.hinweis);
+        return hookAusgabe('SessionStart', [sicherungsText, konto.hinweis].filter(Boolean).join('\n\n'));
       }
       if (konto) {
         jwt = konto.apiKey;
@@ -328,7 +376,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
         kontoHinweis = konto.hinweis;
       }
     }
-    if (!jwt || !instanceId) return '';
+    if (!jwt || !instanceId) return sicherungsText ? hookAusgabe('SessionStart', sicherungsText) : '';
     const cfg = { apiUrl: a.apiUrl, jwt, instanceId };
 
     // Startmarke fuer die Lern-Rueckfrage ohne Protokoll (lern-rueckfrage.ts):
@@ -416,7 +464,8 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
         ordner: tmpdir(),
       });
     }
-    return kontoHinweis ? mitHinweis(out, kontoHinweis) : out;
+    const antwort = kontoHinweis ? mitHinweis(out, kontoHinweis) : out;
+    return sicherungsText ? mitHinweis(antwort, sicherungsText) : antwort;
   } catch {
     return '';
   }
@@ -452,6 +501,11 @@ export const HOOK_FRIST_MS: Record<string, number> = {
   UserPromptSubmit: 8_000,
   PreToolUse: 8_000,
   Stop: 50_000,
+  // Claude Code, nur das Plugin (16.12.2026): PreCompact sichert den Arbeitsstand
+  // (vor-compact.ts) und darf das Verdichten kaum aufhalten. PostToolUseFailure
+  // merkt einen Bash-Fehlschlag (bash-wache.ts); PostToolUse steht unten.
+  PreCompact: 1_500,
+  PostToolUseFailure: 3_000,
   // Cursor (CURSOR_TIMEOUTS in ambient-hooks.ts: 30 / 10 / 5 s). postToolUse
   // liest nur die Ablage — es laeuft nach JEDEM Werkzeugaufruf.
   sessionStart: 25_000,

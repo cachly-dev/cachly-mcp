@@ -65,6 +65,13 @@ export const HOOK_BUENDEL = 'cachly-ambient-einblendung.mjs';
 
 export type AmbientHookEvent = 'SessionStart' | 'UserPromptSubmit' | 'PreToolUse' | 'Stop';
 
+/**
+ * Ereignisse, die nur das Plugin verdrahtet (16.12.2026). Die Projekt-Installation
+ * bleibt bei AmbientHookEvent: VS Code und JetBrains bauen dasselbe settings-Fragment
+ * selbst und vergleichen es mit SETTINGS_VORLAGE.
+ */
+export type PluginZusatzEreignis = 'PreCompact' | 'PostToolUse' | 'PostToolUseFailure';
+
 export interface AmbientHookOptions {
   instanceId: string;
   /**
@@ -180,6 +187,11 @@ export interface AmbientHookPaths {
   /** Ausbau hooks — optional so MVP-era (v1) callers keep working. */
   preToolUse?: string;
   stop?: string;
+  /** Nur das Plugin (buildPluginHooksJson): Arbeitsstand vor dem Verdichten sichern (vor-compact.ts). */
+  preCompact?: string;
+  /** Nur das Plugin: Bash-Wache (bash-wache.ts), Erfolg und Fehlschlag, Matcher BASH_MATCHER. */
+  postToolUse?: string;
+  postToolUseFailure?: string;
 }
 
 export interface HookCommand {
@@ -201,10 +213,18 @@ const EVENT_TIMEOUTS: Record<string, number> = {
   UserPromptSubmit: 10,
   PreToolUse: 10,
   Stop: 60, // auto-learn may do a real write; Stop is not latency-critical
+  // Plugin only. The hook ends on its own after 1.5 s (PreCompact) and 3 s
+  // (Bash watch, HOOK_FRIST_MS); these are only the outer safety net.
+  PreCompact: 5,
+  PostToolUse: 5,
+  PostToolUseFailure: 5,
 };
 
 /** Matcher for the PreToolUse briefing: only file-mutating tools. */
 export const PRE_TOOL_USE_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
+
+/** Matcher der Bash-Wache: nur das Werkzeug Bash (bash-wache.ts). */
+export const BASH_MATCHER = 'Bash';
 
 /**
  * Build the `.claude/settings.json` `hooks` fragment that wires the scripts.
@@ -215,12 +235,12 @@ export const PRE_TOOL_USE_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
 export function buildAmbientSettingsHooks(
   paths: AmbientHookPaths,
   /** Arguments after the script path, per event (the plugin passes `<Event> --plugin`). */
-  argsFor?: (event: AmbientHookEvent) => string,
+  argsFor?: (event: AmbientHookEvent | PluginZusatzEreignis) => string,
 ): Record<string, HookMatcherGroup[]> {
   // v3: the command is `node "<script>"` — a plain string that both /bin/sh
   // (macOS/Linux, Windows+Git-Bash) and PowerShell (native Windows fallback)
   // execute identically, so one settings shape covers every platform.
-  const entry = (event: AmbientHookEvent, scriptPath: string, matcher?: string): HookMatcherGroup => ({
+  const entry = (event: AmbientHookEvent | PluginZusatzEreignis, scriptPath: string, matcher?: string): HookMatcherGroup => ({
     ...(matcher ? { matcher } : {}),
     hooks: [{
       type: 'command',
@@ -234,6 +254,9 @@ export function buildAmbientSettingsHooks(
   };
   if (paths.preToolUse) frag.PreToolUse = [entry('PreToolUse', paths.preToolUse, PRE_TOOL_USE_MATCHER)];
   if (paths.stop) frag.Stop = [entry('Stop', paths.stop)];
+  if (paths.preCompact) frag.PreCompact = [entry('PreCompact', paths.preCompact)];
+  if (paths.postToolUse) frag.PostToolUse = [entry('PostToolUse', paths.postToolUse, BASH_MATCHER)];
+  if (paths.postToolUseFailure) frag.PostToolUseFailure = [entry('PostToolUseFailure', paths.postToolUseFailure, BASH_MATCHER)];
   return frag;
 }
 
@@ -1188,8 +1211,14 @@ export async function installGrokHooks(projectDir: string, instanceId: string): 
 /**
  * Events the plugin ships. PreToolUse stays a project-install extra: one more
  * hook run before every single edit for every plugin user.
+ *
+ * 16.12.2026: PreCompact (vor-compact.ts) sichert den Arbeitsstand vor dem
+ * Verdichten. PostToolUse und PostToolUseFailure mit Matcher `Bash` sind die
+ * Bash-Wache (bash-wache.ts): bei einem gewoehnlichen Befehl ohne offenen
+ * Fehlschlag endet der Lauf nach einem existsSync, ohne Netz und ohne Ausgabe.
+ * Die Projekt-Installation bekommt diese drei nicht (siehe PluginZusatzEreignis).
  */
-export const PLUGIN_HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'Stop'] as const;
+export const PLUGIN_HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'Stop', 'PreCompact', 'PostToolUse', 'PostToolUseFailure'] as const;
 
 /** Directory under the plugin root (= sdk/mcp) that holds hooks.json and the bundle. */
 export const PLUGIN_HOOK_DIR = 'hooks';
@@ -1202,7 +1231,7 @@ export const PLUGIN_HOOK_DIR = 'hooks';
 export function buildPluginHooksJson(): string {
   const buendel = '${CLAUDE_PLUGIN_ROOT}/' + `${PLUGIN_HOOK_DIR}/${HOOK_BUENDEL}`;
   const hooks = buildAmbientSettingsHooks(
-    { sessionStart: buendel, userPromptSubmit: buendel, stop: buendel },
+    { sessionStart: buendel, userPromptSubmit: buendel, stop: buendel, preCompact: buendel, postToolUse: buendel, postToolUseFailure: buendel },
     (event) => `${event} --plugin`,
   );
   return JSON.stringify({ hooks }, null, 2) + '\n';
