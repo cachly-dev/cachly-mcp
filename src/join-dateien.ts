@@ -109,4 +109,16 @@ export const JOIN_DATEIEN = [
   '.github/hooks/cachly-ambient*',
   '.claude/hooks/cachly-ambient-*',
   CLAUDE_SETTINGS_LOKAL,
+  // Codex, Gemini CLI, Antigravity und Grok (join verdrahtet sie seit 15.12.2026).
+  '.codex/config.toml',
+  '.codex/hooks.json',
+  '.codex/hooks/cachly-ambient-*',
+  '.gemini/settings.json',
+  '.gemini/hooks/cachly-ambient-*',
+  '.agents/mcp_config.json',
+  '.agents/hooks.json',
+  '.agents/hooks/cachly-ambient-*',
+  '.grok/config.toml',
+  '.grok/hooks/cachly.json',
+  '.grok/hooks/cachly-ambient-*',
 ] as const;

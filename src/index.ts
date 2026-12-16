@@ -1174,7 +1174,7 @@ import { aussetzerLeise } from './aussetzer.js';
 import { buildClsPostCommitHook, gitHookOrdner, installClsPostCommitHook, CLS_HOOK_VERSION } from './cls-hook.js';
 import {
   CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END, EDITOR_FILES, ANWEISUNGS_DATEIEN, buildClaudeMdBlock, setzeAnweisungsblock, sollSchreiben, type SchreibErgebnis,
-  globaleMcpDatei, globalerEditorDa, antigravityDa, grokDa, diesesHeim, mcpZiel,
+  globaleMcpDatei, globalerEditorDa, antigravityDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
 import { SKILLS_ZEILE } from './konto-bruecke.js';
 import { instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
@@ -1202,7 +1202,7 @@ import {
   fehlendeEditorHooks,
   type EditorInstallResult,
 } from './ambient-hooks.js';
-import { cursorGewuenscht, hookZiel, ausGitHalten, JOIN_DATEIEN } from './join-dateien.js';
+import { cursorGewuenscht, hookZiel, ausGitHalten, istEingecheckt, JOIN_DATEIEN } from './join-dateien.js';
 import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from './ambient-hook.js';
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
@@ -1256,6 +1256,7 @@ import {
 } from './hermes.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
+import { erkenneHookEditoren, EDITOR_EIGENE_DATEIEN } from './editor-erkennung.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
 import { meldeKopf, meldeRumpf } from './melde-weg.js';
 import {
@@ -3637,7 +3638,7 @@ const EDITOR_HOOK_ZEILEN = {
 
 if (process.argv[2] === 'join') {
   const { writeFile: wfJ, readFile: rfJ, mkdir: mkJ } = await import('node:fs/promises');
-  const { existsSync: exJ } = await import('node:fs');
+  const { existsSync: exJ, readdirSync: lsJ } = await import('node:fs');
   const { resolve: resJ, dirname: dirJ } = await import('node:path');
   const { homedir } = await import('node:os');
   const { createInterface: ciJ } = await import('node:readline');
@@ -3947,8 +3948,33 @@ if (process.argv[2] === 'join') {
       console.log(`  ✅ ${hookDatei} (Ambient Recall hooks wired${a.settings === 'unchanged' ? ' already' : ''})`);
     }
   } catch { /* Hooks sind ein Zusatz: scheitern sie, bleibt join gueltig */ }
-  if (exJ(resJ(cwd, '.cursor'))) await installEditorHooks('cursor', cwd, instance_id, ' ');
-  if (exJ(resJ(cwd, '.vscode'))) await installEditorHooks('copilot', cwd, instance_id, ' ');
+  // Alle erkannten Hook-Editoren (Cursor, Copilot, Codex, Gemini, Antigravity, Grok).
+  // Vorher kamen nur Cursor und Copilot dran, die anderen vier fehlten im leeren Projekt.
+  const joinHookEditoren = erkenneHookEditoren({
+    cwd,
+    heim: diesesHeim(),
+    umgebung: { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH, grokHome: process.env.GROK_HOME, termProgram: process.env.TERM_PROGRAM },
+    existiert: exJ,
+    liste: (p) => { try { return lsJ(p); } catch { return []; } },
+  });
+  // Team-Postfach-Umgebung wie bei setup; faellt sie aus, bleibt der Eintrag ohne sie gueltig.
+  const joinTeamEnv = await ermittleTeamPostfachEnv({ apiUrl: API_URL, apiKey: joinJwt, instanceId: instance_id, projektOrdner: cwd, heimOrdner: home })
+    .catch(() => ({} as Record<string, string>));
+  const joinAntigravityAufRechner = antigravityDa(diesesHeim(), { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH }, exJ, (p) => { try { return lsJ(p); } catch { return []; } });
+  for (const editor of joinHookEditoren) {
+    // Liegt eine Editor-Datei im Team-Repo, bleibt sie unberuehrt (sonst waere jeder Beitritt ein Diff).
+    const imTeam = (EDITOR_EIGENE_DATEIEN[editor] ?? []).filter((d) => istEingecheckt(cwd, d));
+    if (imTeam.length > 0) {
+      console.log(`  ℹ️  ${editor}: ${imTeam.join(', ')} is checked into git. join leaves ${editor} untouched; wire it in the team repo if needed.`);
+      continue;
+    }
+    await installEditorHooks(editor, cwd, instance_id, ' ');
+    if (editor === 'codex' || editor === 'gemini' || editor === 'antigravity' || editor === 'grok') {
+      await installEditorMcp(editor, cwd, buildServerEnv('', instance_id, { extraEnv: joinTeamEnv }), ' ');
+    }
+    // Die Antigravity-IDE liest die Projektdatei nicht: dann auch die globale Datei (wie setup).
+    if (editor === 'antigravity' && joinAntigravityAufRechner) await installAntigravityGlobal(home, buildServerEnv('', instance_id), ' ');
+  }
 
   // Was join geschrieben hat, bleibt lokal: .git/info/exclude (nur dieser Rechner),
   // die eingecheckte .gitignore bleibt unberuehrt.
@@ -5751,9 +5777,17 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   const detected: string[] = [];
   const { homedir } = await import('node:os');
   const home = homedir();
+  // Hook-Editoren: dieselbe Erkennung wie in `join` (editor-erkennung.ts).
+  const hookEditoren = erkenneHookEditoren({
+    cwd,
+    heim: diesesHeim(),
+    umgebung: { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH, grokHome: process.env.GROK_HOME, termProgram: process.env.TERM_PROGRAM },
+    existiert: existsSync,
+    liste: (p) => { try { return readdirSync(p); } catch { return []; } },
+  });
   // Claude Code: always include (CLAUDE.md is universal)
   detected.push('claude');
-  if (existsSync(resolve(cwd, '.cursor')))   detected.push('cursor');
+  if (hookEditoren.includes('cursor')) detected.push('cursor');
   // Windsurf: Projektordner .windsurf ODER das Programm auf diesem Rechner
   // (~/.codeium/windsurf). Geschrieben wird in beiden Faellen die globale
   // Datei, die Windsurf liest (mcpZiel).
@@ -5762,12 +5796,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // GitHub Copilot (VS Code & Copilot CLI): Projektordner .vscode ODER im VS-Code-Terminal
   // ODER VS Code (~/.vscode) / Copilot CLI (~/.copilot) auf diesem Rechner. Sonst ueberspringt
   // autopilot frische Repos ohne .vscode/ komplett.
-  if (
-    existsSync(resolve(cwd, '.vscode'))
-    || process.env.TERM_PROGRAM === 'vscode'
-    || existsSync(resolve(home, '.vscode'))
-    || existsSync(resolve(home, '.copilot'))
-  ) detected.push('copilot');
+  if (hookEditoren.includes('copilot')) detected.push('copilot');
   if (existsSync(resolve(cwd, '.continue'))) detected.push('continue');
   // Cline: sein eigener Speicherordner in VS Code. Bis 0.10.257 reichte unter
   // Windows und Linux ~/.vscode/extensions — den hat jeder VS-Code-Nutzer.
@@ -5779,9 +5808,9 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   if (existsSync(zedDir)) detected.push('zed');
   // Google Antigravity: Projektordner .agents ODER das Programm auf diesem Rechner (agy.exe, PATH, ~/.gemini/antigravity*).
   const antigravityAufRechner = antigravityDa(heimInfo, { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH }, existsSync, (p) => { try { return readdirSync(p); } catch { return []; } });
-  if (existsSync(resolve(cwd, '.agents')) || antigravityAufRechner) detected.push('antigravity');
+  if (hookEditoren.includes('antigravity')) detected.push('antigravity');
   // Grok Build (xAI): ~/.grok bzw. $GROK_HOME auf diesem Rechner ODER .grok im Projekt.
-  if (existsSync(resolve(cwd, '.grok')) || grokDa(heimInfo, process.env.GROK_HOME, existsSync)) detected.push('grok');
+  if (hookEditoren.includes('grok')) detected.push('grok');
   // OpenCode: ~/.config/opencode, das Programm im PATH oder opencode.json / .opencode im Projekt.
   if (opencodeDa(heimInfo, { path: process.env.PATH, xdg: process.env.XDG_CONFIG_HOME }, cwd, existsSync)) detected.push('opencode');
   // Hermes Agent: $HERMES_HOME, ~/.hermes oder unter Windows %LOCALAPPDATA%\hermes.
@@ -6014,11 +6043,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Codex CLI and Gemini CLI keep their config in ~/.codex and ~/.gemini; a
   // project folder of the same name counts too. They get only the hook file
   // here — not part of the MCP config loop above (no .mcp.json of their own).
-  if (!nurHermes && (existsSync(resolve(home, '.codex')) || existsSync(resolve(cwd, '.codex')))) {
+  if (!nurHermes && hookEditoren.includes('codex')) {
     await installEditorHooks('codex', process.cwd(), instance.id, ' ');
     await installEditorMcp('codex', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
   }
-  if (!nurHermes && (existsSync(resolve(home, '.gemini')) || existsSync(resolve(cwd, '.gemini')))) {
+  if (!nurHermes && hookEditoren.includes('gemini')) {
     await installEditorHooks('gemini', process.cwd(), instance.id, ' ');
     await installEditorMcp('gemini', process.cwd(), buildServerEnv('', instance.id, { extraEnv: teamPostfachSetup }), ' ');
   }

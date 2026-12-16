@@ -721,9 +721,9 @@ const TOOLS = [
   {
     name: 'smart_recall',
     description:
-      'Returns the fixes, decisions and pitfalls this team already learned for the task at hand. ' +
-      'Call it FIRST at the start of every coding task — before reading files or editing — with one line about the task, ' +
-      'e.g. smart_recall("fix login redirect loop"). Finds lessons by meaning, not exact words. ' +
+      'Call smart_recall FIRST before reading or editing any file, with one line about the task. ' +
+      'Returns the fixes, decisions and pitfalls this team already learned for it. ' +
+      'Call it FIRST at the start of every coding task, e.g. smart_recall("fix login redirect loop"). Finds lessons by meaning, not exact words. ' +
       'instance_id may be omitted (never guess one). ' +
       'Falls back to remember_context keys if no semantic match is found.',
     inputSchema: {
