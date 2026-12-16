@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -161,9 +161,15 @@ describe('leseProjektVersionen', () => {
     mkdirSync(d, { recursive: true });
     return d;
   };
+  // Echte Projektdateien sind lange vor dem naechsten Aufruf geschrieben. Die Fixtures
+  // datieren ihre Manifeste deshalb 10 s zurueck; sonst griffe die "racy"-Regel
+  // (gueltigkeit-version.ts, RACY_MS) bei jedem frischen Test.
   const schreibe = (d: string, datei: string, inhalt: string | object): void => {
     mkdirSync(join(d, datei, '..'), { recursive: true });
-    writeFileSync(join(d, datei), typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt));
+    const pfad = join(d, datei);
+    writeFileSync(pfad, typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt));
+    const alt = (Date.now() - 10_000) / 1000;
+    utimesSync(pfad, alt, alt);
   };
 
   beforeEach(() => {

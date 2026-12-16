@@ -535,6 +535,24 @@ function gleich(a: Record<string, string>, b: Record<string, string>): boolean {
   return MANIFESTE.every((m) => a[m] === b[m]);
 }
 
+/**
+ * "Racy" Stand (wie bei git): ein Manifest, das weniger als so lange vor dem
+ * Aufbau geaendert wurde, kann bei grober Dateizeit nach einer ZWEITEN Aenderung
+ * gleich aussehen (gleiche Groesse, gleiche Zeitmarke). Solche Staende gelten
+ * nicht als frisch; der naechste Aufruf liest neu. Nach dieser Frist ist der
+ * Stand sicher.
+ */
+export const RACY_MS = 2000;
+
+function racy(stempel: Record<string, string>, at: number): boolean {
+  return MANIFESTE.some((m) => {
+    const v = stempel[m];
+    if (!v || v === '-') return false;
+    const zeit = Number(v.split(':')[0]);
+    return Number.isFinite(zeit) && zeit > at - RACY_MS;
+  });
+}
+
 function ablagePfad(dir: string, ordner: string): string {
   return join(dir, `cachly-projektversionen-${createHash('sha1').update(ordner).digest('hex').slice(0, 12)}.json`);
 }
@@ -649,7 +667,8 @@ export function leseProjektVersionen(start: string = arbeitsordner(), o: LeseOpt
   try {
     const stempel = stempelVon(ordner);
     const frisch = (a: Ablage | null | undefined): a is Ablage =>
-      !!a && gleich(a.stempel, stempel) && (!a.unvollstaendig || Date.now() - a.at < UNVOLLSTAENDIG_MS);
+      !!a && gleich(a.stempel, stempel) && !racy(a.stempel, a.at)
+      && (!a.unvollstaendig || Date.now() - a.at < UNVOLLSTAENDIG_MS);
     const imSpeicher = speicher.get(ordner);
     if (frisch(imSpeicher)) {
       ({ stand, unvollstaendig } = imSpeicher);

@@ -1,4 +1,7 @@
 import { rootCertificates } from 'node:tls';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { verbindungsWeg } from '../brains-tls.js';
 
@@ -16,9 +19,51 @@ describe('verbindungsWeg', () => {
     expect(weg.host).toBe('49.13.38.27');
     const ca = weg.tls?.ca as string[];
     expect(ca).toContain(CA);
-    // Die System-Liste bleibt drin: ein spaeterer Wechsel auf ein
+    // Die eingebaute Mozilla-Liste bleibt drin: ein spaeterer Wechsel auf ein
     // oeffentliches Zertifikat bricht dann nichts.
-    expect(ca.length).toBe(rootCertificates.length + 1);
+    for (const root of rootCertificates) expect(ca).toContain(root);
+  });
+
+  // Node nimmt bei einem eigenen `ca` seinen System- und Extra-Speicher NICHT mehr.
+  // Ohne diese Zertifikate scheitert das Brain hinter einer Firmen-TLS-Pruefung
+  // (Norton/Corporate) mit SELF_SIGNED_CERT_IN_CHAIN.
+  it('nimmt die Zertifikate des Systems mit, wenn Node getCACertificates kennt', () => {
+    const quellen = {
+      getCACertificates: (art: 'system' | 'extra' | 'default' | 'bundled') =>
+        art === 'system' ? ['-----BEGIN CERTIFICATE-----\nSYSTEM-FIRMA\n-----END CERTIFICATE-----\n'] : [],
+    };
+    const weg = verbindungsWeg(inst, { tls_enabled: false, tls_port: 30500, tls_ca: CA }, {}, quellen);
+    const ca = weg.tls?.ca as string[];
+    expect(ca.some((z) => z.includes('SYSTEM-FIRMA'))).toBe(true);
+    expect(ca).toContain(CA);
+  });
+
+  it('nimmt die Extra-Zertifikate mit, wenn Node getCACertificates kennt', () => {
+    const quellen = {
+      getCACertificates: (art: 'system' | 'extra' | 'default' | 'bundled') =>
+        art === 'extra' ? ['-----BEGIN CERTIFICATE-----\nEXTRA-FIRMA\n-----END CERTIFICATE-----\n'] : [],
+    };
+    const weg = verbindungsWeg(inst, { tls_enabled: false, tls_port: 30500, tls_ca: CA }, {}, quellen);
+    expect((weg.tls?.ca as string[]).some((z) => z.includes('EXTRA-FIRMA'))).toBe(true);
+  });
+
+  it('liest NODE_EXTRA_CA_CERTS direkt, wenn getCACertificates fehlt (aeltere Node-Versionen)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'brains-tls-'));
+    const datei = join(dir, 'firma.pem');
+    writeFileSync(datei, '-----BEGIN CERTIFICATE-----\nDATEI-FIRMA\n-----END CERTIFICATE-----\n');
+    try {
+      const weg = verbindungsWeg(inst, { tls_enabled: false, tls_port: 30500, tls_ca: CA }, { NODE_EXTRA_CA_CERTS: datei }, {});
+      expect((weg.tls?.ca as string[]).some((z) => z.includes('DATEI-FIRMA'))).toBe(true);
+      expect(weg.tls?.ca as string[]).toContain(CA);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('eine fehlende NODE_EXTRA_CA_CERTS-Datei bricht den Aufbau nicht ab', () => {
+    const weg = verbindungsWeg(inst, { tls_enabled: false, tls_port: 30500, tls_ca: CA }, { NODE_EXTRA_CA_CERTS: '/gibt/es/nicht.pem' }, {});
+    expect(weg.art).toBe('tls-eigene-stelle');
+    expect(weg.tls?.ca as string[]).toContain(CA);
   });
 
   it('bleibt beim Klartext, solange die API keinen TLS-Port nennt', () => {

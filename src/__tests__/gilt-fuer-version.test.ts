@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Redis } from 'ioredis';
@@ -218,6 +218,25 @@ describe('gilt_fuer — Schreiben, Abruf, Einblendung', () => {
     const unbekannt = await einzeln('next:cache-alt');
     expect(unbekannt).not.toContain('NOT VERIFIED FOR THIS VERSION');
     expect(unbekannt).toContain('the version in this project is unknown');
+  });
+
+  // Ursache des roten CI-Laufs (49745889055): der Platten-Cache prueft nur Groesse
+  // und Dateizeit der Manifeste. "^14.2.3" hat dieselbe Laenge wie "^15.2.0"; liegt
+  // die neue Dateizeit in derselben Zeitmarke wie die alte (grobe Dateizeit auf dem
+  // CI-Laufer), galt der alte Stand weiter. Hier wird die Zeit bewusst gleich gesetzt.
+  it('gleiche Groesse und gleiche Dateizeit nach einer Aenderung: die neue Version gilt', async () => {
+    await lerne('next:cache-zeit', 'plugh Cache bleibt.', { gilt_fuer: ['next@<15'] });
+    schreibePackageJson(projekt, '^15.2.0');
+    const zeit = statSync(join(projekt, 'package.json')).mtime;
+    stelleProjektAuf(projekt);
+    expect(await einzeln('next:cache-zeit')).toContain('NOT VERIFIED FOR THIS VERSION');
+
+    schreibePackageJson(projekt, '^14.2.3');
+    utimesSync(join(projekt, 'package.json'), zeit, zeit);
+    stelleProjektAuf(projekt);
+    const richtig = await einzeln('next:cache-zeit');
+    expect(richtig).not.toContain('NOT VERIFIED FOR THIS VERSION');
+    expect(richtig).toContain('matches this project');
   });
 
   it('einzeln abgerufen ohne gilt_fuer: keine Versionszeile', async () => {
