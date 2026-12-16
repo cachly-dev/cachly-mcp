@@ -332,11 +332,12 @@ the dispatcher:
 ```
 cachly_tool(tool: "team_roster")                  run any of them by name
 cachly_tool(tool: "team_roster", describe: true)  get its schema first
+cachly_tool(steps: [{tool: "smart_recall", arguments: {query: "auth"}}, {tool: "brain_doctor"}])  batch in 1 call
 ```
 
 Every tool stays reachable. The server dispatches by name, so `team_roster` called directly
 still works. Set `CACHLY_ALLE_WERKZEUGE=1` to list all 125. Set `CACHLY_PROFILE=lean` to
-list 8 plus `cachly_tool`, or `CACHLY_PROFILE=recall` to list the 3 read-only tools.
+list 8 plus `cachly_tool`, `CACHLY_PROFILE=codemode` for 2 plus `cachly_tool` (~1.6k schema tokens + batching), or `CACHLY_PROFILE=recall` to list the 3 read-only tools.
 <details>
 <summary><b>All tools by area</b></summary>
 
@@ -758,7 +759,7 @@ backend on every editor start.
 | `CACHLY_API_URL` | `https://api.cachly.dev` | Override for a self-hosted backend |
 | `CACHLY_EMBED_PROVIDER` | automatic | Name an embedding provider yourself (see above) |
 | `CACHLY_ALLE_WERKZEUGE` | unset | Set to `1` to list all 125 tools instead of 28 |
-| `CACHLY_PROFILE` | unset | `lean` lists 8 tools plus `cachly_tool`, `recall` lists the 3 read-only tools |
+| `CACHLY_PROFILE` | unset | `lean` lists 8 tools plus `cachly_tool`, `codemode` lists 2 plus `cachly_tool` (ultra-lean + batch `steps`), `recall` lists the 3 read-only tools |
 | `CACHLY_UPDATE_CHECK` | on | Set to `false` to stop the version check. It asks `registry.npmjs.org` for the newest version number of this package, at most once a day, with a 2-second limit |
 | `CACHLY_NO_TELEMETRY` | unset | Set to `1` to disable usage pings. They carry up to 80 characters of `smart_recall` queries. Your API key travels only in the `Authorization` header; the API verifies it before it counts the event for your account |
 | `CACHLY_LERNEN` | on | Learning from use in the prompt hook. For 5 % of prompts the matching lessons are computed but not shown (control group), up to 10 % try a stricter or shorter setting. At the end of each turn the hook reports which setting ran and whether the agent named a shown lesson; topics are sent hashed, prompts never. Set to `0` (or `CACHLY_NO_TELEMETRY=1`) to turn it off |

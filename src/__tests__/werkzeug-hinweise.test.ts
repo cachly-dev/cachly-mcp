@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOOLS } from '../tools.js';
-import { KERNWERKZEUGE, RECALL_WERKZEUGE, SCHLANK_WERKZEUGE, VERTEILER, sichtbareWerkzeuge } from '../werkzeug-auswahl.js';
+import { CODEMODE_WERKZEUGE, KERNWERKZEUGE, RECALL_WERKZEUGE, SCHLANK_WERKZEUGE, VERTEILER, sichtbareWerkzeuge } from '../werkzeug-auswahl.js';
 import { HINWEISE, mitHinweisen } from '../werkzeug-hinweise.js';
 
 const ALLE = TOOLS as unknown as { name: string; description?: string }[];
@@ -25,7 +25,7 @@ describe('Werkzeug-Hinweise: Vollstaendigkeit (Claude-Verzeichnis: title + readO
   });
 
   it('jedes sichtbare Werkzeug aller Profile hat einen Eintrag', () => {
-    const sichtbar = new Set([...KERNWERKZEUGE, ...SCHLANK_WERKZEUGE, ...RECALL_WERKZEUGE, VERTEILER]);
+    const sichtbar = new Set([...KERNWERKZEUGE, ...SCHLANK_WERKZEUGE, ...RECALL_WERKZEUGE, ...CODEMODE_WERKZEUGE, VERTEILER]);
     const ohne = [...sichtbar].filter((n) => !HINWEISE[n]);
     expect(ohne).toEqual([]);
   });

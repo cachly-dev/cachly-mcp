@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  CODEMODE_WERKZEUGE,
   KERNWERKZEUGE,
   RECALL_WERKZEUGE,
   SCHLANK_WERKZEUGE,
@@ -239,6 +240,20 @@ describe('Werkzeug-Auswahl: weniger im Katalog, nichts verloren', () => {
   it('CACHLY_ALLE_WERKZEUGE=1 schlaegt das lean-Profil', () => {
     const { katalog } = sichtbareWerkzeuge(ALLE, { CACHLY_ALLE_WERKZEUGE: '1', CACHLY_PROFILE: 'lean' });
     expect(katalog.length).toBe(ALLE.length);
+  });
+
+  const CODEMODE_OBERGRENZE_BYTE = 9_500;
+
+  it('codemode-Profil: genau smart_recall, learn_from_attempts und cachly_tool (inkl. steps)', () => {
+    const { katalog, uebrige } = sichtbareWerkzeuge(ALLE, { CACHLY_PROFILE: 'codemode' });
+    const gross = JSON.stringify(katalog).length;
+    console.log(`[werkzeuge:codemode] ${katalog.length} im Katalog, ${gross} Byte (~${Math.round(gross / 4)} Token), Grenze ${CODEMODE_OBERGRENZE_BYTE}`);
+    expect(katalog.map((w) => w.name).sort()).toEqual([...CODEMODE_WERKZEUGE, VERTEILER].sort());
+    expect(uebrige.length + CODEMODE_WERKZEUGE.length).toBe(ALLE.length);
+    const verteiler = katalog.find((w) => w.name === VERTEILER)!;
+    const props = (verteiler.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+    expect(props).toHaveProperty('steps');
+    expect(gross).toBeLessThanOrEqual(CODEMODE_OBERGRENZE_BYTE);
   });
 });
 

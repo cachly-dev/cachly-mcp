@@ -142,6 +142,18 @@ export const RECALL_WERKZEUGE: readonly string[] = [
   'causal_trace',
 ];
 
+/**
+ * Das CODEMODE-Profil (Ultra-Lean + Batch): drei Werkzeuge gesamt —
+ * Lesen, Lernen und der Verteiler cachly_tool (inkl. steps-Batch fuer
+ * mehrstufige Ablaeufe in einem Round-Trip).
+ *
+ * Einschalten: CACHLY_PROFILE=codemode.
+ */
+export const CODEMODE_WERKZEUGE: readonly string[] = [
+  'smart_recall',
+  'learn_from_attempts',
+];
+
 /** Der Name des Verteilers. Englisch, weil er im Produkt sichtbar ist. */
 export const VERTEILER = 'cachly_tool';
 
@@ -170,7 +182,8 @@ export function verteilerBeschreibung(uebrige: readonly string[]): string {
     ...(wann.length ? ['', `When: ${wann.join('; ')}.`] : []),
     '',
     'Unsure about a tool\'s arguments? Call it with describe:true first — that',
-    'returns its input schema instead of running it.',
+    'returns its input schema instead of running it. Pass steps:[{tool,arguments}]',
+    '(max 10) to batch multiple tool calls in one round-trip.',
     '',
     `Available: ${uebrige.join(', ')}`,
   ].join('\n');
@@ -196,8 +209,20 @@ export function verteilerWerkzeug(uebrige: readonly string[]): Werkzeug {
           type: 'boolean',
           description: "Return the tool's input schema instead of running it.",
         },
+        steps: {
+          type: 'array',
+          description: 'Optional batch of {tool, arguments} calls (max 10) executed in order in one round-trip.',
+          items: {
+            type: 'object',
+            properties: {
+              tool: { type: 'string' },
+              arguments: { type: 'object' },
+            },
+            required: ['tool'],
+          },
+        },
       },
-      required: ['tool'],
+      required: [],
     },
   };
 }
@@ -228,9 +253,12 @@ export function sichtbareWerkzeuge(
     return { katalog, uebrige: alle.filter((w) => !lese.has(w.name)).map((w) => w.name), unbekannteKernnamen };
   }
 
-  // Profil 'lean': acht Werkzeuge statt 27 — ~3.200 statt ~8.860 Token je
-  // Anfrage. Der Verteiler traegt den Rest, aufrufbar bleibt alles.
-  const auswahl = env.CACHLY_PROFILE === 'lean' ? SCHLANK_WERKZEUGE : KERNWERKZEUGE;
+  // Profil 'lean' (8 + Verteiler) oder 'codemode' (2 + Verteiler fuer Code-Mode-Sparsamkeit).
+  const auswahl = env.CACHLY_PROFILE === 'codemode'
+    ? CODEMODE_WERKZEUGE
+    : env.CACHLY_PROFILE === 'lean'
+      ? SCHLANK_WERKZEUGE
+      : KERNWERKZEUGE;
   const kern = new Set(auswahl);
   const katalog = alle.filter((w) => kern.has(w.name));
   const uebrige = alle.filter((w) => !kern.has(w.name)).map((w) => w.name);

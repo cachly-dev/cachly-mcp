@@ -2566,8 +2566,12 @@ async function autoEndSession(): Promise<void> {
   } catch { /* non-fatal */ }
 }
 
-const callToolHandler = async (request: { params: { name: string; arguments?: unknown } }) => {
-  let { name, arguments: args } = request.params;
+const MAX_BATCH_STEPS = 10;
+
+export const callToolHandler = async (request: { params: { name: string; arguments?: unknown } }) => {
+  const executeSingleTool = async (rawName: string, rawArgs: unknown): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> => {
+  let name = rawName;
+  let args = rawArgs;
 
   /*
    * ── Der Verteiler wird ZUERST ausgepackt ───────────────────────────────
@@ -2582,7 +2586,7 @@ const callToolHandler = async (request: { params: { name: string; arguments?: un
     const innen = typeof p.tool === 'string' ? p.tool : '';
     if (!innen) {
       return {
-        content: [{ type: 'text', text: 'cachly_tool needs the field "tool": the name of the tool to run.' }],
+        content: [{ type: 'text', text: 'cachly_tool needs "tool" or a non-empty "steps" array.' }],
         isError: true,
       };
     }
@@ -2691,6 +2695,43 @@ const callToolHandler = async (request: { params: { name: string; arguments?: un
     notify('cachly', 'tool_error', { tool: name, error: msg }).catch(() => undefined);
     throw new McpError(ErrorCode.InternalError, msg);
   }
+  };
+
+  const { name, arguments: args } = request.params;
+  if (name === VERTEILER && args && typeof args === 'object' && 'steps' in args && Array.isArray((args as { steps?: unknown }).steps)) {
+    const steps = (args as { steps: unknown[] }).steps;
+    if (steps.length === 0 || steps.length > MAX_BATCH_STEPS) {
+      return {
+        content: [{ type: 'text', text: `cachly_tool steps requires 1 to ${MAX_BATCH_STEPS} entries.` }],
+        isError: true,
+      };
+    }
+    const results: { step: number; tool: string; ok: boolean; output: string }[] = [];
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i] as { tool?: unknown; arguments?: unknown; describe?: unknown } | null;
+      const toolName = s && typeof s.tool === 'string' ? s.tool : '';
+      if (!toolName || toolName === VERTEILER) {
+        return {
+          content: [{ type: 'text', text: `cachly_tool step ${i + 1} needs a valid non-dispatcher "tool" name.` }],
+          isError: true,
+        };
+      }
+      const res = s?.describe === true
+        ? await executeSingleTool(VERTEILER, { tool: toolName, describe: true })
+        : await executeSingleTool(toolName, s?.arguments ?? {});
+      const outText = res.content.map((c) => c.text).join('\n');
+      results.push({ step: i + 1, tool: toolName, ok: res.isError !== true, output: outText });
+    }
+    const succeeded = results.filter((r) => r.ok).length;
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({ total: results.length, succeeded, failed: results.length - succeeded, results }, null, 2),
+      }],
+      ...(succeeded === 0 ? { isError: true } : {}),
+    };
+  }
+  return executeSingleTool(name, args);
 };
 
 server.setRequestHandler(CallToolRequestSchema, callToolHandler);
