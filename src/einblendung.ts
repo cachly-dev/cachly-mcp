@@ -47,6 +47,7 @@ import { Einblendbestand, torWoerter, type EinblendLektion } from './einblendung
 import { bestandPfad, kurzHash, leseBestand } from './bestand-datei.js';
 import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
+import { kritischerBlock } from './kritische-regeln.js';
 import { istBlossesThema } from './blosses-thema.js';
 import { regelBlock, type RegelStand } from './firmenregeln.js';
 import { leserText as leserTextZuschnitt } from './seltenheitsbestand.js';
@@ -748,6 +749,22 @@ export function sitzungsKontext(alle: EinblendLektion[], regeln?: RegelStand | n
   const lektionen = sitzungsLektionen(alle);
   if (!block) return lektionen;
   return lektionen ?`${block}\n\n${lektionen}` : block;
+}
+
+/**
+ * Das Briefing je Startquelle. Nach /compact (source "compact") kommen die kritischen
+ * Regeln nach den Firmenregeln und vor den Lektionen. Bei startup, resume, clear und
+ * allen anderen Quellen ist die Ausgabe zeichengleich mit sitzungsKontext.
+ */
+export function sitzungsKontextFuerQuelle(
+  alle: EinblendLektion[],
+  regeln: RegelStand | null | undefined,
+  source?: string,
+): string {
+  if (source !== 'compact') return sitzungsKontext(alle, regeln);
+  return [regelBlock(regeln ?? null), kritischerBlock(alle), sitzungsLektionen(alle)]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 function sitzungsLektionen(alle: EinblendLektion[]): string {

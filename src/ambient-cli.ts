@@ -23,7 +23,7 @@
 import {
   promptEinblendung,
   holeBestand,
-  sitzungsKontext,
+  sitzungsKontextFuerQuelle,
   hookAusgabe,
   estimateTokens,
   frageAusPrompt,
@@ -239,7 +239,8 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
         holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env }),
       ]);
       post = startPost;
-      kontext = sitzungsKontext(lessons, regeln);
+      // source "compact": nach /compact stehen die kritischen Regeln vorne (kritische-regeln.ts).
+      kontext = sitzungsKontextFuerQuelle(lessons, regeln, payload.source);
       // Marke: die erste Werkzeugantwort des Servers laesst den Block dann weg.
       if (regelBlock(regeln) && kontext) merkeRegelLieferung(deps.cfg.instanceId, regeln.hash, payload.cwd ?? process.cwd());
       // KI-Postfach Welle C: nur mit Einwilligung (CACHLY_POSTFACH_WECKEN=1) der
