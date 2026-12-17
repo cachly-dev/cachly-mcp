@@ -20,7 +20,12 @@ import {
   schreibeSicherung,
   vorCompactSichern,
   wiederherstellungsText,
+  arbeitsstandText,
+  istLeer,
   FREMDE_SITZUNG_MS,
+  KONTEXT_ZEICHEN,
+  MAX_REGELN,
+  MENSCH_NACHRICHTEN,
   SICHERUNG_HALTBAR_MS,
   type Sicherung,
 } from '../vor-compact.js';
@@ -103,7 +108,7 @@ describe('arbeitsstandAus', () => {
 
   it('leeres oder unlesbares Protokoll: leerer Stand, kein Wurf', () => {
     const s = arbeitsstandAus(['', 'kein json', '{"type":"summary"}']);
-    expect(s).toEqual({ auftrag: '', dateien: [], fehler: [], vorgaben: [] });
+    expect(s).toEqual({ auftrag: '', dateien: [], fehler: [], vorgaben: [], regeln: [] });
   });
 });
 
@@ -118,7 +123,7 @@ describe('leseSchwanz', () => {
 
 describe('Sicherung: ablegen und einmal zurueckholen', () => {
   const sicherung = (ts: number, sitzung = 's1'): Sicherung => ({
-    v: 1, ts, sitzung, ausloeser: 'manual', auftrag: 'weiter', dateien: ['a.ts'], fehler: [], vorgaben: [],
+    v: 1, ts, sitzung, ausloeser: 'manual', auftrag: 'weiter', dateien: ['a.ts'], fehler: [], vorgaben: [], regeln: [],
   });
 
   it('gleiche Sitzung: genau einmal, danach weg', () => {
@@ -173,6 +178,103 @@ describe('Sicherung: ablegen und einmal zurueckholen', () => {
     ]);
     expect(aus).toContain('/compact: nur das');
     expect(Date.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('Korrekturen und Dauerregeln des Menschen werden vor dem Verdichten mitgesichert (17.12.2026)', () => {
+  const KORREKTUR_ALT = 'Nutze immer pnpm statt npm.';
+  const fueller = (n: number) => Array.from({ length: n }, (_, i) => mensch(`Bitte pruefe Schritt ${i} des Plans und sag mir, was noch fehlt.`));
+
+  it('eine Regel, die weiter als die letzten ' + MENSCH_NACHRICHTEN + ' Nachrichten zurueckliegt, bleibt erhalten', () => {
+    const zeilen = [mensch(KORREKTUR_ALT), ...fueller(MENSCH_NACHRICHTEN + 6), werkzeug('t1', 'Edit', { file_path: '/repo/a.ts' }), ergebnis('t1', 'ok')];
+    const s = arbeitsstandAus(zeilen, { cwd: '/repo' });
+    expect(s.regeln).toEqual([KORREKTUR_ALT]);
+    // Die alte Vorgaben-Suche (nur die letzten Nachrichten) haette sie verloren: das ist die Luecke.
+    expect(s.vorgaben.some((v) => v.includes('pnpm'))).toBe(false);
+  });
+
+  it('englische und deutsche Korrekturen, alte zuerst; Fragen und Werkzeugergebnisse zaehlen nicht', () => {
+    const zeilen = [
+      mensch('Mach das nie wieder!'),
+      mensch('Should I always use async/await?'),
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Never do that again, noted.' }] } }),
+      ergebnis('t9', 'Never do that again.'),
+      mensch('You did it again. Stop using var, always use const.'),
+    ];
+    const s = arbeitsstandAus(zeilen);
+    expect(s.regeln).toEqual(['Mach das nie wieder!', 'You did it again.', 'Stop using var, always use const.']);
+  });
+
+  it('normale Gespraeche liefern keine Regeln', () => {
+    const s = arbeitsstandAus([mensch('Wie funktioniert der Hook?'), mensch('Erkläre mir, warum der Test schon wieder fehlschlägt.'), mensch('Schreibe einen Test fuer die Funktion.')]);
+    expect(s.regeln).toEqual([]);
+  });
+
+  it('hoechstens ' + MAX_REGELN + ': die neuesten bleiben, in zeitlicher Reihenfolge', () => {
+    const zeilen = Array.from({ length: MAX_REGELN + 3 }, (_, i) => mensch(`Nutze immer Werkzeug${i} statt Werkzeug${i + 100}.`));
+    const s = arbeitsstandAus(zeilen);
+    expect(s.regeln).toHaveLength(MAX_REGELN);
+    expect(s.regeln[0]).toContain('Werkzeug3 ');
+    expect(s.regeln[MAX_REGELN - 1]).toContain(`Werkzeug${MAX_REGELN + 2} `);
+  });
+
+  it('ein Geheimnis in der Regel ist geschwaerzt, bevor es die Funktion verlaesst', () => {
+    const s = arbeitsstandAus([mensch(`Nutze immer diesen Schluessel ${TOKEN} fuer den Zugriff.`)]);
+    expect(s.regeln).toHaveLength(1);
+    expect(JSON.stringify(s)).not.toContain(TOKEN);
+    expect(s.regeln[0]).toContain('[GESCHWAERZT]');
+  });
+
+  it('dieselbe Regel steht im Text nicht zusaetzlich unter den Vorgaben', () => {
+    const s = arbeitsstandAus([mensch('Niemals force-push. Bitte nur kleine Commits machen.')]);
+    expect(s.regeln).toEqual(['Niemals force-push.']);
+    const text = arbeitsstandText(s);
+    const vorgabenTeil = text.slice(text.indexOf('User constraints and decisions'));
+    expect(vorgabenTeil).not.toContain('force-push'); // schon unter den Regeln
+    expect(vorgabenTeil).toContain('Bitte nur kleine Commits machen.'); // die uebrige Vorgabe bleibt
+  });
+
+  it('die Regeln stehen ganz vorn im Text und ueberleben das Kuerzen auf ' + 'KONTEXT_ZEICHEN', () => {
+    const lang = 'x'.repeat(200);
+    const s = arbeitsstandAus([
+      mensch('Mach das nie wieder!'),
+      mensch(`Auftrag: ${lang}`),
+      ...Array.from({ length: 8 }, (_, i) => werkzeug(`w${i}`, 'Edit', { file_path: `/repo/${'d'.repeat(120)}${i}.ts` })),
+    ]);
+    const text = arbeitsstandText(s);
+    expect(text.length).toBeLessThanOrEqual(KONTEXT_ZEICHEN);
+    expect(text.startsWith('User corrections and standing rules from this session')).toBe(true);
+    expect(text).toContain('- Mach das nie wieder!');
+    expect(text).toContain('learn_from_attempts(topic="rule:<keyword>"');
+  });
+
+  it('nur eine Regel, sonst nichts: der Stand ist nicht leer', () => {
+    expect(istLeer({ auftrag: '', dateien: [], fehler: [], vorgaben: [], regeln: ['Mach das nie wieder!'] })).toBe(false);
+    expect(istLeer({ auftrag: '', dateien: [], fehler: [], vorgaben: [], regeln: [] })).toBe(true);
+  });
+
+  it('eine Sicherung aus der Zeit vor diesem Feld kommt mit leeren Regeln zurueck', () => {
+    schreibeSicherung(heim, '/repo', { v: 1, ts: 1000, sitzung: 's1', ausloeser: 'manual', auftrag: 'weiter', dateien: [], fehler: [], vorgaben: ['x'] } as unknown as Sicherung);
+    const s = holeSicherung(heim, '/repo', 's1', 2000)!;
+    expect(s.regeln).toEqual([]);
+    expect(() => wiederherstellungsText(s)).not.toThrow();
+  });
+
+  it('vorCompactSichern: die Regel steht im Hinweis fuer die Zusammenfassung, lokal und im /context-Eintrag', async () => {
+    const datei = join(heim, 'regel.jsonl');
+    writeFileSync(datei, [mensch(KORREKTUR_ALT), ...fueller(10)].join('\n'));
+    const gesendet: string[] = [];
+    const fetchFn = (async (_u: string, init?: RequestInit) => { gesendet.push(String(init?.body)); return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
+    const hinweis = await vorCompactSichern({
+      payload: { session_id: 's1', transcript_path: datei, cwd: '/repo', trigger: 'manual' },
+      heim, projekt: '/repo', cfg: { apiUrl: 'http://127.0.0.1:9', jwt: 'k', instanceId: 'i' }, fetchFn,
+    });
+    expect(hinweis).toContain('Keep these facts in the summary');
+    expect(hinweis).toContain(KORREKTUR_ALT);
+    expect(JSON.parse(gesendet[0]!).content).toContain(KORREKTUR_ALT);
+    const s = holeSicherung(heim, '/repo', 's1')!;
+    expect(s.regeln).toEqual([KORREKTUR_ALT]);
+    expect(wiederherstellungsText(s)).toContain(KORREKTUR_ALT);
   });
 });
 

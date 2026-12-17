@@ -10,9 +10,12 @@
 //
 // Was hier passiert:
 //   1. PreCompact liest das ENDE des Protokolls (`transcript_path`, hoechstens
-//      512 KB ueber einen Dateizeiger, nie die ganze Datei) und zieht heraus:
+//      4 MB ueber einen Dateizeiger, nie die ganze Datei) und zieht heraus:
 //      zuletzt geaenderte Dateien, Bash-Fehler ohne spaeteren Erfolg, die
 //      letzte Anfrage des Menschen und seine ausdruecklichen Vorgaben.
+//      Dazu (17.12.2026): seine Korrekturen und Dauerregeln ("mach nie wieder X",
+//      "nutze immer Y", "you did it again") aus ALLEN gelesenen Nachrichten, nicht
+//      nur den letzten vier. Sie stehen ganz vorn in der Sicherung (korrektur-waechter.ts).
 //   2. Jeder Text geht durch geheimnis-filter.ts, BEVOR er auf die Platte oder
 //      ins Netz geht.
 //   3. Die Sicherung liegt zuerst lokal (~/.cachly/vor-compact/, ohne Netz und
@@ -32,9 +35,15 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { schwaerze } from './geheimnis-filter.js';
 import { frageAusPrompt } from './prompt-herkunft.js';
+import { erkenneKorrekturen } from './korrektur-waechter.js';
 
-/** So viel vom Ende des Protokolls wird gelesen. Ein Protokoll kurz vor dem Verdichten hat oft viele MB. */
-export const SCHWANZ_BYTES = 512 * 1024;
+/**
+ * So viel vom Ende des Protokolls wird gelesen. Ein Protokoll kurz vor dem Verdichten hat oft viele MB.
+ * 4 MB (vorher 512 KB): Werkzeugergebnisse fuellen das Protokoll, und eine Regel, die der Mensch vor
+ * 100 Werkzeugschritten gesagt hat, lag sonst ausserhalb. Das Lesen und Zerlegen kostet gemessen
+ * wenige Millisekunden; die Gesamtfrist von PreCompact liegt bei 1,5 s.
+ */
+export const SCHWANZ_BYTES = 4 * 1024 * 1024;
 /** Die letzten Eintraege, aus denen Dateien und Fehler kommen: rund 30 Werkzeugschritte (Aufruf und Ergebnis je ein Eintrag). */
 export const SCHWANZ_EINTRAEGE = 60;
 /** So viele Nachrichten des Menschen (vom Ende her) werden nach Vorgaben durchsucht. */
@@ -43,6 +52,8 @@ export const MENSCH_NACHRICHTEN = 4;
 export const MAX_DATEIEN = 8;
 export const MAX_FEHLER = 3;
 export const MAX_VORGABEN = 6;
+/** So viele erkannte Korrekturen und Dauerregeln des Menschen kommen in die Sicherung (die neuesten). */
+export const MAX_REGELN = 6;
 /** Grenze des gesamten Textes. Der Server schneidet bei 4096 Zeichen ab. */
 export const KONTEXT_ZEICHEN = 3000;
 /** So lange darf der Aufruf an /context dauern. Die Gesamtfrist von PreCompact liegt bei 1,5 s. */
@@ -199,6 +210,8 @@ export interface Arbeitsstand {
   fehler: Array<{ befehl: string; meldung: string }>;
   /** Ausdrueckliche Vorgaben des Menschen und die Anweisung an /compact. */
   vorgaben: string[];
+  /** Korrekturen und Dauerregeln des Menschen (korrektur-waechter.ts), alte zuerst. */
+  regeln: string[];
 }
 
 export interface Sicherung extends Arbeitsstand {
@@ -263,6 +276,19 @@ export function arbeitsstandAus(zeilen: string[], opts: { cwd?: string; anweisun
     if (t) menschen.push(t);
   }
 
+  // Korrekturen und Dauerregeln aus ALLEN gelesenen Nachrichten des Menschen, die neuesten zuerst gesammelt.
+  const regeln: string[] = [];
+  for (let i = alle.length - 1; i >= 0 && regeln.length < MAX_REGELN; i--) {
+    const t = vomMenschen(alle[i]);
+    if (!t) continue;
+    const treffer = erkenneKorrekturen(t, MAX_REGELN).map((k) => k.satz).reverse();
+    for (const satz of treffer) {
+      if (!regeln.includes(satz)) regeln.push(satz);
+      if (regeln.length >= MAX_REGELN) break;
+    }
+  }
+  regeln.reverse(); // alt -> neu: eine spaetere Korrektur steht unter der frueheren
+
   const vorgaben: string[] = [];
   const anweisung = typeof opts.anweisungen === 'string' ? opts.anweisungen.trim() : '';
   if (anweisung) vorgaben.push(`/compact: ${kuerze(anweisung, 300)}`);
@@ -281,25 +307,33 @@ export function arbeitsstandAus(zeilen: string[], opts: { cwd?: string; anweisun
     dateien: dateien.reverse().slice(0, MAX_DATEIEN).map(rein),
     fehler: [...offen.values()].reverse().slice(0, MAX_FEHLER).map((f) => ({ befehl: rein(kuerze(f.befehl, 200)), meldung: rein(f.meldung) })),
     vorgaben: vorgaben.map(rein),
+    regeln: regeln.map(rein),
   };
 }
 
 export function istLeer(s: Arbeitsstand): boolean {
-  return !s.auftrag && !s.dateien.length && !s.fehler.length && !s.vorgaben.length;
+  return !s.auftrag && !s.dateien.length && !s.fehler.length && !s.vorgaben.length && !s.regeln.length;
 }
 
 /** Der Arbeitsstand als Text fuer das Modell (Englisch wie die anderen Hook-Hinweise). Hoechstens KONTEXT_ZEICHEN. */
 export function arbeitsstandText(s: Arbeitsstand): string {
   const z: string[] = [];
+  // Ganz vorn: das Wichtigste darf beim Kuerzen auf KONTEXT_ZEICHEN nie als Erstes fallen.
+  if (s.regeln.length) {
+    z.push('User corrections and standing rules from this session (verbatim). Make sure each one is stored: learn_from_attempts(topic="rule:<keyword>", severity="critical", tags=["rule"]):');
+    for (const r of s.regeln) z.push(`- ${r}`);
+  }
   if (s.auftrag) z.push(`Last user request: ${s.auftrag}`);
   if (s.dateien.length) z.push(`Files edited most recently: ${s.dateien.join(', ')}`);
   if (s.fehler.length) {
     z.push('Unresolved command errors (no later success of the same command):');
     for (const f of s.fehler) z.push(`- \`${f.befehl}\` ${f.meldung}`);
   }
-  if (s.vorgaben.length) {
+  // Was schon unter den Regeln steht, kommt nicht noch einmal als Vorgabe.
+  const vorgaben = s.vorgaben.filter((v) => !s.regeln.includes(v));
+  if (vorgaben.length) {
     z.push('User constraints and decisions (verbatim):');
-    for (const v of s.vorgaben) z.push(`- ${v}`);
+    for (const v of vorgaben) z.push(`- ${v}`);
   }
   const text = z.join('\n');
   return text.length > KONTEXT_ZEICHEN ? `${text.slice(0, KONTEXT_ZEICHEN - 3)}...` : text;
@@ -363,6 +397,8 @@ export function holeSicherung(heim: string, projekt: string, sitzung: string, je
     dateien: Array.isArray(s.dateien) ? s.dateien : [],
     fehler: Array.isArray(s.fehler) ? s.fehler : [],
     vorgaben: Array.isArray(s.vorgaben) ? s.vorgaben : [],
+    // Sicherungen vor dem 17.12.2026 kennen das Feld nicht.
+    regeln: Array.isArray(s.regeln) ? s.regeln : [],
     auftrag: typeof s.auftrag === 'string' ? s.auftrag : '',
   };
 }

@@ -55,6 +55,8 @@ export { rahmeEin, entschaerfe, RAHMEN_ETIKETT, RAHMEN_HINWEIS } from './einblen
 export { stopAntwort } from './schreibbeleg.js';
 // Und die Frage hinter einer Eingabe (ohne Hintergrundmeldungen), fuer beide Prompt-Hooks.
 export { frageAusPrompt } from './prompt-herkunft.js';
+// Und der Korrektur-Waechter (korrektur-waechter.ts): derselbe Detektor im Repo-Hook und im Kundenweg.
+export { erkenneKorrektur, erkenneKorrekturen, korrekturHinweis, KORREKTUR_HINWEIS_KOPF } from './korrektur-waechter.js';
 
 /**
  * Wie viele Kandidaten die Wortsuche nominiert, bevor sortiert wird.

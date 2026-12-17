@@ -29,6 +29,7 @@ import {
   frageAusPrompt,
   type EinblendConfig,
 } from './einblendung.js';
+import { korrekturHinweis } from './korrektur-waechter.js';
 import { holeRegeln, merkeRegelLieferung, REGEL_HOOK_MS, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
 import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, wissensAbrufMitFetch, wissensPlatz, wissensSucheMitApi } from './wissenssuche.js';
 import { holePostfach, type PostfachErgebnis } from './postfach.js';
@@ -210,6 +211,15 @@ export const buildHookOutput = hookAusgabe;
  */
 export const PROMPT_ABRUF_MS = 5000;
 
+/**
+ * Wie lange die Einblendung bei einer erkannten Korrektur hoechstens dauern darf.
+ * Der Pflicht-Hinweis (korrektur-waechter.ts) braucht kein Netz. Haengt der Abruf
+ * (gemessen: bis 10,3 s), kaeme sonst nach der Gesamtfrist von 8 s (HOOK_FRIST_MS)
+ * gar nichts an, und die Regel ginge verloren. Nach dieser Frist geht der Hinweis
+ * allein raus. `CACHLY_KORREKTUR_FRIST_MS` ueberschreibt sie (Tests, wie CACHLY_HOOK_FRIST_MS).
+ */
+export const KORREKTUR_FRIST_MS = 5500;
+
 export interface EinblendDeps {
   cfg: EinblendConfig;
   /** `node` arguments that start the detached stock refresh (see starteNebenlauf). */
@@ -224,6 +234,8 @@ export interface EinblendDeps {
   env?: Record<string, string | undefined>;
   /** Tests only. */
   fetchFn?: typeof fetch;
+  /** Tests only: Frist, nach der bei einer Korrektur nur der Hinweis ausgegeben wird. */
+  korrekturFristMs?: number;
 }
 
 /**
@@ -232,6 +244,9 @@ export interface EinblendDeps {
  * Never throws.
  */
 export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<string> {
+  // Der Pflicht-Hinweis bei einer Korrektur des Menschen (korrektur-waechter.ts): 0 Netz, 0 Modell.
+  // Steht hier ausserhalb von try, damit auch ein Fehler weiter unten ihn nicht verschluckt.
+  let warnung = '';
   try {
     const payload = parseHookPayload(raw);
     if (!payload) return '';
@@ -260,47 +275,71 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     } else {
       const query = recallQueryFor(payload);
       if (query === null) return '';
-      // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
-      // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
-      const postfach = event === 'UserPromptSubmit'
-        ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env })
-        : Promise.resolve(null);
-      // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
-      // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.
-      const wissen = event === 'PreToolUse'
-        ? Promise.resolve(null)
-        : wissensPlatz(query, wissensSucheMitApi(deps.cfg.instanceId, wissensAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, WISSEN_ABRUF_MS), 'prompt', { fristMs: WISSEN_ABRUF_MS, fehlerMelden: true }));
-      const r = await promptEinblendung(query, deps.cfg, {
-        nebenlauf: deps.nebenlauf,
-        abrufMs: PROMPT_ABRUF_MS,
-        // Before every Edit each second counts: local order only, no reader call.
-        leser: event !== 'PreToolUse',
-        session: payload.session_id ?? null,
-        protokoll: deps.protokoll,
-        // Learning (lernen.ts) only acts on UserPromptSubmit; the event decides.
-        ereignis: event,
-        editor: deps.editor,
-        fetchFn: deps.fetchFn,
-      });
-      // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Post, dann Wissen, dann Lektionen.
-      const platz = await wissen;
-      post = await postfach;
-      // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler'.
-      const wissenText = platz?.text || (platz?.stand === 'fehler' ? WISSEN_FEHLER_HINWEIS : '');
-      kontext = [post?.text, wissenText, r.kontext].filter(Boolean).join('\n\n');
+      if (event === 'UserPromptSubmit') warnung = korrekturHinweis(query);
+      const hole = async (): Promise<{ post: PostfachErgebnis | null; text: string }> => {
+        // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
+        // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
+        const postfach = event === 'UserPromptSubmit'
+          ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env })
+          : Promise.resolve(null);
+        // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
+        // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.
+        const wissen = event === 'PreToolUse'
+          ? Promise.resolve(null)
+          : wissensPlatz(query, wissensSucheMitApi(deps.cfg.instanceId, wissensAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, WISSEN_ABRUF_MS), 'prompt', { fristMs: WISSEN_ABRUF_MS, fehlerMelden: true }));
+        const r = await promptEinblendung(query, deps.cfg, {
+          nebenlauf: deps.nebenlauf,
+          abrufMs: PROMPT_ABRUF_MS,
+          // Before every Edit each second counts: local order only, no reader call.
+          leser: event !== 'PreToolUse',
+          session: payload.session_id ?? null,
+          protokoll: deps.protokoll,
+          // Learning (lernen.ts) only acts on UserPromptSubmit; the event decides.
+          ereignis: event,
+          editor: deps.editor,
+          fetchFn: deps.fetchFn,
+        });
+        // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Post, dann Wissen, dann Lektionen.
+        const platz = await wissen;
+        const meinePost = await postfach;
+        // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler'.
+        const wissenText = platz?.text || (platz?.stand === 'fehler' ? WISSEN_FEHLER_HINWEIS : '');
+        return { post: meinePost, text: [meinePost?.text, wissenText, r.kontext].filter(Boolean).join('\n\n') };
+      };
+      // Ohne Korrektur wie bisher. Mit Korrektur gilt eine Frist: danach geht der Hinweis allein raus.
+      const ergebnis = warnung
+        ? await Promise.race([hole().catch(() => null), nachFrist(deps.korrekturFristMs ?? (Number(process.env.CACHLY_KORREKTUR_FRIST_MS) || KORREKTUR_FRIST_MS))])
+        : await hole();
+      if (ergebnis) {
+        post = ergebnis.post;
+        kontext = ergebnis.text;
+      }
     }
+    // Die Messung (onInject) zaehlt nur eingeblendete Lektionen, nicht den Pflicht-Hinweis.
+    if (kontext) {
+      try {
+        deps.onInject?.(estimateTokens(kontext), event);
+      } catch {
+        // ledger is telemetry: never block the injection over it
+      }
+    }
+    // Der Pflicht-Hinweis steht vorn: unuebersehbar, vor Post, Wissen und Lektionen.
+    kontext = [warnung, kontext].filter(Boolean).join('\n\n');
     if (!kontext) return '';
-    try {
-      deps.onInject?.(estimateTokens(kontext), event);
-    } catch {
-      // ledger is telemetry — never block the injection over it
-    }
     const ausgabe = hookAusgabe(event, kontext);
     // Erst jetzt gilt die Post als zugestellt: sie steht in der Ausgabe. Die
     // Quittung geht an den Server (Stand je Sitzung) und laeuft hoechstens 2 s.
     if (post?.text) await post.quittieren();
     return ausgabe;
   } catch {
-    return '';
+    return warnung ? hookAusgabe('UserPromptSubmit', warnung) : '';
   }
+}
+
+/** Loest nach `ms` mit null auf. Der Zeitgeber haelt den Prozess nicht am Leben. */
+function nachFrist(ms: number): Promise<null> {
+  return new Promise<null>((fertig) => {
+    const t = setTimeout(() => fertig(null), ms);
+    t.unref?.();
+  });
 }
