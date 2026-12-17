@@ -29,6 +29,24 @@ import { kontextAus } from './cursor-hook.js';
 /** Argument, mit dem das kleine Skript in .agents/hooks/ das Buendel ruft. */
 export const ANTIGRAVITY_FLAG = '--antigravity';
 
+/**
+ * Zusatz-Argument des globalen Plugins (~/.gemini/config/plugins/cachly/, 17.12.2026).
+ * Antigravity fuehrt Plugin-Hooks UND Projekt-Hooks aus. Hat das Projekt selbst
+ * einen cachly-Hook, schweigt der globale, sonst kaeme das Briefing doppelt.
+ */
+export const ANTIGRAVITY_GLOBAL_FLAG = '--antigravity-global';
+
+/** true, wenn `<wurzel>/.agents/hooks.json` einen Eintrag `cachly` hat. Wirft nie. */
+export function projektHatCachlyHook(wurzel: string): boolean {
+  try {
+    const roh = readFileSync(join(wurzel, '.agents', 'hooks.json'), 'utf8');
+    const p = JSON.parse(roh.charCodeAt(0) === 0xfeff ? roh.slice(1) : roh) as unknown;
+    return !!p && typeof p === 'object' && !Array.isArray(p) && 'cachly' in (p as Record<string, unknown>);
+  } catch {
+    return false;
+  }
+}
+
 export type AntigravityEreignis = 'SessionStart' | 'PreInvocation';
 
 /** Die Ereignisse, die setup/init in .agents/hooks.json verdrahten. */
@@ -145,6 +163,8 @@ export async function antigravityHookAntwort(c: AntigravityAufruf): Promise<stri
   try {
     const p = c.payload ?? {};
     const wurzel = antigravityWurzel(p, c.prozessOrdner);
+    // Globales Plugin: der Projekt-Hook hat Vorrang (dort steht auch die Instanz des Projekts).
+    if (c.args.includes(ANTIGRAVITY_GLOBAL_FLAG) && projektHatCachlyHook(wurzel)) return '{}';
     const claude = claudeNutzlast(e, p, wurzel);
     if (e === 'SessionStart') {
       raeumeAblagen(c.ablageOrdner);

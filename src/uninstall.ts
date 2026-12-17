@@ -10,7 +10,7 @@ import { BRAIN_WATCH_BLOCK_RE } from './brain-watch-hook.js';
 import {
   CLAUDE_HOOK_DIR, CLAUDE_SETTINGS_DATEI, CODEX_HOOKS_DATEI, CODEX_HOOK_DIR, GROK_HOOKS_DATEI, GROK_HOOK_DIR, COPILOT_HOOKS_DATEI, COPILOT_HOOK_DIR,
   CURSOR_HOOKS_DATEI, CURSOR_HOOK_DIR, GEMINI_HOOK_DIR, GEMINI_SETTINGS_DATEI,
-  ANTIGRAVITY_HOOKS_DATEI, ANTIGRAVITY_HOOK_DIR, ANTIGRAVITY_HOOK_NAME,
+  ANTIGRAVITY_HOOKS_DATEI, ANTIGRAVITY_HOOK_DIR, ANTIGRAVITY_HOOK_NAME, ANTIGRAVITY_PLUGIN_ORDNER, istCachlyAntigravityPlugin,
 } from './ambient-hooks.js';
 import { CURSOR_ABLAGE_ORDNER } from './cursor-hook.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, ANTIGRAVITY_MCP_DATEI, CODEX_CONFIG_DATEI, GROK_CONFIG_DATEI, ohneCodexMcpEintrag } from './editor-mcp-eintrag.js';
@@ -693,6 +693,15 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
         plan.instanz ||= r.instanz;
         plan.funde.push({ stufe: 'global', aktion: 'eintrag-entfernen', pfad, was: 'MCP server entry "cachly" (Antigravity, all sessions); other servers stay', vorher: t, nachher: r.nachher ?? '{\n  "mcpServers": {}\n}\n' });
       }
+    }
+  }
+  // Antigravity: das globale Plugin (seit 17.12.2026). Nur ein Ordner, dessen plugin.json von
+  // cachly ist; ein fremdes Plugin gleichen Namens bleibt. config.json (an/aus) gehoert Google.
+  {
+    const pluginOrdner = join(o.heim, ...ANTIGRAVITY_PLUGIN_ORDNER.split('/'));
+    const t = liesDatei(join(pluginOrdner, 'plugin.json'));
+    if (t !== null && istCachlyAntigravityPlugin(t)) {
+      plan.funde.push({ stufe: 'global', aktion: 'ordner-loeschen', pfad: pluginOrdner, was: 'Antigravity plugin "cachly" (memory in every Antigravity session)' });
     }
   }
   const cachlyDir = join(o.heim, '.cachly');

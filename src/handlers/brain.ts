@@ -113,6 +113,7 @@ import { getRole, eigeneRolle, ROLE_BADGE, getScopes, lessonVisibleToScope,
 import { leseRaumLektion, ladeRaumLektionen, raumTreffer, raeumeVon, type RaumLektion } from '../raeume.js';
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, meldeAbrufe, darfDirektSchreiben } from '../rolle.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
+import { istRegelSchluessel, regelBlockZeilen, zerlegeKontextSchluessel, type RegelKontext } from '../stehende-regeln.js';
 import { keywordSearch, keywordSearchMitBestand, treffeUeberDateipfad, meldeBestandsAenderung, tokenize,
          splitMultiQuery, levenshtein, indexVocab as _indexVocab, bestandHolen } from '../search.js';
 import { startetNochLeer, leeresBrainAntwort, startLageMitCommits, sofortAntwortNeuesBrain,
@@ -4560,8 +4561,24 @@ async function handleBrainToolInner(
       // (start-und-recall-netzrunden.test.ts): 40 -> 11 Runden nacheinander.
       const vorLektionsSchluessel = vorab(scanSchluessel(redis, 'cachly:lesson:best:*'));
       const vorFragender = vorab(fragenderAusweis(redis, instance_id, author));
-      const vorCtxZahl = vorab(scanSchluessel(redis, kontoSchluessel(redis, 'cachly:ctx:*'))
+      const vorCtxSchluessel = scanSchluessel(redis, kontoSchluessel(redis, 'cachly:ctx:*'));
+      const vorCtxZahl = vorab(vorCtxSchluessel
         .then((k) => k.filter((s) => !s.endsWith(':meta')).length));
+      // Stehende Regeln (stehende-regeln.ts, 17.12.2026): aus derselben Schluesselliste, nur
+      // Kandidaten, ein MGET. Laeuft neben dem Lektions-MGET her, keine Runde mehr nacheinander.
+      const vorRegelKontexte = vorab(vorCtxSchluessel.then(async (alle) => {
+        const kandidaten = alle
+          .map((voll) => ({ voll, teile: zerlegeKontextSchluessel(alterSchluessel(redis, voll)) }))
+          .filter((k): k is { voll: string; teile: { category: string; key: string } } => !!k.teile && istRegelSchluessel(k.teile.key))
+          .slice(0, 50);
+        if (!kandidaten.length) return [] as RegelKontext[];
+        const werte = await redis.mget(...kandidaten.flatMap((k) => [k.voll, `${k.voll}:meta`]));
+        return kandidaten.map((k, i): RegelKontext => ({
+          key: k.teile.key,
+          content: werte[2 * i] ?? '',
+          meta: safeJsonParse<RegelKontext['meta']>(werte[2 * i + 1] ?? null, null),
+        }));
+      }).catch(() => [] as RegelKontext[]));
       const vorLetzteSitzung = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:last')));
       const vorSerie = vorab(zaehleSerie(redis));
       const vorSitzungsbeginn = vorab(merkeSitzungsbeginn(redis, focus, provider));
@@ -4685,6 +4702,11 @@ async function handleBrainToolInner(
       // ── Build briefing ──────────────────────────────────────────────────────
       const providerLabel = provider ? ` · ${provider}` : '';
       const lines: string[] = [`🧠 **Session Briefing**${providerLabel}`, ''];
+      // Stehende Regeln ganz oben (stehende-regeln.ts): gespeicherte Arbeitsregeln
+      // stehen sonst nur als Zahl "N context entries" da und gehen unter.
+      const regelBlock = regelBlockZeilen(await vorRegelKontexte, lessons);
+      lines.push(...regelBlock.zeilen);
+      const regelThemen = new Set(regelBlock.themen);
       // Fristen ganz oben, unabhaengig vom Fokus (02.12.2026).
       lines.push(...fristZeilen(lessons as unknown as FristLektion[]));
       lines.push(...postfachZeile(briefingPost, absenderAusClient(clientName())));
@@ -4792,8 +4814,8 @@ async function handleBrainToolInner(
       // gleiche Themen. Die Abschnitte tragen ihre Themen hier ein; spaetere
       // ueberspringen, was schon dasteht. Die Fokus-Treffer zaehlen von Anfang
       // an als gezeigt — sie stehen unter "Relevant for", nicht anderswo.
-      const relevanteAnzeige = focusLessons.slice(0, 4);
-      const gezeigt = new Set<string>(relevanteAnzeige.map(l => l.topic));
+      const relevanteAnzeige = focusLessons.filter(l => !regelThemen.has(l.topic)).slice(0, 4);
+      const gezeigt = new Set<string>([...relevanteAnzeige.map(l => l.topic), ...regelThemen]);
 
       // ── Team-virality: first-team-briefing wow moment ────────────────────
       // When a user joins a team brain (has team lessons from colleagues but

@@ -309,6 +309,13 @@ session_end(instance_id="${instanceId}", summary="<one sentence: what was done>"
 \`\`\`
 More fixes later in the same conversation: learn_from_attempts again; session_end only once, at the very end.
 
+### WHEN the user corrects you or states a standing rule (mandatory, right away):
+"always do X", "never Y again", "why did you do X again?": store it before you go on. session_start shows it at the top of every later session.
+\`\`\`
+learn_from_attempts(instance_id="${instanceId}", topic="rule:<keyword>", outcome="success",
+  what_worked="<the rule in the user's words>", severity="critical", tags=["rule"])
+\`\`\`
+
 ### WHEN debugging any error (mandatory before grepping/reading files):
 \`\`\`
 causal_trace(instance_id="${instanceId}", problem="<exact error or symptom>")

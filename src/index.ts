@@ -1255,7 +1255,7 @@ import {
   installCopilotHooks,
   installCodexHooks,
   installGeminiHooks,
-  installAntigravityHooks,
+  installAntigravityHooks, installAntigravityGlobalPlugin, ANTIGRAVITY_PLUGIN_ORDNER,
   installGrokHooks,
   AMBIENT_HOOK_VERSION,
   COPILOT_HOOKS_DATEI,
@@ -2288,6 +2288,7 @@ This project has a Cachly AI Brain — persistent, cross-session memory of past 
 - At the START of every task, before reading files or editing: call smart_recall with one line about the task. If it returns lessons, apply them before researching from scratch.
 - WHEN debugging an error: call causal_trace with the exact error first — a known fix may already exist.
 - REQUIRED LAST STEP after a fix, decision or discovery: call learn_from_attempts once, decisive fact (number, command, cause) first. Skipping it loses the lesson for every later session.
+- WHEN the user corrects you or states a standing rule ("always X", "never Y", "why again?"): call learn_from_attempts right away, before you go on, with topic "rule:<keyword>", severity "critical", tags ["rule"]. session_start shows it first in every later session.
 - BEFORE a risky op (deploy, migration, dependency bump): call brain_predict.
 
 You do not need to pass instance_id: the server uses CACHLY_BRAIN_INSTANCE_ID if it is set, and otherwise the Brain saved by \`cachly setup\` in ~/.cachly/credentials.json.
@@ -4841,6 +4842,23 @@ async function installAntigravityGlobal(heimDir: string, env: Record<string, str
   const verb = r.status === 'unchanged' ? '✓  ' : '✅ ';
   const was = r.status === 'written' ? 'Written' : r.status === 'updated' ? 'Updated' : 'Already configured';
   console.log(`${verb}${pad}${was}: ${r.datei} (MCP server cachly for Antigravity, all sessions)`);
+  await installAntigravityPlugin(heimDir, env.CACHLY_BRAIN_INSTANCE_ID ?? '', pad);
+}
+
+/**
+ * Das globale Antigravity-Plugin (~/.gemini/config/plugins/cachly/, 17.12.2026): Briefing und
+ * Lektionen in JEDER Antigravity-Sitzung, auch in ~ oder einem Ordner ohne `cachly init`.
+ * Ohne Plugin war der Server global eingetragen, aber nichts sagte dem Modell, ihn zu fragen.
+ * Gibt eine Zeile aus. Wirft nie.
+ */
+async function installAntigravityPlugin(heimDir: string, instanceId: string, pad: string): Promise<void> {
+  if (!instanceId) return;
+  const p = await installAntigravityGlobalPlugin(heimDir, instanceId, buildClaudeMdBlock(instanceId)).catch(() => null);
+  const ort = '~/' + ANTIGRAVITY_PLUGIN_ORDNER + '/';
+  if (!p) { console.log(`⚠️ ${pad}${ort} could not be written. Antigravity sessions outside set-up projects get no briefing.`); return; }
+  if (p.status === 'skipped') { console.log(`ℹ️  ${pad}${ort} ${p.grund ?? 'could not be read'}. Left as it is.`); return; }
+  const was = p.status === 'written' ? 'Written' : p.status === 'updated' ? 'Updated' : 'Already configured';
+  console.log(`${p.status === 'unchanged' ? '✓  ' : '✅ '}${pad}${was}: ${ort} (Antigravity plugin: briefing and rules in every session, any folder)`);
 }
 
 /** Installs the hooks of one editor with its own hook format and prints one line. Never throws. */

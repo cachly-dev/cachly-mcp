@@ -24,7 +24,7 @@ import { CURSOR_FLAG, type CursorEreignis } from './cursor-hook.js';
 import { COPILOT_FLAG, COPILOT_HOOK_EVENTS, type CopilotEreignis } from './copilot-hook.js';
 import { CODEX_FLAG, CODEX_HOOK_EVENTS, type CodexEreignis } from './codex-hook.js';
 import { GEMINI_FLAG, GEMINI_HOOK_EVENTS, type GeminiEreignis } from './gemini-hook.js';
-import { ANTIGRAVITY_FLAG, ANTIGRAVITY_HOOK_EVENTS, type AntigravityEreignis } from './antigravity-hook.js';
+import { ANTIGRAVITY_FLAG, ANTIGRAVITY_GLOBAL_FLAG, ANTIGRAVITY_HOOK_EVENTS, type AntigravityEreignis } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_HOOK_EVENTS, GROK_SCHREIB_WERKZEUGE, type GrokEreignis } from './grok-hook.js';
 import { istCachlyEintrag } from './hook-zugang.js';
 
@@ -546,7 +546,7 @@ export const CURSOR_TIMEOUTS: Record<CursorEreignis, number> = {
  * Instanz dieses Projekts (nie ein Schluessel, GROW-015), dann das Kennzeichen
  * des Editors, dann das Buendel daneben im selben Prozess.
  */
-function buildEditorHook(editor: string, flag: string, ereignisse: readonly string[], opts: AmbientHookOptions): string {
+function buildEditorHook(editor: string, flag: string, ereignisse: readonly string[], opts: AmbientHookOptions, zusatz: readonly string[] = []): string {
   return [
     `#!/usr/bin/env node`,
     `// cachly Ambient Recall — ${editor} ${AMBIENT_HOOK_VERSION}`,
@@ -554,7 +554,7 @@ function buildEditorHook(editor: string, flag: string, ereignisse: readonly stri
     `// Blockiert nie: jeder Fehler endet mit Exit 0. Ruft das Buendel daneben`,
     `// (${HOOK_BUENDEL}) in diesem Prozess.`,
     `process.env.CACHLY_BRAIN_INSTANCE_ID = '${jsString(opts.instanceId)}';`,
-    `process.argv.push('${flag}');`,
+    `process.argv.push(${[flag, ...zusatz].map((f) => `'${f}'`).join(', ')});`,
     `try {`,
     `  await import('./${HOOK_BUENDEL}');`,
     `} catch {`,
@@ -1064,6 +1064,86 @@ export async function installAntigravityHooks(projectDir: string, instanceId: st
     ohneHooksFeld: true,
     merge: (vorhanden, scriptPath) => mergeAntigravityHooks(vorhanden, scriptPath),
   });
+}
+
+// ── Google Antigravity: globales Plugin (17.12.2026) ─────────────────────────
+//
+// setup traegt cachly global in ~/.gemini/config/mcp_config.json ein. Die Einblendung
+// lag bisher nur im Projekt (.agents/hooks.json). In ~, in einem neuen Ordner oder im
+// Oberordner eines Monorepos feuerte darum kein Hook, und weil Antigravity die
+// MCP-Werkzeuge erst bei Bedarf laedt, fragte das Modell das Brain nie.
+// Antigravity laedt jedes Plugin unter ~/.gemini/config/plugins/<name>/ in JEDER
+// Sitzung (agy-customizations/docs/plugins.md). Was hier entsteht:
+//   • plugin.json                                 Pflicht-Manifest, Name "cachly"
+//   • hooks.json                                  direkt im Plugin-Ordner (Doku: nicht hooks/hooks.json)
+//   • hooks/cachly-ambient-antigravity.mjs        Instanz, --antigravity --antigravity-global
+//   • hooks/cachly-ambient-einblendung.mjs        das Buendel
+//   • rules/AGENTS.md                             der cachly-Anweisungsblock
+// Kein mcp_config.json im Plugin: der Server steht schon in der globalen Datei, ein
+// zweiter Eintrag startete ihn doppelt. Hat ein Projekt selbst einen cachly-Hook,
+// schweigt der globale (antigravity-hook.ts projektHatCachlyHook).
+
+export const ANTIGRAVITY_PLUGIN_ORDNER = '.gemini/config/plugins/cachly';
+export const ANTIGRAVITY_PLUGIN_HOMEPAGE = 'https://cachly.dev';
+
+/** Inhalt von plugin.json. homepage dient uninstall als Erkennung "von cachly". */
+export function buildAntigravityPluginManifest(): Record<string, unknown> {
+  return {
+    name: 'cachly',
+    author: { name: 'cachly', url: ANTIGRAVITY_PLUGIN_HOMEPAGE },
+    homepage: ANTIGRAVITY_PLUGIN_HOMEPAGE,
+  };
+}
+
+/** Ist dieser plugin.json-Text der von cachly? Wirft nie. */
+export function istCachlyAntigravityPlugin(text: string): boolean {
+  try {
+    const p = JSON.parse(text) as Record<string, unknown>;
+    return p?.name === 'cachly' && p?.homepage === ANTIGRAVITY_PLUGIN_HOMEPAGE;
+  } catch {
+    return false;
+  }
+}
+
+export interface AntigravityPluginErgebnis {
+  ordner: string;
+  status: 'written' | 'updated' | 'unchanged' | 'skipped';
+  grund?: string;
+}
+
+/**
+ * Installiert/erneuert das globale Antigravity-Plugin unter `<heimDir>/.gemini/config/plugins/cachly/`.
+ * `regeln` ist der Anweisungsblock fuer rules/AGENTS.md. Wirft nur bei Dateifehlern.
+ */
+export async function installAntigravityGlobalPlugin(heimDir: string, instanceId: string, regeln: string): Promise<AntigravityPluginErgebnis> {
+  const ordner = resolve(heimDir, ANTIGRAVITY_PLUGIN_ORDNER);
+  const manifestPfad = resolve(ordner, 'plugin.json');
+  const vorher = existsSync(manifestPfad) ? readFileSync(manifestPfad, 'utf-8') : '';
+  // Ein fremdes Plugin gleichen Namens bleibt unberuehrt.
+  if (vorher && !istCachlyAntigravityPlugin(vorher)) {
+    return { ordner, status: 'skipped', grund: 'holds a plugin that is not from cachly' };
+  }
+  const hooks = await installiereHookDateien({
+    projectDir: ordner,
+    hookDir: 'hooks',
+    skriptName: ANTIGRAVITY_SKRIPT,
+    skript: buildEditorHook('Antigravity (global plugin)', ANTIGRAVITY_FLAG, ANTIGRAVITY_HOOK_EVENTS, { instanceId }, [ANTIGRAVITY_GLOBAL_FLAG]),
+    configDatei: 'hooks.json',
+    ohneHooksFeld: true,
+    merge: (vorhanden, scriptPath) => mergeAntigravityHooks(vorhanden, scriptPath),
+  });
+  if (hooks.hooks === 'skipped') return { ordner, status: 'skipped', grund: `hooks.json ${hooks.grund ?? 'could not be read'}` };
+  const schreibe = async (pfad: string, inhalt: string): Promise<boolean> => {
+    const alt = existsSync(pfad) ? readFileSync(pfad, 'utf-8') : null;
+    if (alt === inhalt) return false;
+    await mkdir(dirname(pfad), { recursive: true });
+    await writeFile(pfad, inhalt, 'utf-8');
+    return true;
+  };
+  const manifestNeu = await schreibe(manifestPfad, JSON.stringify(buildAntigravityPluginManifest(), null, 2) + '\n');
+  const regelnNeu = await schreibe(resolve(ordner, 'rules', 'AGENTS.md'), regeln.endsWith('\n') ? regeln : regeln + '\n');
+  const geaendert = manifestNeu || regelnNeu || hooks.scripts !== 'unchanged' || hooks.hooks !== 'unchanged';
+  return { ordner, status: !vorher ? 'written' : geaendert ? 'updated' : 'unchanged' };
 }
 
 // ── Grok Build (xAI) ─────────────────────────────────────────────────────────
