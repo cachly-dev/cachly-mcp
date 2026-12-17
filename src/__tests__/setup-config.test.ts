@@ -466,6 +466,17 @@ describe('mcpAddBefehl — Codex and Gemini register the server themselves', () 
     );
   });
 
+  it('grok: npx.cmd on Windows, because plain npx hung in grok mcp doctor (02.12.2026)', () => {
+    // editor-mcp-eintrag.ts schreibt unter Windows schon npx.cmd in .grok/config.toml.
+    // Die Ausweichzeile fuer eine nicht umschreibbare Datei muss dasselbe nennen.
+    expect(mcpAddBefehl('grok', env, 'win32')?.befehl).toBe(
+      'grok mcp add --scope project -e CACHLY_BRAIN_INSTANCE_ID=8e03addd-a2d9-406e-bcbb-d6d8c938a3d0 cachly -- npx.cmd -y @cachly-dev/mcp-server@latest',
+    );
+    expect(mcpAddBefehl('grok', env, 'linux')?.befehl).toBe(
+      'grok mcp add --scope project -e CACHLY_BRAIN_INSTANCE_ID=8e03addd-a2d9-406e-bcbb-d6d8c938a3d0 cachly -- npx -y @cachly-dev/mcp-server@latest',
+    );
+  });
+
   it('no key in either line, and every other editor keeps its config file', () => {
     const serverEnv = buildServerEnv('cky_live_geheim', 'iid-1');
     for (const editor of ['codex', 'gemini']) {

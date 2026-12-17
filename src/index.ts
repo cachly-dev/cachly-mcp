@@ -2914,7 +2914,7 @@ export { EDITOR_FILES, CLAUDE_MD_MARKER_START, CLAUDE_MD_MARKER_END };
  * writes .gemini/settings.json; args after `--` go to the server, so npx keeps
  * its `-y` instead of Gemini reading it). The env holds no key (buildServerEnv).
  */
-export function mcpAddBefehl(editor: string, env: Record<string, string>): { befehl: string; wo: string } | null {
+export function mcpAddBefehl(editor: string, env: Record<string, string>, plattform: NodeJS.Platform = process.platform): { befehl: string; wo: string } | null {
   const paare = Object.entries(env).map(([k, v]) => `${k}=${v}`);
   if (editor === 'codex') {
     return {
@@ -2930,8 +2930,10 @@ export function mcpAddBefehl(editor: string, env: Record<string, string>): { bef
   }
   if (editor === 'grok') {
     // docs.x.ai/build/features/mcp-servers: `grok mcp add <name> -e K=V --scope project -- <command>`.
+    // Unter Windows `npx.cmd`: mit `npx` meldete `grok mcp doctor` "server started" ohne Antwort
+    // (grokMcpBlock in editor-mcp-eintrag.ts, 02.12.2026); die Ausweichzeile muss dasselbe nennen.
     return {
-      befehl: `grok mcp add --scope project ${paare.map((p) => `-e ${p}`).join(' ')} cachly -- npx -y @cachly-dev/mcp-server@latest`,
+      befehl: `grok mcp add --scope project ${paare.map((p) => `-e ${p}`).join(' ')} cachly -- ${plattform === 'win32' ? 'npx.cmd' : 'npx'} -y @cachly-dev/mcp-server@latest`,
       wo: '.grok/config.toml',
     };
   }

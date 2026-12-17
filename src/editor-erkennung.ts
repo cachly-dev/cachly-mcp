@@ -56,7 +56,11 @@ export function erkenneHookEditoren(o: HookErkennungOpts): HookEditor[] {
   const aufRechner = (name: string) => existiert(join(heim.heim, name));
   const erkannt = new Set<HookEditor>();
 
-  if (imProjekt('.cursor')) erkannt.add('cursor');
+  // Cursor: Projektordner ODER das Programm auf diesem Rechner (Cursor legt ~/.cursor
+  // beim ersten Start an). Wie `join` (cursorGewuenscht): sonst schrieben setup und
+  // autopilot im frischen Projekt nur die Regeldatei, und MCP-Eintrag und Hook kamen
+  // erst beim zweiten Lauf.
+  if (imProjekt('.cursor') || aufRechner('.cursor')) erkannt.add('cursor');
   // GitHub Copilot (VS Code & Copilot CLI): Projektordner .vscode ODER VS Code im
   // Terminal ODER VS Code (~/.vscode) / Copilot CLI (~/.copilot) auf diesem Rechner.
   if (imProjekt('.vscode') || umgebung.termProgram === 'vscode' || aufRechner('.vscode') || aufRechner('.copilot')) {

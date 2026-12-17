@@ -77,6 +77,15 @@ describe('join: Erkennung der Hook-Editoren', () => {
     expect(erkenne()).toEqual(['codex']);
   });
 
+  it('Cursor auf dem Rechner (~/.cursor) zaehlt auch ohne Projektordner, wie beim MCP-Eintrag von join', () => {
+    // Tag 1 (17.12.2026): Im frischen Projekt schrieben setup und autopilot nur die
+    // Regeldatei .cursor/rules/cachly.mdc. Ohne .cursor/ im Projekt fehlten der
+    // MCP-Eintrag und der Hook, bis ein zweiter Lauf den Ordner fand. `join` zaehlte
+    // ~/.cursor schon (cursorGewuenscht); die Erkennung fuer setup nicht.
+    mkdirSync(join(heim, '.cursor'));
+    expect(erkenne()).toEqual(['cursor']);
+  });
+
   it('VS Code im Terminal oder ~/.vscode macht Copilot erkennbar', () => {
     expect(erkenne({ termProgram: 'vscode' })).toEqual(['copilot']);
     mkdirSync(join(heim, '.vscode'));

@@ -786,6 +786,44 @@ function planeHermes(o: PlanEingabe, plan: Plan): void {
 }
 
 /**
+ * Die acht MIT-Skills aus github.com/cachly-dev/skills (Ordner sdk/mcp/skills).
+ * `npx skills add cachly-dev/skills` legt sie an, nicht dieses Paket. Das Werkzeug
+ * `skills` fuehrt eine eigene Sperrdatei (skills-lock.json) und die Ordner koennen
+ * bearbeitet sein. Darum loescht uninstall sie nicht, sondern nennt sie samt
+ * dem Befehl, der sie sauber entfernt (Fund q16, Livetest Hermes 14.12.2026).
+ */
+export const ACHT_SKILLS: readonly string[] = [
+  'agent-token-diet', 'cachly-debug-with-history', 'cachly-first-ten-minutes', 'cachly-obsidian-vault',
+  'cachly-team-memory', 'cross-agent-handoff', 'grill-with-brain', 'okf-knowledge-sync',
+];
+
+const SKILL_WURZELN_PROJEKT: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
+const SKILL_WURZELN_HEIM: readonly string[] = [
+  '.claude/skills', '.agents/skills', '.opencode/skills', '.config/opencode/skills', '.codex/skills', '.gemini/skills', '.cursor/skills',
+];
+
+function planeFremdeSkills(o: PlanEingabe, plan: Plan): void {
+  const liste = (p: string): string[] => { try { return readdirSync(p); } catch { return []; } };
+  const melde = (stufe: Stufe, ordner: string, anzeige: string): void => {
+    const da = ACHT_SKILLS.filter((name) => liesDatei(join(ordner, name, 'SKILL.md')) !== null);
+    if (da.length === 0) return;
+    const befehl = `npx skills@latest remove${stufe === 'global' ? ' --global' : ''} ${da.join(' ')}`;
+    plan.vonHand.push({
+      stufe,
+      text: `${anzeige}: ${da.length} of the 8 cachly skills (${da.join(', ')}). "npx skills add cachly-dev/skills" put them there, not this package, so uninstall leaves them. Remove them with: ${befehl}`,
+    });
+  };
+  for (const r of SKILL_WURZELN_PROJEKT) melde('projekt', join(o.projekt, ...r.split('/')), r);
+  for (const r of SKILL_WURZELN_HEIM) melde('global', join(o.heim, ...r.split('/')), `~/${r}`);
+  const ort = { heim: o.heim, plattform: process.platform, hermesHome: o.hermesHome, localAppData: o.localAppData };
+  for (const ordner of hermesAlleOrdner(ort, existsSync, liste)) {
+    const rel = relative(o.heim, ordner).split(sep).join('/');
+    const anzeige = rel && !rel.startsWith('..') && !isAbsolute(rel) ? `~/${rel}/skills` : `${ordner}/skills`;
+    melde('global', join(ordner, 'skills'), anzeige);
+  }
+}
+
+/**
  * Sammelt alles, was cachly auf diesem Rechner geschrieben hat, und sagt zu
  * jedem Fund, was damit geschaehe. Liest nur, schreibt nichts.
  */
@@ -798,6 +836,7 @@ export function plane(eingabe: PlanEingabe): Plan {
   planeGitHook(o, plan);
   planeGlobal(o, plan);
   planeHermes(o, plan);
+  planeFremdeSkills(o, plan);
   plan.funde.push(...leereOrdner(plan.funde, 'projekt', o.projekt, o.tmp));
   plan.funde.push(...leereOrdner(plan.funde, 'global', o.heim, o.tmp));
   return plan;

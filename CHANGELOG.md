@@ -7,6 +7,15 @@
 
 ---
 
+## [0.14.61] - 2026-12-17 - *"Day one works on the first run."*
+
+Found by checking every setup path for every editor:
+
+- `setup` and `autopilot` now count Cursor when `~/.cursor` exists, not only when the project has a `.cursor/` folder. Before, a fresh project got only the rule file `.cursor/rules/cachly.mdc`. The MCP entry and the hook appeared on the second run. `join` already worked this way.
+- The fallback line for Grok Build (`mcp add`) names `npx.cmd` on Windows, the same as the `.grok/config.toml` entry. With plain `npx`, `grok mcp doctor` reported "server started" and got no answer.
+- `uninstall` now names the eight cachly skills that `npx skills add cachly-dev/skills` installed (in `.claude/skills`, `.agents/skills`, `.opencode/skills`, `.hermes/skills` and the home folder variants) and prints the command `npx skills@latest remove ...` that removes them. It still does not delete them: the `skills` tool keeps its own lock file.
+- The by-hand lines in this README no longer carry a `<id>` placeholder after `CACHLY_BRAIN_INSTANCE_ID=`, which a shell reads as a redirect. The server finds your Brain without it. The Hermes snippet in this README matches the docs: no `connect_timeout`, and `CACHLY_AUTO_INDEX` set to `false`.
+
 ## [0.14.55] - 2026-12-14 - *"Remove the code index, and Hermes setup no longer damages your files."*
 
 Privacy, follow-up to 0.14.54:

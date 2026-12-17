@@ -578,8 +578,8 @@ Manual snippets are in [Manual Setup](#manual-setup).
 | **Hermes Agent** (Nous Research) | yes, detected via `$HERMES_HOME`, `~/.hermes` or `%LOCALAPPDATA%\hermes`; or `init --client hermes` | `mcp_servers.cachly` in `config.yaml` in the Hermes folder, skill in `skills/cachly-memory/`, rules in `AGENTS.md` | yes | No key in the file: the server reads `~/.cachly/credentials.json`. Only the `cachly` entry is written: your other servers, settings and comments stay, and the old file is saved as `config.yaml.cachly-backup-<time>`. `uninstall --global` removes entry and skill |
 | **Codex CLI** | yes, detected via `~/.codex` | `.codex/config.toml` (`[mcp_servers.cachly]`), hooks in `.codex/hooks.json` | no | Codex loads both once you trust the folder; confirm the hook once in `/hooks` |
 | **Gemini CLI** | yes, detected via `~/.gemini` | `mcpServers.cachly` and `hooks` in `.gemini/settings.json` | no | Gemini loads both once you trust the folder. Lessons are appended to the prompt (`BeforeAgent`) |
-| **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), hooks in `.agents/hooks.json` (briefing at session start, lessons before each step), rules in `AGENTS.md`; `setup` and `autopilot` also write the global `~/.gemini/config/mcp_config.json` (the IDE reads that one; a different `cachly` entry you wrote by hand stays unless you add `--replace-antigravity`) | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add --env CACHLY_BRAIN_INSTANCE_ID=<id> cachly npx -y @cachly-dev/mcp-server@latest` |
-| **Grok Build** (xAI) | yes, detected via `~/.grok`, `$GROK_HOME` or `.grok/`; or `init --editor grok` | `.grok/config.toml` (`[mcp_servers.cachly]`), hooks in `.grok/hooks/cachly.json` (briefing and lessons arrive with the first tool call), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `grok mcp add --scope project -e CACHLY_BRAIN_INSTANCE_ID=<id> cachly -- npx -y @cachly-dev/mcp-server@latest`; check with `grok mcp list` and `grok mcp doctor` |
+| **Google Antigravity** (`agy` and IDE) | yes, detected via `agy` on PATH, `%LOCALAPPDATA%\agy\bin\agy.exe`, `~/.gemini/antigravity*` or `.agents/`; or `init --editor antigravity` | `.agents/mcp_config.json` (`mcpServers.cachly`; on Windows `cmd /c npx`), hooks in `.agents/hooks.json` (briefing at session start, lessons before each step), rules in `AGENTS.md`; `setup` and `autopilot` also write the global `~/.gemini/config/mcp_config.json` (the IDE reads that one; a different `cachly` entry you wrote by hand stays unless you add `--replace-antigravity`) | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `agy mcp add cachly npx -y @cachly-dev/mcp-server@latest` (the first memory call shows a sign-in link) |
+| **Grok Build** (xAI) | yes, detected via `~/.grok`, `$GROK_HOME` or `.grok/`; or `init --editor grok` | `.grok/config.toml` (`[mcp_servers.cachly]`), hooks in `.grok/hooks/cachly.json` (briefing and lessons arrive with the first tool call), rules in `AGENTS.md` | no | No key in the file: it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`. By hand: `grok mcp add --scope project cachly -- npx -y @cachly-dev/mcp-server@latest`; check with `grok mcp list` and `grok mcp doctor`; run `/hooks-trust` once in `grok` so the hooks run |
 | **Cline** | yes, detected via Cline's own VS Code storage | `cline_mcp_settings.json` in VS Code's `globalStorage/saoudrizwan.claude-dev/settings/` | yes | Cline does not read `.vscode/mcp.json`; restart VS Code |
 | **Continue.dev** | yes, detected via `.continue/` | `.continue/config.json` | no | Uses the `modelContextProtocolServers` key |
 | **Zed** | yes, detected via `.zed/` | `.zed/settings.json` | no | Uses the `context_servers` key |
@@ -678,15 +678,16 @@ mcp_servers:
   cachly:
     command: "npx"
     args: ["-y", "@cachly-dev/mcp-server@latest"]
-    connect_timeout: 90
     env:
-      CACHLY_BRAIN_INSTANCE_ID: "your-brain-id"
+      CACHLY_AUTO_INDEX: "false"
 ```
+
+`CACHLY_AUTO_INDEX: "false"` matters here: Hermes starts MCP servers in your home folder, and automatic file reading would pick up files from there. `init` also adds `CACHLY_BRAIN_INSTANCE_ID` with your Brain's ID; by hand you can leave it out, and the server uses the Brain you signed in with.
 
 With the Hermes command line instead (`--args` has to come last):
 
 ```bash
-hermes mcp add cachly --command npx --env CACHLY_BRAIN_INSTANCE_ID=your-brain-id --args -y @cachly-dev/mcp-server@latest
+hermes mcp add cachly --command npx --env CACHLY_AUTO_INDEX=false --args -y @cachly-dev/mcp-server@latest
 ```
 
 Check it with `hermes mcp test cachly`, then type `/reload mcp` in a running session.
