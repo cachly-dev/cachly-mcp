@@ -51,6 +51,11 @@ export const STELLEN = [
   // eine weitere Stelle, die von Hand steigen muesste.
   '.claude-plugin/plugin.json',
   '.claude-plugin/marketplace.json',
+  // Cursor- und Codex-Plugin (17.12.2026): dieselbe Nummer, derselbe
+  // Spiegel. Die gemeinsame `mcp.json` traegt KEINE Nummer (sie startet
+  // `@latest`), darum steht sie nicht in dieser Liste.
+  '.cursor-plugin/plugin.json',
+  '.codex-plugin/plugin.json',
 ];
 
 /**

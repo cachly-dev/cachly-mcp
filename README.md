@@ -1,5 +1,7 @@
 <p align="center"><a href="https://cachly.dev"><img src="https://cachly.dev/brand/cachly-dev.png" alt="cachly.dev" width="380"></a></p>
 
+<p align="center"><strong>English</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a></p>
+
 # cachly — explain it once, every AI knows it (MCP server)
 
 > **Explain it once. Every AI knows it.**
@@ -122,6 +124,8 @@ The plugin carries eight Agent Skills in `skills/`, also installable in other ag
 | `cachly-obsidian-vault` | Keep lessons as Markdown notes in an Obsidian vault with the [cachly Obsidian plugin](https://community.obsidian.md/plugins/cachly). |
 
 The skills contain no code and make no network calls of their own. They only tell Claude which cachly tools to call, and in what order.
+
+The same skills and the MCP server also ship as a Cursor plugin (`.cursor-plugin/`) and a Codex plugin (`.codex-plugin/`). All three manifests carry the version of the npm package.
 
 ## Remote MCP (HTTP)
 

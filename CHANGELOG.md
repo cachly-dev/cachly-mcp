@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.63] - 2026-12-17 - *"One repo, three plugin stores, five languages."*
+
+The Cursor and Codex plugin manifests join the Claude Code one, and the README speaks German, Japanese, Korean and Chinese.
+
+- New `.cursor-plugin/plugin.json` and `.codex-plugin/plugin.json`. Both start the MCP server with `npx -y @cachly-dev/mcp-server@latest` (shared file `mcp.json`) and load the eight Agent Skills from `skills/`. They carry the version of the npm package: `npm version` pulls the number into both (`scripts/nummer-nachziehen.mjs`), and a guard fails the build if a path is broken, a required field is missing or the number drifts.
+- New READMEs: `README.de.md`, `README.ja.md`, `README.ko.md`, `README.zh-CN.md`, linked from a language bar at the top of `README.md`. They describe the 0.14.62 word splitting for Japanese, Chinese and Korean and the cross-language term table, with the same install commands as the English page.
+- Both new plugin folders and the four READMEs reach `cachly-dev/cachly-mcp` through the existing mirror (`rsync` of `sdk/mcp/`). The server code is unchanged.
+
 ## [0.14.62] - 2026-12-17 - *"Japanese, Korean and Chinese reach the hook."*
 
 Found by reading the hook code: the explicit recall already searched Japanese, Korean and Chinese well, but the automatic hook, the one that adds the right lesson to your prompt, dropped every character outside a-z and 0-9. A prompt written only in Japanese, Korean or Chinese gave an empty word list, and the hook showed nothing.

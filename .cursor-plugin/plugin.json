@@ -1,0 +1,38 @@
+{
+  "name": "cachly-brain",
+  "displayName": "cachly",
+  "description": "Explain it once. Every AI knows it. Shared team memory between your code, Jira/Confluence, Obsidian and every AI coding agent, plus AI-to-AI inbox and post-quantum .env secret sharing. EU-hosted.",
+  "version": "0.14.63",
+  "author": {
+    "name": "cachly"
+  },
+  "publisher": "cachly",
+  "homepage": "https://cachly.dev/docs/mcp",
+  "repository": "https://github.com/cachly-dev/cachly-mcp",
+  "license": "Apache-2.0",
+  "logo": "./.claude-plugin/icon.png",
+  "keywords": [
+    "mcp",
+    "brain",
+    "recall",
+    "context",
+    "lessons",
+    "knowledge-graph",
+    "agent-inbox",
+    "post-quantum",
+    "jira",
+    "confluence",
+    "obsidian"
+  ],
+  "category": "developer-tools",
+  "tags": [
+    "mcp",
+    "memory",
+    "recall",
+    "team-knowledge",
+    "agent-inbox",
+    "obsidian"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

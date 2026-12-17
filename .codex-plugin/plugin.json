@@ -1,0 +1,46 @@
+{
+  "name": "cachly-brain",
+  "version": "0.14.63",
+  "description": "Explain it once. Every AI knows it. Shared team memory between your code, Jira/Confluence, Obsidian and every AI coding agent, plus AI-to-AI inbox and post-quantum .env secret sharing. EU-hosted.",
+  "author": {
+    "name": "cachly",
+    "url": "https://cachly.dev"
+  },
+  "homepage": "https://cachly.dev/docs/mcp",
+  "repository": "https://github.com/cachly-dev/cachly-mcp",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "brain",
+    "recall",
+    "context",
+    "lessons",
+    "knowledge-graph",
+    "agent-inbox",
+    "post-quantum",
+    "jira",
+    "confluence",
+    "obsidian"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json",
+  "interface": {
+    "displayName": "cachly",
+    "shortDescription": "Shared memory for coding AIs",
+    "longDescription": "cachly keeps your project's rules, decisions and fixed bugs in a Brain on EU servers, and every AI coding tool reads them. Lessons and questions in English, German, Japanese, Korean and Chinese find each other. The plugin adds the cachly MCP server and eight Agent Skills. The first time cachly needs a key, it opens your browser once to sign in.",
+    "developerName": "cachly",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "websiteURL": "https://cachly.dev",
+    "supportURL": "https://cachly.dev/support",
+    "privacyPolicyURL": "https://cachly.dev/legal/privacy",
+    "termsOfServiceURL": "https://cachly.dev/legal/terms",
+    "defaultPrompt": [
+      "Recall what we already learned about this task before changing code",
+      "Save the fix we just made as a lesson in the cachly Brain",
+      "Hand this unfinished work to another AI tool through the Brain"
+    ],
+    "composerIcon": "./.claude-plugin/icon.png",
+    "logo": "./.claude-plugin/icon.png"
+  }
+}
