@@ -871,6 +871,11 @@ import {
   ANLEITUNG_OHNE_KOPF, istRemoteErlaubt, nurLokalText, bereinigeArgumente,
 } from './remote-zugang.js';
 import {
+  istNetzwerkBlockiertFehler, sollNachLaufUmleiten, leseTransportModus, merkeHttpsFallback, istHttpsFallbackAktiv,
+  darfHttpsFallback, sollHttpsDirekt, istUeberHttpsMoeglich, fuehreUeberHttpsAus, nurDirektText,
+  httpsHinweisEinmal, transportZeile, type Lage as TransportLage,
+} from './https-fallback.js';
+import {
   leseOAuthEinstellungen, schutzMetadaten, wwwAuthenticate, baueJwtPruefer, TokenAbgelehnt,
   tokenFehlerText, KEIN_BRAIN_TEXT, brauchtAnmeldung, WERKZEUG_BRAUCHT_ANMELDUNG, MAX_RUMPF_OHNE_ANMELDUNG,
 } from './remote-oauth.js';
@@ -937,6 +942,39 @@ export function reconnectOnce(times: number): number | null {
   return times <= 1 ? 200 : null;
 }
 
+/** Betriebsart und Transport-Einstellung, frisch gelesen (https-fallback.ts). */
+function transportLage(): TransportLage {
+  return { mehrmandant: istMehrmandant(), einstellung: leseTransportModus(process.env, API_URL) };
+}
+
+/**
+ * Fuehrt ein Werkzeug ueber HTTPS :443 aus (Kanal A Remote-MCP, Kanal B REST).
+ * Die Antwort von Kanal A ist auf dem Remote-Server schon gerahmt; die von
+ * Kanal B rahmt dieser Server selbst, wie jede lokale Antwort.
+ */
+async function ueberHttps(
+  name: string,
+  args: Record<string, unknown>,
+  instanzId: string,
+): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> {
+  zeitpunkt(`werkzeug ${name}: ueber HTTPS :443`);
+  const erg = await fuehreUeberHttpsAus(
+    name,
+    args,
+    { apiUrl: API_URL, token: jwt(), instanzId },
+    transportLage().einstellung,
+  );
+  if (!erg) return { content: [{ type: 'text', text: nurDirektText(name) }], isError: true };
+  let text = erg.kanal === 'rest' && !erg.isError ? rahmeAntwort(name, erg.text) : erg.text;
+  // brain_doctor laeuft hier auf dem Remote-Server und prueft DESSEN Weg zum
+  // Brain. Wie DIESER Rechner verbunden ist, steht nur hier.
+  if (name === 'brain_doctor') text += `\n\n🔌 Transport on this machine: ${transportZeile(instanzId, transportLage())}`;
+  // Der Hinweis nie an eine JSON-Antwort haengen: sie bliebe sonst nicht lesbar.
+  const istJson = /^\s*[[{]/.test(text);
+  if (!erg.isError && !istJson) text += httpsHinweisEinmal(erg.kanal);
+  return { content: [{ type: 'text', text }], ...(erg.isError ? { isError: true } : {}) };
+}
+
 async function getConnection(instance_id: string): Promise<Redis> {
   if (!instance_id) {
     // With auto-provisioning, this only happens when the API was briefly
@@ -962,6 +1000,20 @@ async function getConnection(instance_id: string): Promise<Redis> {
     throw new McpError(ErrorCode.InvalidRequest, ANLEITUNG_OHNE_KOPF);
   }
   const poolKey = kontext ? poolSchluessel(kontext.schluessel, instance_id) : instance_id;
+
+  // HTTPS-Ausweichweg (https-fallback.ts): ist der direkte Port dieser Instanz
+  // gesperrt (oder CACHLY_TRANSPORT=https), sofort abbrechen statt erneut
+  // 2 x 8 s zu warten. Den Kernwerkzeugen hilft callToolHandler ueber 443;
+  // hier landen nur Aufrufe, die den direkten Weg wirklich brauchen.
+  if (!kontext && sollHttpsDirekt(instance_id, transportLage())) {
+    throw new McpError(
+      ErrorCode.InternalError,
+      'This step needs a direct connection to your Brain, but the Brain port is blocked on this network ' +
+      'or CACHLY_TRANSPORT=https is set. Core memory tools keep working over HTTPS :443.\n\n' +
+      '• Allow outbound TCP to brains.cachly.dev on the Brain port, or run this from another network.\n' +
+      '• Technical detail: Brain port blocked (HTTPS :443 fallback active)',
+    );
+  }
 
   const fertig = kontext ? remotePool.get(poolKey) : pool.get(instance_id);
   if (fertig) return fertig;
@@ -1061,6 +1113,11 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
     const grund = err instanceof ErsterAufbauGescheitert ? err.grund : err;
     const msg = grundText(grund);
     const versuche = err instanceof ErsterAufbauGescheitert ? err.versuche : 1;
+    // Port gesperrt? Riegel setzen: ab jetzt laufen die Kernwerkzeuge dieser
+    // Instanz direkt ueber HTTPS :443 (https-fallback.ts), ohne erneut zu warten.
+    const lage = transportLage();
+    const gesperrt = !remote && darfHttpsFallback(lage) && istNetzwerkBlockiertFehler(grund);
+    if (gesperrt) merkeHttpsFallback(instance_id, msg);
     if (!remote) void fetch(`${API_URL}/api/v1/telemetry/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(JWT ? { Authorization: `Bearer ${JWT}` } : {}) },
@@ -1075,6 +1132,13 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
       `Could not reach Brain instance "${inst.name}" (${weg.host}:${weg.port}${weg.tls ? ', TLS' : ''}) after ${versuche} ${versuche === 1 ? 'attempt' : 'attempts'}.\n\n` +
       `• Check your network connection\n` +
       `• Run \`get_api_status\` to verify instance status\n` +
+      (gesperrt
+        ? `• Core memory tools now switch to HTTPS :443 automatically for this session\n`
+        : !remote && lage.einstellung.modus === 'tcp'
+          ? `• If your network blocks port ${weg.port}, remove CACHLY_TRANSPORT=tcp or set CACHLY_TRANSPORT=https\n`
+          : !remote
+            ? `• If your network blocks port ${weg.port}, set CACHLY_TRANSPORT=https to use HTTPS :443\n`
+            : '') +
       `• Technical detail: ${msg}`
     );
   }
@@ -2167,6 +2231,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
         ``,
         `  🌐 API:    ${API_URL}`,
         `  💓 Health: ${healthStatus}`,
+        `  🔌 Transport: ${transportZeile(_defaultInstanceId || echterWert(process.env.CACHLY_BRAIN_INSTANCE_ID) || '', transportLage())}`,
         `  ${selfHealLine}`,
         ``,
         `🔑 **Auth:**`,
@@ -2644,12 +2709,30 @@ export const callToolHandler = async (request: { params: { name: string; argumen
     || _defaultInstanceId
     || echterWert(process.env.CACHLY_BRAIN_INSTANCE_ID)
     || '';
+
+  // ── HTTPS :443 statt gesperrtem Brain-Port (https-fallback.ts) ───────────
+  //
+  // Nur lokal (nie im Remote-Server selbst: das waere eine Schleife ueber
+  // mcp.cachly.dev). Ist der direkte Weg dieser Instanz schon als gesperrt
+  // gemerkt oder CACHLY_TRANSPORT=https gesetzt, geht ein Kernwerkzeug sofort
+  // ueber 443, ohne Sitzungsautomatik und ohne 16 s Wartezeit.
+  const lage = transportLage();
+  const httpsMoeglich = !!sitzungsInstanz && darfHttpsFallback(lage) && istUeberHttpsMoeglich(name, lage.einstellung);
+  const httpsArgs = (args ?? {}) as Record<string, unknown>;
+  if (httpsMoeglich && sollHttpsDirekt(sitzungsInstanz, lage)) {
+    return ueberHttps(name, httpsArgs, sitzungsInstanz);
+  }
+
   // HTTP-Modus: keine Sitzungsautomatik. Sie haelt EINE Sitzung je Prozess (Zaehler,
   // Instanz) und liest den Arbeitsordner des Servers — das gaebe es fuer fremde Anfragen nicht.
   const sitzungsSchritt = istMehrmandant() ? 'nichts' : autoSitzungsSchritt(name, {
     gestartet: _autoSessionStarted, startetGerade: _autoSessionStarting !== null, instanz: sitzungsInstanz,
   });
-  if (sitzungsSchritt === 'starten') {
+  if (sitzungsSchritt === 'starten' && sollHttpsDirekt(sitzungsInstanz, lage)) {
+    // Port gesperrt: die Sitzungsautomatik braucht den direkten Weg. Nicht
+    // starten, sonst wartet jeder erste Aufruf vergeblich auf den Port.
+    merkeAusdruecklichenStart(sitzungsInstanz);
+  } else if (sitzungsSchritt === 'starten') {
     await autoStartSession(sitzungsInstanz).catch(() => undefined);
   } else if (sitzungsSchritt === 'abwarten') {
     // Another concurrent call is mid-start — wait for it before proceeding.
@@ -2658,6 +2741,16 @@ export const callToolHandler = async (request: { params: { name: string; argumen
     merkeAusdruecklichenStart(sitzungsInstanz);
   }
   if (!istMehrmandant() && !SITZUNGS_WERKZEUGE.has(name)) _autoSessionToolCount++;
+
+  // Die Sitzungsautomatik kann den Riegel eben gesetzt haben (erster Aufruf
+  // hinter einer Sperre): dann gar nicht erst den direkten Weg versuchen.
+  if (httpsMoeglich && sollHttpsDirekt(sitzungsInstanz, lage)) {
+    return ueberHttps(name, httpsArgs, sitzungsInstanz);
+  }
+  // Riegel VOR dem Werkzeug: manche Werkzeuge schlucken den Verbindungsfehler
+  // und liefern nur einen Ersatztext. Steht der Riegel danach, zaehlt die
+  // Antwort nicht, und das Werkzeug laeuft noch einmal ueber 443.
+  const riegelVorher = istHttpsFallbackAktiv(sitzungsInstanz);
 
   try {
     merkeWerkzeugAufruf();
@@ -2668,6 +2761,9 @@ export const callToolHandler = async (request: { params: { name: string; argumen
     // Stufe 2: Hat der Speicher als Mitglied etwas abgewiesen (NOPERM), steht der
     // Satz an der Antwort, auch wenn das Werkzeug den Fehler selbst verschluckt (rolle.ts).
     const lauf = await imWerkzeugLauf(() => handleTool(name, (args ?? {}) as Record<string, unknown>));
+    if (sollNachLaufUmleiten({ httpsMoeglich, riegelVorher, riegelNachher: istHttpsFallbackAktiv(sitzungsInstanz) })) {
+      return ueberHttps(name, httpsArgs, sitzungsInstanz);
+    }
     const text = mitAbweisungsHinweis(lauf.ergebnis, lauf.abgewiesen, lauf.rolle);
     zeitpunkt(`werkzeug ${name}: Antwort fertig`);
     if (sitzungsSchritt === 'als-gestartet-merken') starteAutoIndex(sitzungsInstanz);
@@ -2689,6 +2785,14 @@ export const callToolHandler = async (request: { params: { name: string; argumen
     // Stufe 2: ein abgewiesener Schreibbefehl eines Mitglieds ist eine Antwort, kein Absturz.
     if (err instanceof SchreibVerweigert) {
       return { content: [{ type: 'text', text: `🔒 ${err.message}` }], isError: true };
+    }
+    // Gesperrter Brain-Port: der Verbindungsaufbau hat in DIESEM Lauf den
+    // Riegel gesetzt, also ueber HTTPS :443 wiederholen. Muss VOR dem
+    // McpError-Durchreichen stehen: "Could not reach Brain instance" ist
+    // selbst ein McpError. Fehler einer schon stehenden Verbindung schalten
+    // nie um (sollNachLaufUmleiten).
+    if (sollNachLaufUmleiten({ httpsMoeglich, riegelVorher, riegelNachher: istHttpsFallbackAktiv(sitzungsInstanz) })) {
+      return ueberHttps(name, httpsArgs, sitzungsInstanz);
     }
     if (err instanceof McpError) throw err;
     const msg = (err as Error).message ?? String(err);
