@@ -48,6 +48,8 @@ import { lektionsText } from './seltenheitsbestand.js';
 import { bestandAusDokumenten, keywordSearchMitBestand, type Wortbestand } from './search.js';
 import { SINN_TOPF, EINBLENDUNG_DECKUNG, EINBLENDUNG_ZEUGE } from './rangfolge-stellschrauben.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
+import { hatCjk, heuhaufenText, cjkWoerter, bruecken } from './cjk-woerter.js';
+import { CJK_ZEICHEN } from './cjk-zerlegen.js';
 
 // Der Rahmen reist mit dem Kern in den Hook — eine Quelle fuer beide Wege.
 export { rahmeEin, entschaerfe, RAHMEN_ETIKETT, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
@@ -135,7 +137,7 @@ export interface Bewertet<L> {
 // gibt. Sie spiegeln `recallStopwords` und `stemRecallToken` in
 // api/internal/handler/instance_handler.go — wer eine Liste aendert, aendert
 // beide.
-const STOPPWOERTER = new Set(
+export const STOPPWOERTER = new Set(
   ('the a an and or but for to of in on at is are be do does did we you i it this that with without '
    + 'how what why when where can could would should please just get set use using make made need bitte '
    + 'und oder der die das ein eine für mit ohne wie was warum kann soll noch mal auch von den dem ist '
@@ -164,16 +166,27 @@ export function stammKuerzen(w: string): string {
   return w;
 }
 
-/** Die Inhaltswoerter einer Frage fuer das Tor: entdoppelt, gestammt, ohne Stoppwoerter. */
+/**
+ * Die Inhaltswoerter einer Frage fuer das Tor: entdoppelt, gestammt, ohne Stoppwoerter.
+ *
+ * Ohne japanische, koreanische oder chinesische Schrift laeuft der alte Weg unveraendert.
+ * Mit ihr kommen die CJK-Woerter dazu (cjk-zerlegen.ts). Bis dahin war die Liste fuer einen
+ * rein japanischen Prompt LEER, und `selectRelevant` blendete nichts ein, egal was die
+ * Suche gefunden haette.
+ */
 export function torWoerter(text: string): string[] {
-  return [...new Set(
-    String(text).toLowerCase().split(/[^a-z0-9]+/)
+  const roh = String(text);
+  const breit = hatCjk(roh);
+  const latein = [...new Set(
+    (breit ? roh.normalize('NFKC') : roh).toLowerCase().split(/[^a-z0-9]+/)
       .filter((w) => w.length > 3 && !STOPPWOERTER.has(w))
       // Nach dem Stammen NOCHMAL pruefen: "einen" wird zu "eine", und ein
       // Funktionswort-Stamm trifft als Teilzeichenkette den halben Bestand.
       .map(stammKuerzen)
       .filter((w) => !STOPPWOERTER.has(w)),
   )];
+  if (!breit) return latein;
+  return [...new Set([...latein, ...cjkWoerter(roh).woerter])];
 }
 
 /**
@@ -186,9 +199,29 @@ export function torWoerter(text: string): string[] {
  * `heuhaufen` muss bereits kleingeschrieben sein.
  */
 export function zaehleBelege(tokens: string[], heuhaufen: string): number {
+  // Die Bruecke zwischen den Schriften gilt nur, wo eine Schrift im Spiel ist:
+  // ein lateinisches Wort gegen lateinischen Text bleibt ein reines `includes`.
+  const textHatCjk = hatCjk(heuhaufen);
   let n = 0;
-  for (const t of tokens) if (heuhaufen.includes(t)) n++;
+  for (const t of tokens) {
+    if (heuhaufen.includes(t)) { n++; continue; }
+    // Ein getipptes Wort zaehlt EINMAL, auch wenn seine Uebersetzung mehrere
+    // Schreibweisen hat (`deploy` -> `デプロイ`, `部署`, `배포`).
+    if (textHatCjk || CJK_ZEICHEN.test(t)) {
+      for (const b of bruecken(t)) if (heuhaufen.includes(b)) { n++; break; }
+    }
+  }
   return n;
+}
+
+/** Zu jedem Frage-Wort seine Schreibweisen in der anderen Schrift; Woerter ohne Eintrag fehlen. */
+function frageBruecken(frageWoerter: Set<string>): Map<string, readonly string[]> {
+  const m = new Map<string, readonly string[]>();
+  for (const w of frageWoerter) {
+    const b = bruecken(w);
+    if (b.length > 0) m.set(w, b);
+  }
+  return m;
 }
 
 /**
@@ -204,6 +237,9 @@ export class Einblendbestand<L extends EinblendLektion> {
   private readonly wortmengen: Set<string>[];
 
   private readonly heuhaufen: string[];
+
+  /** Ob irgendeine Lektion CJK-Schrift traegt. Nur dann gilt die Bruecke zwischen den Schriften. */
+  private readonly hatCjkBestand: boolean;
 
   private readonly statistik: Seltenheit;
 
@@ -246,7 +282,8 @@ export class Einblendbestand<L extends EinblendLektion> {
     this.wortmengen = this.texte.map(
       (t) => new Set([...inhaltsWoerter(t)].map(grobStamm)),
     );
-    this.heuhaufen = this.texte.map((t) => t.toLowerCase());
+    this.heuhaufen = this.texte.map((t) => heuhaufenText(t));
+    this.hatCjkBestand = this.texte.some((t) => hatCjk(t));
     this.statistik = new Seltenheit(this.texte);
 
     // Schluessel und Inhalt genau wie in Valkey: `cachly:lesson:best:<topic>`
@@ -317,16 +354,20 @@ export class Einblendbestand<L extends EinblendLektion> {
     // Die Deckung geht ROH ein — sie ist von Bauart auf 0..1 und sagt "diese
     // Lektion deckt 80 Prozent der seltenen Fragewoerter ab". Spreizen wuerfe
     // genau diese Absolutheit weg; die Messung dazu steht an `bewerteTopf`.
+    // Eine Frage ueber die Sprachgrenze (`deploy` gegen `デプロイ`) hat kein gemeinsames Wort.
+    // Die Bruecke sagt der Deckung, welche Schreibweisen dasselbe meinen. Ohne CJK weder in
+    // der Frage noch im Bestand bleibt sie leer, und die Rechnung ist die alte.
+    const bruecke = (this.hatCjkBestand || hatCjk(frage)) ? frageBruecken(frageWoerter) : undefined;
     const b = spreizeImTopf(bm25);
     const z = spreizeImTopf(plaetze.map(
-      (i) => this.statistik.besterZeuge(frageWoerter, this.wortmengen[i]),
+      (i) => this.statistik.besterZeuge(frageWoerter, this.wortmengen[i], bruecke),
     ));
 
     return plaetze
       .map((i, k) => ({
         lektion: this.lektionen[i],
         punkte: b[k]
-          + EINBLENDUNG_DECKUNG * this.statistik.deckung(frageWoerter, this.wortmengen[i])
+          + EINBLENDUNG_DECKUNG * this.statistik.deckung(frageWoerter, this.wortmengen[i], bruecke)
           + EINBLENDUNG_ZEUGE * z[k],
         belege: zaehleBelege(tokens, this.heuhaufen[i]),
       }))

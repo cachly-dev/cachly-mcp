@@ -8,12 +8,16 @@
 > It works for one person, for a team and for a whole company. Claude and ChatGPT remember
 > your preferences. cachly keeps what your project has learned.
 
+> **Viewing on mobile?** Tap **Star** at the top right to bookmark this repo for your dev machine, then connect any coding AI in 30 seconds.
+
 **#1 on LoCoMo in the OmniMemEval comparison, 90.71 points**: first of 18 reproduced entries, as of 2026-11-17
-([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/results.md#locomo)).
+([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)).
 On LongMemEval it ranks second of 16, 89.6 points
 ([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)).
 The benchmark uses its own answer model and judge model, the same for every entry. By default, no generative AI model reads or rewrites your lessons.
 A small ranking model in the EU only scores them.
+
+**Speaks your language.** Lessons and questions in English, German, Japanese, Korean and Chinese find each other, in an explicit recall and in the automatic hook that adds the right lesson to your prompt. Japanese and Chinese are split into real words with the dictionary built into Node (`Intl.Segmenter`, no extra dependency), Korean by spaces and particle stripping.
 
 [![npm version](https://img.shields.io/npm/v/@cachly-dev/mcp-server?color=violet&logo=npm)](https://www.npmjs.com/package/@cachly-dev/mcp-server)
 [![npm downloads](https://img.shields.io/npm/dw/@cachly-dev/mcp-server)](https://www.npmjs.com/package/@cachly-dev/mcp-server)

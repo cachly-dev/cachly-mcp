@@ -12,6 +12,7 @@
 
 import { torWoerter, zaehleBelege, type EinblendLektion } from './einblendung-kern.js';
 import { lektionsText } from './seltenheitsbestand.js';
+import { heuhaufenText } from './cjk-woerter.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 import { PFAD_EINBLENDUNG_MIN_BELEGE, PFAD_EINBLENDUNG_MIN_GUETE } from './rangfolge-stellschrauben.js';
 
@@ -131,7 +132,7 @@ export function pfadTreffer<L extends EinblendLektion>(
   for (const l of lektionen) {
     const guete = pfadGuete(fragePfade, l.file_paths);
     if (guete < minGuete || !darfEingeblendetWerden(l)) continue;
-    const belege = zaehleBelege(tokens, lektionsText(l as Record<string, unknown>).toLowerCase());
+    const belege = zaehleBelege(tokens, heuhaufenText(lektionsText(l as Record<string, unknown>)));
     if (belege >= minBelege) aus.push({ lektion: l, guete, belege });
   }
   return aus.sort((a, b) => (b.guete - a.guete) || (b.belege - a.belege));

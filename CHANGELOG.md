@@ -7,6 +7,15 @@
 
 ---
 
+## [0.14.62] - 2026-12-17 - *"Japanese, Korean and Chinese reach the hook."*
+
+Found by reading the hook code: the explicit recall already searched Japanese, Korean and Chinese well, but the automatic hook, the one that adds the right lesson to your prompt, dropped every character outside a-z and 0-9. A prompt written only in Japanese, Korean or Chinese gave an empty word list, and the hook showed nothing.
+
+- Words of Japanese and Chinese text now come from the ICU dictionary that ships with Node (`Intl.Segmenter`, no new dependency). Katakana terms stay whole (`マイグレーション`, not `マイ` `グレー` `ション`), and word pairs are only formed inside one word, never across a word border (`東京都庁` no longer yields `京都`). Full-width letters and half-width katakana are normalised first. Korean particles are cut off (`배포를` counts as `배포`).
+- The gate counts a typed word once, across scripts: `deploy` matches `デプロイ`, `部署` and `배포` as one piece of evidence, and the other way round.
+- Auto-lessons at the end of a turn: Japanese, Korean and Chinese fix messages are recognised (`修正しました`, `수정했습니다`, `已修复`), doubt and denial words block them (`不明`, `解決できていません`, `아직`, `无法`), and the 80-character minimum counts CJK characters at their real weight. A message without Latin letters no longer lands under the one shared name `auto:stop`: it gets a short fixed ID (`auto:cjk` plus 8 hex digits).
+- Nothing changes for text without CJK characters. On 3,103 questions (the frozen corpus and the 3,003-question test set) the order, the evidence counts and the gate are identical to 0.14.61.
+
 ## [0.14.61] - 2026-12-17 - *"Day one works on the first run."*
 
 Found by checking every setup path for every editor:

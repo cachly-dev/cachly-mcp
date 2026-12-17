@@ -132,18 +132,54 @@ const FIX_SIGNAL_RE =
 const ZWEIFEL_RE =
   /\b(could not|couldn't|cannot|can't|unable to|not (yet )?(fixed|resolved|working)|still (fail|red|broken|not|deadlock)\w*|unknown|unclear|gave up|nicht (behoben|gefixt|gel(ö|oe)st)|konnte (ich )?(\w+ )?nicht|noch nicht|weiterhin|unklar)\b/i;
 
+// Japanisch, Chinesisch, Koreanisch (14.12.2026). OHNE `\b`: in JavaScript kennt `\w` nur ASCII,
+// zwischen zwei CJK-Zeichen gibt es nie eine Wortgrenze, eine `\b(...)\b`-Gruppe mit CJK traefe nie.
+//
+// Ein Loesungssignal braucht ein Verb der Vergangenheit ("修正しました", "已修复", "수정했습니다").
+// Ein blosses "原因は", "原因是" oder "원인은" reicht NICHT: "原因は不明" heisst "Ursache unbekannt"
+// und waere derselbe Fehler wie am 03.11.2026 bei "root cause" (ein Scheitern als Erfolg gespeichert).
+const FIX_SIGNAL_CJK_RE =
+  /(修正(しました|済み|完了|した)|解決(しました|済み|した)|直しました|原因は.{1,40}(でした|だった|です|でしたので)|已修复|已解决|修复(了|成功|完成)|解决了|根本原因(是|为)|原因是.{1,40}(导致|造成|引起)|수정(했습|했어|완료)|해결(했습|했어|완료)|원인은.{1,40}(였습|이었|때문)|고쳤습)/;
+
+// Zweifel und Verneinung: "未解決", "解決できていません", "无法", "아직 ..." sperren die Nachricht,
+// wie `ZWEIFEL_RE` es fuer Englisch und Deutsch tut.
+const ZWEIFEL_CJK_RE =
+  /(未解決|未修正|(解決|修正)(でき|して)(て)?(い)?(ません|ない)|不明|わからな|分からな|わかりません|分かりません|不確か|まだ|未解决|未修复|无法|不能|没有(解决|修复)|没能|还没|仍然|仍未|尚未|不清楚|不确定|해결(되지|하지|못)|수정(하지|못)|알 수 없|모르|불명|아직|여전히)/;
+
+/** Trifft die Nachricht ein Loesungssignal (englisch, deutsch oder CJK)? */
+function hatFixSignal(text: string): boolean {
+  return FIX_SIGNAL_RE.test(text) || FIX_SIGNAL_CJK_RE.test(text);
+}
+
+/** Trifft sie ein Zweifelswort (englisch, deutsch oder CJK)? */
+function hatZweifel(text: string): boolean {
+  return ZWEIFEL_RE.test(text) || ZWEIFEL_CJK_RE.test(text);
+}
+
+const CJK_ZEICHEN_GLOBAL = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/g;
+
+/**
+ * Die Laenge fuer die Mindestlaenge einer Meldung. CJK sagt in einem Zeichen, was Latein in
+ * zwei bis drei sagt; ein ehrlicher japanischer Satz mit 35 Zeichen fiel sonst unter die 80.
+ * Ohne CJK ist das genau `text.length` wie bisher.
+ */
+function wirksameLaenge(text: string): number {
+  const cjk = text.match(CJK_ZEICHEN_GLOBAL)?.length ?? 0;
+  return text.length + cjk * 1.5;
+}
+
 /**
  * Derive an auto-learn observation from a Stop payload, or null when the turn
  * carries no clear fix signal. Pure — the caller feeds it to auto_learn_session.
  */
 export function stopObservation(payload: HookPayload): StopObservation | null {
   const msg = (payload.last_assistant_message ?? '').trim();
-  if (msg.length < 80) return null; // too short to describe a real fix
-  if (!FIX_SIGNAL_RE.test(msg)) return null;
-  if (ZWEIFEL_RE.test(msg)) return null;
+  if (wirksameLaenge(msg) < 80) return null; // too short to describe a real fix
+  if (!hatFixSignal(msg)) return null;
+  if (hatZweifel(msg)) return null;
   // Thema aus der Zeile mit dem Loesungssignal, nicht aus der Hoeflichkeitsfloskel am Anfang.
   const zeilen = msg.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  const firstLine = zeilen.find((l) => FIX_SIGNAL_RE.test(l)) ?? zeilen[0] ?? msg;
+  const firstLine = zeilen.find((l) => hatFixSignal(l)) ?? zeilen[0] ?? msg;
   return {
     action: firstLine.slice(0, 200),
     outcome: 'success',
@@ -153,6 +189,16 @@ export function stopObservation(payload: HookPayload): StopObservation | null {
 }
 
 /** Body for `POST /api/v1/instances/:id/learn` (the REST learn path the VS Code extension uses). */
+/** FNV-1a (32 Bit) als 8 Hexziffern: rein, ohne Abhaengigkeit, deterministisch. */
+export function kurzkennung(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
 export interface StopLernanfrage {
   topic: string;
   outcome: 'success';
@@ -185,7 +231,15 @@ export function stopLernanfrage(obs: StopObservation): StopLernanfrage {
     .split(/\s+/)
     .slice(0, 4)
     .join('-');
-  const topic = !roh ? 'auto:stop' : roh.includes(':') ? roh : `auto:${roh}`;
+  // Ohne Lateinbuchstaben blieb der Name leer ("auto:stop"), und jede japanische, koreanische
+  // oder chinesische Meldung ueberschrieb die vorige unter demselben Namen. Mit CJK-Schrift
+  // haengt darum eine feste Kurzkennung der Meldung dran (FNV-1a ueber die NFKC-Form, nur
+  // ASCII, auf jedem Rechner gleich). Ohne CJK-Schrift bleibt es Zeichen fuer Zeichen wie bisher.
+  const kennung = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af\uff66-\uff9f]/.test(obs.action)
+    ? `cjk${kurzkennung(obs.action.normalize('NFKC'))}`
+    : '';
+  const mitKennung = kennung ? (roh ? `${roh}-${kennung}` : kennung) : roh;
+  const topic = !mitKennung ? 'auto:stop' : mitKennung.includes(':') ? mitKennung : `auto:${mitKennung}`;
   return {
     topic,
     outcome: obs.outcome,

@@ -6,6 +6,7 @@ import { zeitpunkt } from './zeitmessung.js';
 import { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 import { istMehrmandant } from './remote-zugang.js';
+import { nachschlagWoerter } from './cjk-zerlegen.js';
 
 // ── Search Engine (BM25+ with enhancements, works without embedding) ──────────
 //
@@ -1285,6 +1286,34 @@ function expandCrossLingual(token: string): string[] {
 }
 
 /**
+ * Die Rueckrichtung: in welchem lateinischen Eintrag steht ein CJK-Wort?
+ *
+ * Die Tabelle fuehrt `migration` -> `マイグレーション`, aber nicht umgekehrt;
+ * nur ein Teil der CJK-Woerter hat einen eigenen Schluessel (`デプロイ` ja,
+ * `マイグレーション` nein). Hier wird die Rueckrichtung einmal aus der Tabelle
+ * gelesen, OHNE sie selbst zu aendern: `expandCrossLingual` bleibt, wie es war.
+ * Nur die wortweise Nachschlage-Stufe (cjk-zerlegen.ts) und das Tor der
+ * Einblendung benutzen sie.
+ */
+let _rueckwaerts: Map<string, string[]> | null = null;
+function rueckwaertsSynonyme(wort: string): string[] {
+  if (!_rueckwaerts) {
+    const m = new Map<string, string[]>();
+    for (const [schluessel, synonyme] of CROSS_LINGUAL_MAP) {
+      if (!/^[a-z][a-z0-9 .\-]*$/.test(schluessel)) continue;
+      for (const syn of synonyme) {
+        if (!CJK_RE.test(syn)) continue;
+        const liste = m.get(syn);
+        if (!liste) m.set(syn, [schluessel]);
+        else if (!liste.includes(schluessel)) liste.push(schluessel);
+      }
+    }
+    _rueckwaerts = m;
+  }
+  return _rueckwaerts.get(wort) ?? [];
+}
+
+/**
  * Tokenize text into meaningful keywords.
  * Handles accented Latin, RTL (Arabic, Hebrew), and CJK (Chinese, Japanese, Korean).
  *
@@ -1397,6 +1426,21 @@ function tokenize(text: string, options?: { crossLingualExpand?: boolean }): str
       for (const syn of segSyns) {
         if (!CJK_RE.test(syn)) {
           syn.split(/\s+/).filter(w => w.length > 1 && !STOPWORDS.has(w)).forEach(w => tokens.push(w));
+        }
+      }
+      // Dasselbe je WORT statt je Lauf (nur Anfrage-Seite, 14.12.2026). Ein ganzer Satz wie
+      // `本番環境にデプロイする前に` ist nie ein Tabelleneintrag; sein Wort `デプロイ` ist einer.
+      // Die Wortgrenzen kommen aus dem ICU-Woerterbuch, koreanische Partikel fallen ab
+      // (`배포를` -> `배포`). Nur ZUSAETZLICHE Tokens: Bigramme und Ganzlauf-Suche bleiben.
+      if (doCrossLingualExpand) {
+        for (const w of nachschlagWoerter(seg, (x) => CROSS_LINGUAL_MAP.has(x))) {
+          if (w === seg) continue;
+          for (const syn of [...expandCrossLingual(w), ...rueckwaertsSynonyme(w)]) {
+            if (CJK_RE.test(syn)) continue;
+            for (const t of syn.split(/\s+/)) {
+              if (t.length > 1 && !STOPWORDS.has(t) && !tokens.includes(t)) tokens.push(t);
+            }
+          }
         }
       }
       // Romanization: extract katakana-only portion and emit romaji tokens.
@@ -2730,7 +2774,7 @@ function keywordSearchMitBestand(
 
 // ── Exported for testing ──────────────────────────────────────────────────────
 export { tokenize, splitMultiQuery, levenshtein, levenshteinHoechstens2, recencyBoost, extractTimestamp, STOPWORDS,
-         katakanaToRomaji, arabicLightStem, expandCrossLingual, CROSS_LINGUAL_MAP };
+         katakanaToRomaji, arabicLightStem, expandCrossLingual, rueckwaertsSynonyme, CROSS_LINGUAL_MAP };
 
 // ── Exported for use in index.ts ──────────────────────────────────────────────
 export {

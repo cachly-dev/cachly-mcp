@@ -58,15 +58,30 @@
  */
 
 import { kosinus } from './bedeutung.js';
+import { hatCjk, cjkWoerter } from './cjk-woerter.js';
 
-/** Wörter eines Textes, umlautfrei, ohne Kurzwörter. */
+/** Die lateinischen Wörter eines Textes, umlautfrei, ohne Kurzwörter. */
+function lateinWoerter(text: string): string[] {
+  return text.toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3);
+}
+
+/**
+ * Wörter eines Textes, umlautfrei, ohne Kurzwörter.
+ *
+ * Ein Text ohne japanische, koreanische oder chinesische Schrift geht den alten
+ * Weg, Zeichen für Zeichen: das ist der Beleg für "0 Änderung auf DE/EN"
+ * (`cjk-einblendung-und-rangfolge.test.ts` vergleicht gegen die alte Fassung).
+ * Mit CJK-Schrift kommen die Wörter der CJK-Zerlegung dazu (`cjk-zerlegen.ts`);
+ * bis dahin lieferte dieser Pfad für einen rein japanischen Prompt eine LEERE Menge.
+ */
 export function inhaltsWoerter(text: string): Set<string> {
-  return new Set(
-    text.toLowerCase()
-      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 3),
-  );
+  if (!hatCjk(text)) return new Set(lateinWoerter(text));
+  const { woerter, zusatz } = cjkWoerter(text);
+  // Das Lateinische läuft auf der NFKC-Form: `Ｄｏｃｋｅｒ` wird zu `docker`.
+  return new Set([...lateinWoerter(text.normalize('NFKC')), ...woerter, ...zusatz]);
 }
 
 /**
@@ -94,6 +109,23 @@ export function inhaltsWoerter(text: string): Set<string> {
  */
 export function grobStamm(w: string): string {
   return w;
+}
+
+/**
+ * Steht ein Frage-Wort in einer anderen Schrift im Text? `bruecke` ordnet einem Frage-Wort
+ * seine Schreibweisen in der anderen Schrift zu (`deploy` -> `デプロイ`, `部署`, `배포`;
+ * `マイグレーション` -> `migration`). Ohne `bruecke` (jeder Text ohne CJK-Schrift): false.
+ */
+function bruckeTrifft(
+  bruecke: ReadonlyMap<string, readonly string[]> | undefined,
+  wort: string,
+  textWoerter: Set<string>,
+): boolean {
+  if (!bruecke) return false;
+  const b = bruecke.get(wort);
+  if (!b) return false;
+  for (const x of b) if (textWoerter.has(x)) return true;
+  return false;
 }
 
 /**
@@ -149,13 +181,17 @@ export class Seltenheit {
    * Wort zieht damit den Wert herunter. Fehlende Belege zählen also mit, nicht
    * nur vorhandene.
    */
-  deckung(frageWoerter: Set<string>, textWoerter: Set<string>): number {
+  deckung(
+    frageWoerter: Set<string>,
+    textWoerter: Set<string>,
+    bruecke?: ReadonlyMap<string, readonly string[]>,
+  ): number {
     let gesamt = 0;
     let getroffen = 0;
     for (const w of frageWoerter) {
       const g = this.wert(w);
       gesamt += g;
-      if (textWoerter.has(grobStamm(w))) getroffen += g;
+      if (textWoerter.has(grobStamm(w)) || bruckeTrifft(bruecke, w, textWoerter)) getroffen += g;
     }
     const roh = gesamt > 0 ? getroffen / gesamt : 0;
     if (roh === 0) return 0;
@@ -206,12 +242,16 @@ export class Seltenheit {
    * 0 heisst: kein geteiltes Wort. Das ist ein ECHTER Wert, kein Ausfall —
    * er nimmt an der Topf-Spreizung teil.
    */
-  besterZeuge(frageWoerter: Set<string>, textWoerter: Set<string>): number {
+  besterZeuge(
+    frageWoerter: Set<string>,
+    textWoerter: Set<string>,
+    bruecke?: ReadonlyMap<string, readonly string[]>,
+  ): number {
     let best = 0;
     const nenner = Math.log(this.anzahl + 1);
     if (nenner <= 0) return 0;
     for (const w of frageWoerter) {
-      if (!textWoerter.has(grobStamm(w))) continue;
+      if (!textWoerter.has(grobStamm(w)) && !bruckeTrifft(bruecke, w, textWoerter)) continue;
       const g = this.wert(w) / nenner;
       if (g > best) best = g;
     }
