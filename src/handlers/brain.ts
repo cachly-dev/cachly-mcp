@@ -392,6 +392,7 @@ import { holePersonendatenArten, merkePersonendatenStufe, personendatenHinweis, 
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
 import { schutzAn, mitUngeprueft, vormerken, UNGEPRUEFT_TAG } from '../erweiterter-schutz.js';
 import { schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
+import { istArchiviert } from '../einblendung-zulassung.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
 import { kuerzeAnWortgrenze } from '../kuerzen.js';
@@ -4671,6 +4672,8 @@ async function handleBrainToolInner(
           if (!sichtbarFuer(l, briefingFragender, true)) continue;
           briefingSichtbar.add(l.topic);
           if (istMarkiert(l)) { markierteAusgelassen++; continue; }
+          // Archivierte Lektionen (state 'archived') kommen nicht von selbst ins Briefing.
+          if (istArchiviert(l)) continue;
           if (!postImBriefing && istPostfachThema(l.topic)) { briefingPost.push(l); continue; }
           // Blosse Kategorie-Themen ("code:", "deploy:") sind ueberschriebene Reste, kein
           // Wissen — dieselbe Regel wie die Prompt-Einblendung (blosses-thema.ts).
