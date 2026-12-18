@@ -1,6 +1,6 @@
 {
   "name": "cachly-brain",
-  "version": "0.14.63",
+  "version": "0.14.64",
   "description": "Explain it once. Every AI knows it. Shared team memory between your code, Jira/Confluence, Obsidian and every AI coding agent, plus AI-to-AI inbox and post-quantum .env secret sharing. EU-hosted.",
   "author": {
     "name": "cachly",

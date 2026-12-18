@@ -713,7 +713,7 @@ function uebernimmGemerkteAnmeldung(): DeviceFlowState | null {
   };
 }
 
-async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expired' | 'done'> {
+export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expired' | 'done'> {
   if (Date.now() > flow.deadline) {
     vergissAnmeldung(flow.deviceCode);
     return 'expired';
@@ -721,6 +721,12 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
   // Poll ONLY the issuer that handed out the code — never send a cachly code
   // to Keycloak. Der cachly-Server meldet Ablauf (400) und Absage (403) mit
   // einem JSON-Feld `error`; 5xx bleibt ein Aussetzer (weiter abfragen).
+  // 429 ("zu viele Anfragen", globale Bremse der API: 120 je Minute und IP) ist
+  // kein Ende der Anmeldung, sondern die Bitte nach Abstand — wie slow_down in
+  // RFC 8628. Bis 18.12.2026 trug die Antwort {"error":"too many requests …"}
+  // und wurde unten als endgueltiger Fehler gelesen: Code vergessen, "timed
+  // out". Wer hinter einer gemeinsamen Adresse sitzt, verlor so einen Code,
+  // den er Sekunden spaeter noch freigegeben haette.
   const tryProxy = async () => {
     const res = await fetch(`${API_URL}/auth/device/token`, {
       method: 'POST',
@@ -728,6 +734,7 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
       body: JSON.stringify({ device_code: flow.deviceCode }),
       signal: AbortSignal.timeout(8000),
     });
+    if (res.status === 429) return { error: 'slow_down' } as { access_token?: string; error?: string };
     if (res.status >= 500) return null;
     return res.json() as Promise<{ access_token?: string; error?: string }>;
   };
@@ -739,6 +746,7 @@ async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expir
       body: `client_id=cachly-cli&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${flow.deviceCode}`,
       signal: AbortSignal.timeout(8000),
     });
+    if (res.status === 429) return { error: 'slow_down' } as { access_token?: string; error?: string };
     if (res.status >= 500) return null;
     return res.json() as Promise<{ access_token?: string; error?: string }>;
   };
