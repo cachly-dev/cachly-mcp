@@ -84,6 +84,7 @@ import {
 } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok-hook.js';
 import { holeSicherung, vorCompactSichern, wiederherstellungsText } from './vor-compact.js';
+import { loeseInstanzAuf } from './hook-instanz.js';
 import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
@@ -114,6 +115,8 @@ export interface HookAufruf {
   /** Skript, das `node <selbst> ambient-auffrischen` startet (Bestand im Hintergrund). */
   selbst?: string;
   fetchFn?: typeof fetch;
+  /** Nur Tests: Instanz nicht gegen die API pruefen/aufloesen. */
+  keineInstanzAufloesung?: boolean;
   /**
    * Welcher Editor den Hook startet. Wird beim ersten Aufruf aus Schalter und
    * Nutzlast bestimmt und reist mit, wenn ein Editor-Lauf mit einer
@@ -376,6 +379,8 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
         kontoHinweis = konto.hinweis;
       }
     }
+    // Lazy-Load-Clients: Instanz fehlt oder gehoert nicht zum Schluessel → die des Schluessels (hook-instanz.ts).
+    if (jwt && !a.keineInstanzAufloesung) instanceId = await loeseInstanzAuf({ apiUrl: a.apiUrl, jwt, instanceId, fetchFn: a.fetchFn });
     if (!jwt || !instanceId) return sicherungsText ? hookAusgabe('SessionStart', sicherungsText) : '';
     const cfg = { apiUrl: a.apiUrl, jwt, instanceId };
 

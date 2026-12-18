@@ -605,7 +605,8 @@ export function bereinigeArgumente(
     return {
       fehler:
         'The instance in instance_id is not the one this key opens. ' +
-        'Leave instance_id out: this server always uses the Brain of your key (or of the X-Cachly-Instance header).',
+        `Leave instance_id out, or pass ${instanzId}: this server always uses the Brain of your key (or of the X-Cachly-Instance header). ` +
+        'Retry the same call now without the foreign instance_id; a pinned id in CLAUDE.md or AGENTS.md is stale for this key.',
     };
   }
   const sauber: Record<string, unknown> = { ...args };
