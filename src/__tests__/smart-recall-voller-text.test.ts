@@ -85,7 +85,11 @@ describe('smart_recall: voller Text und ehrliche Kopfzeile', () => {
   });
 
   it('eine ueberlange Lektion endet sichtbar gekappt, nicht still', async () => {
-    const ausgabe = await abruf();
+    // Die Lektion muss BELEGT sein (ein Treffer ohne Beleg verschwindet seit dem Rauschfilter
+    // aus der Liste); darum eine Frage, die ihre Woerter trifft.
+    const ausgabe = String(await handleBrainTool('smart_recall', {
+      instance_id: 'v1', query: 'Sehr langer Bericht ueber den Einleseweg',
+    }, getConn, noopApiFetch));
     expect(ausgabe).not.toContain('ENDE-DES-RIESEN');
     const zeile = ausgabe.split('\n').find((z) => z.startsWith('> Sehr langer Bericht')) ?? '';
     expect(zeile).toMatch(/…$/);

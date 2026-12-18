@@ -30,6 +30,8 @@ import { hermesYamlSchnipsel } from '../hermes.js';
 import { sitzungsKennung, startmarkenSchluessel, gehoertDieserSitzung } from '../sitzungs-kennung.js';
 import { ersparteMinuten, istStarterLektion, zaehltAlsErsparnis } from '../wertbeitrag.js';
 import { lessonPreviewLines, trimTo, type PreviewLesson } from '../lesson-preview.js';
+import { aktiveRegelnZeilen, istKritischeRegel, markiereRegelBlock } from '../aktive-regeln.js';
+import { filtereRecallRauschen, rauschFuss } from '../recall-rauschen.js';
 import { normalisiereZeit, zaehleZeitangaben } from '../zeit-normalisieren.js';
 import { abstentionSatz, alterssatzFuerBelegte, beurteileTreffer, istBelegt } from '../abstention.js';
 import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR } from '../aussetzer.js';
@@ -4166,6 +4168,15 @@ async function handleBrainToolInner(
         return lines.join('\n');
       }
 
+      // Rauschen aus der Anzeige (recall-rauschen.ts): Treffer ohne Beleg ("BM25: 0.00", "no evidence")
+      // verschwinden, sobald mindestens ein belegter da ist. Rangfolge unberuehrt.
+      const rauschFussZeile = (() => {
+        const e = filtereRecallRauschen(hybridResults);
+        if (e.behalten.length === hybridResults.length) return '';
+        hybridResults.splice(0, hybridResults.length, ...e.behalten);
+        return rauschFuss(e);
+      })();
+
       // Der dritte Ausgang (Fellegi & Sunter 1969): ein knapper Sieg im
       // Topf ist ein Ratespiel, kein Befund. Die Treffer bleiben sichtbar
       // — der Satz davor nimmt ihnen nur die falsche Autoritaet.
@@ -4367,6 +4378,8 @@ async function handleBrainToolInner(
             lines.push('');
           }
         }
+
+        if (rauschFussZeile) lines.push(rauschFussZeile, '');
 
         // ── Depth-gate footer: the top hit stayed, the tail is withheld ────────
         // Only speak when something was actually held back — announcing
@@ -4709,6 +4722,14 @@ async function handleBrainToolInner(
       const regelThemen = new Set(regelBlock.themen);
       // Fristen ganz oben, unabhaengig vom Fokus (02.12.2026).
       lines.push(...fristZeilen(lessons as unknown as FristLektion[]));
+      // Kritische rule:*-Lektionen: eigener, ungekuerzter Block (aktive-regeln.ts); sie stehen
+      // danach in keiner gekuerzten Liste mehr. gezeigt wird weiter unten angelegt, daher merken wir uns die Themen.
+      const kritischeRegelThemen = new Set<string>();
+      {
+        const regelLektionen = (lessons as Lesson[]).filter(istKritischeRegel);
+        lines.push(...markiereRegelBlock(aktiveRegelnZeilen(regelLektionen)));
+        for (const r of regelLektionen) kritischeRegelThemen.add(r.topic);
+      }
       lines.push(...postfachZeile(briefingPost, absenderAusClient(clientName())));
       if (streakMessage) lines.push(streakMessage, '');
       lines.push(...await vorRaum);
@@ -4814,8 +4835,9 @@ async function handleBrainToolInner(
       // gleiche Themen. Die Abschnitte tragen ihre Themen hier ein; spaetere
       // ueberspringen, was schon dasteht. Die Fokus-Treffer zaehlen von Anfang
       // an als gezeigt — sie stehen unter "Relevant for", nicht anderswo.
-      const relevanteAnzeige = focusLessons.filter(l => !regelThemen.has(l.topic)).slice(0, 4);
-      const gezeigt = new Set<string>([...relevanteAnzeige.map(l => l.topic), ...regelThemen]);
+      // Regel-Themen stehen schon oben (Active Critical Rules bzw. Regelblock): nie noch einmal gekuerzt.
+      const relevanteAnzeige = focusLessons.filter(l => !kritischeRegelThemen.has(l.topic) && !regelThemen.has(l.topic)).slice(0, 4);
+      const gezeigt = new Set<string>([...relevanteAnzeige.map(l => l.topic), ...kritischeRegelThemen, ...regelThemen]);
 
       // ── Team-virality: first-team-briefing wow moment ────────────────────
       // When a user joins a team brain (has team lessons from colleagues but

@@ -17,6 +17,7 @@
 
 import { rahmeEin } from './einblendung-rahmen.js';
 import { zerlegeNachVertrauen } from './firmenregeln.js';
+import { REGEL_RAHMEN_HINWEIS, zerlegeNachRegelBlock } from './aktive-regeln.js';
 
 /** Werkzeuge, deren Antwort Text aus dem Brain wiedergibt. */
 export const GERAHMTE_WERKZEUGE: ReadonlySet<string> = new Set([
@@ -59,12 +60,19 @@ export function rahmeAntwort(werkzeug: string, text: string): string {
   // er ist eine Anweisung des Admins, keine gespeicherte Notiz. Nur Stuecke mit der
   // prozesseigenen Marke gelten so; alles andere wird wie bisher gerahmt.
   const teile = zerlegeNachVertrauen(text);
+  // Gespeicherte kritische Regeln (aktive-regeln.ts): eigener, benannter Rahmen, vollstaendig,
+  // getrennt von den Admin-Regeln (vertraut) und vom uebrigen Gedaechtnis (Daten).
+  const rahme = (stueck: string): string =>
+    zerlegeNachRegelBlock(stueck)
+      .map((t) => (t.regeln ? rahmeEin(t.text, REGEL_RAHMEN_HINWEIS) : rahmeEin(t.text)))
+      .filter(Boolean)
+      .join('\n\n');
   if (teile.some((t) => t.vertraut)) {
     return teile
-      .map((t) => (t.vertraut ? t.text : rahmeEin(t.text)))
+      .map((t) => (t.vertraut ? t.text : rahme(t.text)))
       .filter(Boolean)
       .join('\n\n');
   }
-  const gerahmt = rahmeEin(text);
+  const gerahmt = rahme(text);
   return gerahmt || text;
 }
