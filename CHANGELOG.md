@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.67] - 2026-12-19 - *"The one-command way in, on npm."*
+
+Release of the conversion fixes merged in #1767.
+
+- `login` is a new alias of `autopilot` in the CLI, so `npx @cachly-dev/mcp-server@latest login` sets everything up in one command.
+- The `unknown_key` rejection names that one-command way instead of leaving the user at a dead end.
+- Instant test: the "claim your instance" hint appears from the 20th call, then every 25th, instead of once per process from the 15th.
+
 ## [0.14.63] - 2026-12-17 - *"One repo, three plugin stores, five languages."*
 
 The Cursor and Codex plugin manifests join the Claude Code one, and the README speaks German, Japanese, Korean and Chinese.
