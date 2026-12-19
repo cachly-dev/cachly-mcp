@@ -61,6 +61,20 @@ All `POST` routes need `Authorization: Bearer <AML_MEMORY_KEY>`.
   `CACHLY_LESER=off` switches it off, for example for runs that should use
   public models only.
 - `delete` empties the user's database and frees it for reuse.
+- `AML_CORTEX=an` adds the `cortex-rs` v2 engine as a second channel (`cortex.mjs`).
+  The service starts `cortex-rsd` on a private socket (`CORTEX_RSD_BIN`, default
+  `cortex-rs/target/release/cortex-rsd`; or `AML_CORTEX_SOCKET` for a running one)
+  with preference extraction on. Every `add` mirrors its records into a namespace of
+  that `user_id` (same ids as the lessons; `caused_by` = previous record of the user).
+  Every `search` asks cortex with `pref_channel` and `user_channel` and merges both
+  lists by weighted reciprocal-rank fusion (`AML_CORTEX_GEWICHT`, default 0.5 for the
+  cortex list). A record that cortex reports as superseded by a later contrary
+  preference gives its place to the successor. If cortex fails or misses
+  `AML_CORTEX_ZEIT_MS` (300), the search returns the `smart_recall` result alone.
+  `delete` also drops the namespace. Off by default, so earlier runs stay
+  reproducible. What each lever does was measured on retrieval only, with a
+  dev/test split: `cortex-rs/realbench/results/omnimem-ablation.md`. The fused
+  end-to-end effect on the OmniMemEval columns is **not** measured yet.
 
 ## Run it
 
@@ -90,6 +104,10 @@ node_modules/.bin/tsx aml-service/dienst.mjs
 | `AML_ZEITORDNUNG` | `an` | `an`: search results oldest first, response carries `"ordnung": "zeit"`. `aus`: ranking order. |
 | `AML_STUECKE` | `zeit` | `zeit`: messages with the same timestamp packed into records of up to 1,500 characters, no role. `nachricht`: one record per message, role in front. `nutzer`: `zeit` plus every user message as its own record, dropped from a search when its `zeit` record is already there. Any other value stops the service at start. |
 | `AML_MARKE` | `tag` | `tag`: `[session of 26 May 2023]` in front of each record. `uhrzeit`: `[2023-05-26 01:08 · #273]`, UTC time and running number. Any other value stops the service at start. |
+| `AML_CORTEX` | `aus` | `an`: second channel through `cortex-rsd` (see above). |
+| `AML_CORTEX_GEWICHT` | `0.5` | Weight of the cortex list in the fusion (smart_recall = 1). |
+| `AML_CORTEX_KETTE` | `0` | `chain_expand` for the best N cortex hits (dev: no gain, so off). |
+| `AML_CORTEX_ZEIT_MS` | `300` | Time limit of one cortex search. |
 | `CACHLY_EMBED_TIMEOUT_MS` | `30000` | Time limit of one embedding call; raise it on a slow CPU host. |
 | `CACHLY_LESER` | on | `off` (or `0`, `false`) switches the reranker off. |
 | `CACHLY_LESER_ZEITLIMIT_MS` | `2500` | Time limit of one reranker call (1 to 120000). |
@@ -120,3 +138,13 @@ node --test aml-service/nutzer.test.mjs
 Runs the service with `AML_STUECKE=nutzer` and `AML_MARKE=uhrzeit` against
 Valkey and the embedding stub: no sentence twice, a user record found on its
 own, time and numbers in the marker, no duplicates on a repeated add.
+
+```bash
+(cd ../../cortex-rs && cargo build --release -p cortex-engine)
+node --test aml-service/cortex.test.mjs
+```
+
+The cortex channel: fusion and revision rules without a daemon, then the real
+`cortex-rsd` (belief revision, preference channel across a word gap, isolation,
+`drop_ns`, determinism, failure), then the service with `AML_CORTEX=an` against
+Valkey and the embedding stub. Without the binary the last two parts are skipped.

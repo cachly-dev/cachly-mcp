@@ -3,10 +3,12 @@
 // Start (aus sdk/mcp):  AML_MEMORY_KEY=... node_modules/.bin/tsx aml-service/dienst.mjs
 // Umgebung: AML_MEMORY_KEY (Pflicht), AML_PORT (8780), AML_REDIS_URL (redis://127.0.0.1:6391), AML_MAX_ADD (16),
 //   AML_AUFFUELLEN (aus), AML_ADD_ZEIT_MS (1500000), AML_VEKTOR_STILL_MS (300000), AML_MAX_DB (16384), AML_INSTANZ_ID,
-//   AML_ZEITORDNUNG (an), AML_STUECKE (zeit), AML_MARKE (tag)
+//   AML_ZEITORDNUNG (an), AML_STUECKE (zeit), AML_MARKE (tag),
+//   AML_CORTEX (aus), AML_CORTEX_GEWICHT (0.5), AML_CORTEX_KETTE (0), AML_CORTEX_ZEIT_MS (300), CORTEX_RSD_BIN, AML_CORTEX_SOCKET
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Redis, ladeBrain, keinApi, stuecke, vektorenAbwarten, lektionsText, uhrzeitMarke, mitMarke } from './kern.mjs';
+import { starteCortex, namensraum, alsErinnerungen, fusioniere, ersetzungen } from './cortex.mjs';
 
 // Der ganze Dienst rechnet in UTC. Die Sitzungsmarke ("[session of 11 April 2023]") liest den Zeitstempel in
 // UTC; die Ergaenzung hinter "today"/"yesterday" (zeit-normalisieren.ts) las ihn in der Ortszeit des Rechners.
@@ -29,6 +31,14 @@ const STUECKE = (process.env.AML_STUECKE ?? 'zeit').toLowerCase();
 // Marke vor jedem Eintrag: 'tag' (Standard, "[session of 11 April 2023]") oder 'uhrzeit'
 // ("[2023-04-11 09:30 · #12]", Weltzeit und laufende Einlese-Nummer je Nutzer).
 const MARKE = (process.env.AML_MARKE ?? 'tag').toLowerCase();
+// cortex-rs v2 als zweiter Kanal (cortex.mjs). Standard aus: ohne AML_CORTEX=an aendert sich nichts.
+const CORTEX_AN = /^(1|an|ja|true|on)$/i.test(process.env.AML_CORTEX ?? '');
+// Gewicht der cortex-Liste in der RRF gegen smart_recall. 0,5 = cortex ergaenzt, verdraengt die Spitze
+// der dichten Suche aber selten. NICHT end-to-end gemessen (dafuer braucht es den OmniMemEval-Lauf).
+const CORTEX_GEWICHT = Number(process.env.AML_CORTEX_GEWICHT ?? 0.5);
+// Kettenerweiterung (caused_by) fuer die besten N cortex-Treffer; 0 = aus (Dev-Ablation LongMemEval).
+const CORTEX_KETTE = Number(process.env.AML_CORTEX_KETTE ?? 0);
+const CORTEX_ZEIT_MS = Number(process.env.AML_CORTEX_ZEIT_MS ?? 300);
 const ADD_ZEIT_MS = Number(process.env.AML_ADD_ZEIT_MS ?? 1_500_000);
 const STILL_MS = Number(process.env.AML_VEKTOR_STILL_MS ?? 300_000);
 const MAX_DB = Number(process.env.AML_MAX_DB ?? 16384);
@@ -41,6 +51,8 @@ if (MARKE !== 'tag' && MARKE !== 'uhrzeit') { console.error('AML_MARKE muss tag 
 if (!/^redis:\/\/(127\.0\.0\.1|localhost)[:/]/.test(REDIS_URL)) { console.error('AML_REDIS_URL muss auf 127.0.0.1 zeigen'); process.exit(2); }
 
 const brainTool = await ladeBrain();
+const cortex = CORTEX_AN ? await starteCortex({ zeitlimitMs: Math.max(CORTEX_ZEIT_MS, 5000) }) : null;
+if (cortex) { const stop = () => cortex.stop(); process.on('exit', stop); for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(0); }); }
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const kurz = (u) => (u.length > 14 ? `${u.slice(0, 6)}..${sha(u).slice(0, 6)}` : u);
 class Fehler extends Error { constructor(status, reason) { super(reason); this.status = status; this.reason = reason; } }
@@ -134,7 +146,42 @@ async function platz() { if (laeuft < MAX_ADD) { laeuft++; return; } await new P
 function frei() { const n = warte.shift(); if (n) n(); else laeuft--; }
 
 const imFlug = new Map(); // user|request_id -> Promise
-const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0 };
+const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0 };
+
+/** Stuecke eines Add zusaetzlich in den cortex-Namensraum des Nutzers. Fehler kosten nur den zweiten Kanal. */
+async function cortexIngest(redis, userId, sessionId, liste, themen) {
+  if (!cortex) return;
+  try {
+    const vorher = await redis.get('aml:cortex:letzt');
+    const { erinnerungen, letzt } = alsErinnerungen(liste, themen, { vorher, sitzung: sessionId });
+    const ns = namensraum(userId);
+    await cortex.client.rufe({ op: 'ingest', ns, memories: erinnerungen });
+    await cortex.client.rufe({ op: 'commit', ns });
+    if (letzt) await redis.set('aml:cortex:letzt', letzt);
+    zaehler.cortex_ingest += erinnerungen.length;
+  } catch (e) {
+    zaehler.cortex_fehler++;
+    console.log(`cortex ingest FEHLER ${String(e.message).slice(0, 80)}`);
+  }
+}
+
+/** cortex-Treffer und Ersetzungen; bei Ausfall oder Zeitgrenze leer (dann gilt smart_recall allein). */
+async function cortexSuche(userId, query, k) {
+  if (!cortex) return null;
+  try {
+    const r = await cortex.client.rufe({
+      op: 'query', ns: namensraum(userId),
+      // Weiche wie in der Ablation: Empfehlungsfrage -> pref_channel (PersonaMem), sonst user_channel
+      // (LongMemEval); beide zusammen verschlechterten PersonaMem. Kein `now`: in
+      // LongMemEval-S liegen 66 Beleg-Sitzungen nach dem Fragedatum, der kausale Horizont wuerde sie verwerfen.
+      query: { text: query, k: Math.min(50, Math.max(1, k)), pref_channel: true, pref_intent_only: true, user_channel: true, chain_expand: CORTEX_KETTE, recency_weight: 0 },
+    }, { zeitlimitMs: CORTEX_ZEIT_MS });
+    return { ids: r.answer.hits.map((h) => h.id), ersetzt: ersetzungen(r.answer) };
+  } catch (e) {
+    zaehler.cortex_fehler++;
+    return null;
+  }
+}
 
 async function schreibe(req) {
   const db = await dbFuer(req.user_id, true);
@@ -174,6 +221,7 @@ async function schreibe(req) {
       }
       throw letzter;
     }));
+    await cortexIngest(redis, req.user_id, req.session_id, liste, themen);
     const { luecken } = await vektorenAbwarten(redis, { stillMs: STILL_MS, frist });
     if (luecken.length) throw new Fehler(503, `Vektoren noch nicht vollstaendig (${luecken.join(', ')}); bitte wiederholen`);
     await redis.set(doneKey, '1');
@@ -211,10 +259,18 @@ async function search(req) {
   if (db === null) return { data: [] };
   return mitDb(db, async (redis) => {
     // top_k reicht als limit durch; smart_recall deckelt bei 20 (recall-tiefe.ts, TIEFE_HOECHSTENS).
-    const ausgabe = String(await brainTool('smart_recall', { instance_id: INSTANZ_ID, query: req.query, limit: req.top_k }, async () => redis, keinApi));
+    const [roh0, zweit] = await Promise.all([
+      brainTool('smart_recall', { instance_id: INSTANZ_ID, query: req.query, limit: req.top_k }, async () => redis, keinApi),
+      cortexSuche(req.user_id, req.query, req.top_k),
+    ]);
+    const ausgabe = String(roh0);
     const gesehen = new Set(); const themen = [];
     for (const m of ausgabe.matchAll(/(aml:[0-9a-f]{24})/g)) if (!gesehen.has(m[1])) { gesehen.add(m[1]); themen.push(m[1]); }
-    let treffer = themen.slice(0, req.top_k);
+    // AML_CORTEX=an: RRF mit den cortex-Treffern; von Schicht 2 ueberholte Eintraege weichen ihrem Nachfolger.
+    let treffer = zweit
+      ? fusioniere(themen, zweit.ids, { gewicht: CORTEX_GEWICHT, k: req.top_k, ersetzt: zweit.ersetzt })
+      : themen.slice(0, req.top_k);
+    if (zweit) zaehler.cortex_treffer += treffer.filter((t) => !gesehen.has(t)).length;
     // AML_STUECKE=nutzer: ein Nutzer-Eintrag faellt weg, wenn das Stueck mit derselben Nachricht schon da
     // ist. Das Stueck bleibt: es traegt den Satz und das Gespraech drumherum.
     if (STUECKE === 'nutzer' && treffer.length > 1) {
@@ -259,6 +315,7 @@ async function loesche(req) {
   await wurzel.hdel('aml:dbmap', req.user_id);
   await mitDb(db, (redis) => redis.flushdb());
   verbindungVergessen(db);
+  if (cortex) await cortex.client.rufe({ op: 'drop_ns', ns: namensraum(req.user_id) }).catch(() => { zaehler.cortex_fehler++; });
   await wurzel.sadd(DB_FREI, db);
   zaehler.delete++;
   console.log(`delete user=${kurz(req.user_id)} db=${db}`);
@@ -283,7 +340,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const pfad = (req.url ?? '').split('?')[0];
     if (req.method === 'GET' && pfad === '/health') return antwort(200, { status: 'ok' });
-    if (req.method === 'GET' && pfad === '/stat' && berechtigt(req)) return antwort(200, { ...zaehler, laeuft, wartend: warte.length, im_flug: imFlug.size, verbindungen: pool.size, auffuellen: AUFFUELLEN });
+    if (req.method === 'GET' && pfad === '/stat' && berechtigt(req)) return antwort(200, { ...zaehler, laeuft, wartend: warte.length, im_flug: imFlug.size, verbindungen: pool.size, auffuellen: AUFFUELLEN, cortex: CORTEX_AN });
     if (!(req.method === 'POST' && ['/v1/memory/add', '/v1/memory/search', '/v1/memory/delete'].includes(pfad))) return antwort(404, { detail: { reason: 'nicht gefunden' } });
     if (!berechtigt(req)) return antwort(401, { detail: { reason: 'Schluessel fehlt oder ist falsch' } });
     const body = await lesen(req);
@@ -297,4 +354,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0; server.headersTimeout = 0; server.timeout = 0; server.keepAliveTimeout = 120_000;
-server.listen(PORT, HOST, () => console.log(`AML-Dienst lauscht auf ${HOST}:${PORT}, Valkey ${REDIS_URL}, max_add=${MAX_ADD}, auffuellen=${AUFFUELLEN}, stuecke=${STUECKE}`));
+server.listen(PORT, HOST, () => console.log(`AML-Dienst lauscht auf ${HOST}:${PORT}, Valkey ${REDIS_URL}, max_add=${MAX_ADD}, auffuellen=${AUFFUELLEN}, stuecke=${STUECKE}, cortex=${CORTEX_AN ? `an (gewicht ${CORTEX_GEWICHT}, kette ${CORTEX_KETTE}, ${cortex.socket})` : 'aus'}`));
