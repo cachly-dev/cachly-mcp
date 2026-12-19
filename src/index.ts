@@ -4673,6 +4673,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('digest', 'What your Brain learned this week');
   console.log('  \x1b[1mSet up:\x1b[0m');
   zeile('demo', 'Try it first (no account)');
+  zeile('login', 'Sign in again / fix a rejected key (same as autopilot)');
   zeile('setup', 'Interactive setup (pick editors)');
   zeile('init', 'Write the config for one editor (flags)');
   zeile('claim', 'Keep a test Brain in your own account');
@@ -5555,7 +5556,9 @@ if (process.argv[2] === 'claim') {
   process.exit(0);
 }
 
-const _isAutopilotCli = process.argv[2] === 'autopilot';
+// `login` ist derselbe Weg wie autopilot (Anmeldung, Brain, Editor-Configs): der kuerzeste Befehl
+// fuer abgewiesene Schluessel (unknown_key, 19.12.2026: 69 Abweisungen in 7 Tagen).
+const _isAutopilotCli = process.argv[2] === 'autopilot' || process.argv[2] === 'login';
 // 'autosetup' is the canonical alias; 'setup' kept for backwards compat.
 if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopilotCli) {
   const { readFile } = await import('node:fs/promises');
@@ -6692,7 +6695,7 @@ if (!JWT) {
 //   • Editor as an MCP stdio server (non-TTY)  → ONE stderr hint, then KEEP RUNNING
 //     so tools/list works and the first tool call starts the browser sign-in.
 // Skip entirely for CLI subcommands that intentionally run without credentials.
-const _cliNoAuthCommands = ['demo', 'share', 'publish', 'health', 'autosetup', 'setup', 'autopilot', 'init', 'digest', 'invite', 'refer', 'badge', 'join', 'upgrade', 'bench', 'tool-specs', 'openapi', 'ambient-credit', 'ambient-stats', 'doctor', 'uninstall'];
+const _cliNoAuthCommands = ['demo', 'share', 'publish', 'health', 'autosetup', 'setup', 'autopilot', 'login', 'init', 'digest', 'invite', 'refer', 'badge', 'join', 'upgrade', 'bench', 'tool-specs', 'openapi', 'ambient-credit', 'ambient-stats', 'doctor', 'uninstall'];
 if (!JWT && !_cliNoAuthCommands.includes(process.argv[2] ?? '')) {
   const runningInTerminal = !process.argv[2] && process.stdout.isTTY === true && _isMain;
   if (runningInTerminal) {

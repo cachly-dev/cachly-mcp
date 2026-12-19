@@ -2,12 +2,12 @@
 // Nur Texte und reine Entscheidungen, damit sie ohne Netz pruefbar sind (konto-bruecke.test.ts).
 //
 // Adressen: https://cachly.dev/instances ist die Uebersicht im Web. /dashboard gibt es
-// dort nicht (404, geprueft 12.12.2026). Einen Befehl `login` gibt es nicht: angemeldet
-// wird mit `autopilot`, ein Test-Brain uebernimmt nur `claim` (uebernahme.ts).
+// dort nicht (404, geprueft 12.12.2026). `login` ist seit 19.12.2026 ein Alias von
+// `autopilot` (index.ts); ein Test-Brain uebernimmt nur `claim` (uebernahme.ts).
 
 import { istTrialSchluessel } from './stack-erkennung.js';
 
-export const ANMELDE_BEFEHL = 'npx @cachly-dev/mcp-server@latest autopilot';
+export const ANMELDE_BEFEHL = 'npx @cachly-dev/mcp-server@latest login';
 export const UEBERNAHME_BEFEHL = 'npx @cachly-dev/mcp-server@latest claim';
 export const KONTO_ADRESSE = 'https://cachly.dev/instances';
 

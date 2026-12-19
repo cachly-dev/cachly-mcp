@@ -3,7 +3,7 @@
 // keinen klickbaren Link.
 import { describe, it, expect } from 'vitest';
 import { upgradeNudge } from '../upgrade-nudge.js';
-import { claimErinnerung, CLAIM_AB_ABRUFEN } from '../claim-erinnerung.js';
+import { claimErinnerung, CLAIM_AB_ABRUFEN, CLAIM_ALLE_ABRUFE } from '../claim-erinnerung.js';
 
 const TEST_KEY = 'cky_trial_abc';
 
@@ -17,22 +17,26 @@ describe('Kontingent-Hinweis', () => {
 describe('Claim-Erinnerung in smart_recall', () => {
   const neu = () => new Set<string>();
 
-  it('erst ab 15 Abrufen', () => {
-    expect(CLAIM_AB_ABRUFEN).toBe(15);
-    expect(claimErinnerung(TEST_KEY, 14, 'i1', neu())).toBe('');
-    expect(claimErinnerung(TEST_KEY, 15, 'i1', neu())).not.toBe('');
+  it('erst ab 20 Abrufen, danach nur alle 25', () => {
+    expect(CLAIM_AB_ABRUFEN).toBe(20);
+    expect(CLAIM_ALLE_ABRUFE).toBe(25);
+    expect(claimErinnerung(TEST_KEY, 19, 'i1', neu())).toBe('');
+    expect(claimErinnerung(TEST_KEY, 20, 'i1', neu())).not.toBe('');
+    for (const n of [21, 30, 44, 46, 69]) expect(claimErinnerung(TEST_KEY, n, 'i1', neu())).toBe('');
+    for (const n of [45, 70, 395]) expect(claimErinnerung(TEST_KEY, n, 'i1', neu())).not.toBe('');
   });
 
   it('nur fuer Test-Schluessel, nie fuer bestehende Konten', () => {
-    expect(claimErinnerung('cky_live_abc', 99, 'i1', neu())).toBe('');
-    expect(claimErinnerung(undefined, 99, 'i1', neu())).toBe('');
+    expect(claimErinnerung('cky_live_abc', 45, 'i1', neu())).toBe('');
+    expect(claimErinnerung(undefined, 45, 'i1', neu())).toBe('');
   });
 
-  it('einmal je Prozess und Brain', () => {
+  it('je Prozess, Brain und Zaehlerstand hoechstens einmal', () => {
     const gezeigt = neu();
     expect(claimErinnerung(TEST_KEY, 20, 'i1', gezeigt)).not.toBe('');
-    expect(claimErinnerung(TEST_KEY, 21, 'i1', gezeigt)).toBe('');
+    expect(claimErinnerung(TEST_KEY, 20, 'i1', gezeigt)).toBe('');
     expect(claimErinnerung(TEST_KEY, 20, 'i2', gezeigt)).not.toBe('');
+    expect(claimErinnerung(TEST_KEY, 45, 'i1', gezeigt)).not.toBe('');
   });
 
   it('nennt Befehl, Nutzen und klickbaren Link, ohne Preiszahl und Gedankenstrich', () => {

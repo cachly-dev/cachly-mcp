@@ -23,7 +23,7 @@ const fehlerVon = (status: number, reason?: string, gehostet = false): string =>
 };
 
 describe('abgewiesener Schluessel: Abhilfe zum Kopieren', () => {
-  it.each(['unknown_key', 'revoked', 'expired', 'trial_claimed', undefined])('401 %s nennt autopilot und die Web-Uebersicht', (reason) => {
+  it.each(['unknown_key', 'revoked', 'expired', 'trial_claimed', undefined])('401 %s nennt login und die Web-Uebersicht', (reason) => {
     const text = fehlerVon(401, reason);
     expect(text).toContain('Authentication failed (401): server sentence');
     expect(text).toContain(ANMELDE_BEFEHL);

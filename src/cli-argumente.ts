@@ -5,7 +5,7 @@
 export const BEKANNTE_BEFEHLE: readonly string[] = [
   'ambient-auffrischen', 'ambient-credit', 'ambient-recall', 'ambient-stats', 'autopilot', 'autosetup',
   'badge', 'bench', 'claim', 'cls-ingest', 'demo', 'digest', 'doctor', 'export', 'health', 'index', 'init',
-  'import-docs', 'invite', 'join', 'learn-git', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'startwissen-import', 'status',
+  'import-docs', 'invite', 'join', 'learn-git', 'login', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'startwissen-import', 'status',
   'tool-specs', 'uninstall', 'unindex', 'upgrade',
 ];
 
@@ -128,6 +128,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   'ambient-recall': ['Internal: prompt hook, prints matching lessons for the editor.'],
   'ambient-stats': ['Shows the local hook ledger.'],
   autopilot: ['[--instance-id <id>] [--api-url <url>] [--pair <code>] [--editor opencode|hermes] [--no-skill]', 'One-step setup: signs in, picks a Brain and writes your editor configs.'],
+  login: ['[--instance-id <id>] [--api-url <url>] [--pair <code>]', 'Sign in again and repair a rejected key (same as autopilot).'],
   autosetup: ['[--instance-id <id>] [--api-url <url>] [--yes]', 'Guided setup: signs in, picks a Brain and writes your editor configs.'],
   badge: ['Prints a README badge for your Brain.'],
   bench: ['[<corpus path>] [--json]', 'Runs the local search benchmark.'],
