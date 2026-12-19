@@ -8,8 +8,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rahmeEin, entschaerfe, RAHMEN_ETIKETT, RAHMEN_HINWEIS } from '../einblendung-rahmen.js';
 import { promptKontext, sitzungsKontext, type EinblendLektion } from '../einblendung.js';
 
@@ -121,5 +122,33 @@ describe('der abhaengigkeitsfreie Hook nutzt denselben Rahmen', () => {
     const lib = resolve(__dirname, '..', '..', '..', '..', 'tools', 'ambient-recall', 'lib.mjs');
     const hook = await import(pathToFileURL(lib).href);
     expect(hook.rahmeEin(GIFT)).toBe(rahmeEin(GIFT));
+  });
+});
+
+
+// RT-2/RT-3: dieselben Faelle gelten fuer Go (api/internal/firmenregeln/block_test.go) und hier.
+// Die Datei ist die gemeinsame Wahrheit: wer den Wortlaut aendert, aendert ihn in beiden.
+describe('entschaerfe: gemeinsame Faelle mit Go', () => {
+  const datei = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    '..', '..', '..', '..', 'api', 'internal', 'firmenregeln', 'testdata', 'entschaerfe-faelle.json',
+  );
+  const faelle = JSON.parse(readFileSync(datei, 'utf8')) as { name: string; input: string; expect: string }[];
+
+  it('die Datei ist da und nicht leer', () => {
+    expect(faelle.length).toBeGreaterThanOrEqual(10);
+  });
+
+  for (const f of faelle) {
+    it(f.name, () => {
+      expect(entschaerfe(f.input)).toBe(f.expect);
+    });
+  }
+
+  it('ist idempotent', () => {
+    for (const f of faelle) {
+      const einmal = entschaerfe(f.input);
+      expect(entschaerfe(einmal), f.name).toBe(einmal);
+    }
   });
 });
