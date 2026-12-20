@@ -3534,6 +3534,34 @@ if (process.argv[2] === 'okf') {
   }));
 }
 
+// ── CLI: cachly-mcp consolidate [--apply | --undo <lauf>] ─────────────────────────
+// Opt-in Modul `consolidation` (plugins/consolidation). Standard ist Dry-Run.
+// Kein MCP-Werkzeug: das Werkzeug-Schema bleibt, wie es ist.
+
+if (process.argv[2] === 'consolidate') {
+  const instanceId = cliInstanz();
+  const { konsolidiereKommando } = await import('./plugins/consolidation/cli.js');
+  process.exit(await konsolidiereKommando(process.argv.slice(3), {
+    env: process.env,
+    redis: async () => {
+      if (!instanceId) throw new Error('no Brain instance found (CACHLY_BRAIN_INSTANCE_ID or ~/.cachly/credentials.json)');
+      return (await getConnection(instanceId)) as never;
+    },
+    aehnlich: async (redis) => {
+      const { Vektorbestand } = await import('./bedeutung.js');
+      const { doppelPaare } = await import('./doppel-kandidat.js');
+      const { ladeLektionen } = await import('./plugins/consolidation/index.js');
+      const vektoren = new Vektorbestand(0);
+      await vektoren.aktualisiere(redis as never).catch(() => { /* ohne Vektoren keine Paare */ });
+      const lektionen = await ladeLektionen(redis);
+      return doppelPaare(lektionen.flatMap((l) => {
+        const vektor = vektoren.rohvektor(l.topic);
+        return vektor ? [{ lektion: l as never, vektor }] : [];
+      })).map((d) => ({ neu: d.neu, alt: d.alt, naehe: d.naehe }));
+    },
+  }));
+}
+
 // ── CLI: cachly-mcp skills sync ───────────────────────────────────────────────────
 // Usage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR]
 //        [--dry-run] [--check] [--min-lessons N] [--max-lessons N]

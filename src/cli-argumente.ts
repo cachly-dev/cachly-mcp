@@ -4,7 +4,7 @@
 /** Jeder Befehl, den index.ts als process.argv[2] kennt. */
 export const BEKANNTE_BEFEHLE: readonly string[] = [
   'ambient-auffrischen', 'ambient-credit', 'ambient-recall', 'ambient-stats', 'autopilot', 'autosetup',
-  'badge', 'bench', 'claim', 'cls-ingest', 'demo', 'digest', 'doctor', 'export', 'health', 'index', 'init',
+  'badge', 'bench', 'claim', 'cls-ingest', 'consolidate', 'demo', 'digest', 'doctor', 'export', 'health', 'index', 'init',
   'import-docs', 'invite', 'join', 'learn-git', 'login', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'startwissen-import', 'status',
   'tool-specs', 'uninstall', 'unindex', 'upgrade',
 ];
@@ -134,6 +134,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   bench: ['[<corpus path>] [--json]', 'Runs the local search benchmark.'],
   claim: ['[--key <cky_trial_...>]', 'Moves a test Brain into your own account (browser sign-in).'],
   'cls-ingest': ["'<json>'", 'Internal: called by the git post-commit hook.'],
+  consolidate: ['[--apply | --undo <run-id>] [--vectors] [--json]', 'Opt-in (CACHLY_PLUGINS=consolidation): closes superseded lessons by valid_to. Dry run by default, reversible.'],
   demo: ['Shows what cachly does, without an account.'],
   digest: ['[--instance-id <id>]', 'Weekly summary of what your AI learned.'],
   doctor: ['[--instance-id <id>]', 'Checks the setup: key, API, instance, hooks.'],
