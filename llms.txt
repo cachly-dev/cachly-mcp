@@ -30,6 +30,30 @@ This command: authenticates via OAuth device flow (one browser click), auto-dete
 
 Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card. Data is stored in Nuremberg, Germany.
 
+## Set up per client
+
+One command configures every detected editor: `npx @cachly-dev/mcp-server@latest autopilot` (signs in once in the browser, writes the MCP entry and the rule file, adds hooks). No key is written into project files; it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`.
+
+- Claude Code: `autopilot` writes `.mcp.json`. Start `claude`; the first tool call shows the briefing.
+- Cursor: `autopilot` writes `.cursor/mcp.json` and `.cursor/hooks.json`. Restart Cursor once.
+- Google Antigravity: `agy mcp add cachly npx -y @cachly-dev/mcp-server@latest`, or `autopilot` (also writes `.agents/mcp_config.json`, `.agents/hooks.json`, `AGENTS.md`).
+- Codex CLI: `autopilot` writes `.codex/config.toml` and `.codex/hooks.json`. Trust the folder, confirm the hook once in `/hooks`.
+- Windsurf: `autopilot` writes `~/.codeium/windsurf/mcp_config.json`. Restart Windsurf.
+- HTTP/API (no install): remote MCP at https://mcp.cachly.dev/mcp. `tools/list` works without a key; tool calls need `Authorization: Bearer <key>`.
+- Skills for the repo: `npx @cachly-dev/mcp-server@latest skills sync` (`--target agents` for Antigravity and Codex).
+- Check it worked: ask the assistant to call `smart_recall` with a short question; an empty Brain answers that nothing is stored yet.
+
+## Documentation
+
+Task-oriented pages (each page has a "Copy page as Markdown" button):
+
+- Quickstart and live `smart_recall` demo with example data: https://cachly.dev/docs
+- Connect your client: https://cachly.dev/docs/clients
+- Team and integrations (GitHub Action, Confluence, Jira, Linear; Matrix and Slack are not available yet): https://cachly.dev/docs/team-integrations
+- Skills and rules: https://cachly.dev/docs/skills-and-rules
+- All tools: https://cachly.dev/docs/tools
+- Data protection and security: https://cachly.dev/docs/security
+
 ## Supported editors
 
 Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, Hermes Agent, JetBrains IDEs, Obsidian
