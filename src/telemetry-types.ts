@@ -31,6 +31,14 @@ export type FunnelEventName =
   | 'device_flow_completed'
   | 'device_flow_failed'
   /**
+   * Gesendet von der Webseite /device (web/lib/onboarding-melden.ts), nicht
+   * vom MCP-Server: die Seite wurde geoeffnet bzw. der Mensch musste sich vor
+   * der Freigabe erst anmelden. Bis 19.12.2026 nur in Plausible; erst in
+   * mcp_events stehen sie neben device_flow_started und _completed.
+   */
+  | 'device_page_viewed'
+  | 'device_signin_required'
+  /**
    * Der Browser liess sich nicht oeffnen — mit Fehlercode im Feld `reason`.
    *
    * Gemessen am 23.08.2026: zwischen dem 23.06. und 14.08. wurden 34

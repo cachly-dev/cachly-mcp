@@ -1342,6 +1342,8 @@ import { netBalance } from './ambient-recall.js';
 import { handleShareTool } from './handlers/share.js';
 import { handleVizTool } from './handlers/viz.js';
 import { commitArt, istRueckbau, zaehleDemoLektionen } from './commit-art.js';
+import { leseRepoVorschau, vorschauZeilen, zerlegeGitLog, LOG_FORMAT, ERSTE_LEKTION_BITTE } from './wert-vor-anmeldung.js';
+import { codeErinnerung, enterHinweis, erinnerungFaellig } from './geraete-warten.js';
 import type { Instance } from './handlers/brain.js';
 
 // ── Tools (imported from tools.ts) ─────────────────────────────────────────
@@ -4322,7 +4324,7 @@ if (process.argv[2] === 'demo') {
   try {
     logOutput = gitLesen(
       cwd,
-      ['log', 'HEAD', '--pretty=format:%H|||%s|||%ad|||%an', '--date=short', '--no-merges', '-n', '200'],
+      ['log', 'HEAD', `--pretty=format:${LOG_FORMAT}`, '--date=short', '--no-merges', '-n', '200'],
       { timeoutMs: 30_000 },
     );
   } catch {
@@ -4330,10 +4332,8 @@ if (process.argv[2] === 'demo') {
     process.exit(0);
   }
 
-  const commits = logOutput.trim().split('\n').filter(Boolean).map(line => {
-    const [sha, subject, date, author] = line.split('|||');
-    return { sha: (sha ?? '').trim().slice(0, 8), subject: (subject ?? '').trim(), date: (date ?? '').trim(), author: (author ?? '').trim() };
-  });
+  // Dieselbe Zerlegung wie die Vorschau vor der Anmeldung (wert-vor-anmeldung.ts).
+  const commits = zerlegeGitLog(logOutput);
 
   if (commits.length === 0) {
     console.log('⚠️  No commits found.\n');
@@ -5625,6 +5625,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   } else if (token) {
     console.log('✓  Using token from CACHLY_JWT env var\n');
   } else {
+    // Wert vor der Anmeldung (wert-vor-anmeldung.ts): erst zeigen, was im
+    // eigenen Repository steckt, dann um die Anmeldung bitten. Nur lokal, nichts
+    // wird gesendet. Ohne Git-Geschichte steht hier nichts.
+    const vorschau = vorschauZeilen(leseRepoVorschau(process.cwd(), gitLesen));
+    if (vorschau.length > 0) {
+      for (const zeile of vorschau) console.log(zeile);
+      console.log('');
+    }
     console.log('Step 1: Sign in to cachly (free, no credit card)\n');
     sendFunnelEvent('setup_auth_started');
 
@@ -5743,7 +5751,12 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       console.log(ohneBrowser
         ? `   No browser can open here (${OHNE_BROWSER_NAME[ohneBrowser]}). Open this URL on your own computer and confirm the code:`
         : '   Open this URL and confirm the code:');
+      // Enter oeffnet den Browser erneut (geraete-warten.ts). Nur in einem
+      // echten Terminal und nur dort, wo ueberhaupt ein Browser aufgehen kann.
+      const enterMoeglich = stdinIsInteractive && !ohneBrowser;
+      const hinweis = enterHinweis(enterMoeglich);
       console.log(`${verifyUri}\n`);
+      if (hinweis) console.log(`${hinweis}\n`);
       openInBrowser(verifyUri, (ok, err) => {
         if (ok) {
           sendFunnelEvent('device_browser_opened', { stelle: 'setup' });
@@ -5756,11 +5769,28 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
 
       // Poll for token with the server-returned expiry (30 min since 19.11.2026)
       // so users verifying email don't time out in CLI while /device still succeeds.
+      const nochmalOeffnen = () => {
+        console.log('\n   Opening the browser again…');
+        openInBrowser(verifyUri, (ok, err) => {
+          if (!ok) console.log(`\n   ℹ️  No browser could be opened here (${err ?? 'unknown'}). Please open the URL yourself.`);
+        });
+        process.stdout.write('   Waiting for authorization');
+      };
+      if (enterMoeglich) rl.on('line', nochmalOeffnen);
       process.stdout.write('   Waiting for authorization');
       const deadline = Date.now() + fristMs(expiresIn);
+      let letzteErinnerung = Date.now();
       while (Date.now() < deadline) {
         await new Promise(r => setTimeout(r, pollInterval));
         process.stdout.write('.');
+        // Alle 60 Sekunden Code und Restzeit erneut: der erste Ausdruck ist
+        // nach ein paar Minuten aus dem Bild gerutscht.
+        if (erinnerungFaellig(letzteErinnerung, Date.now())) {
+          letzteErinnerung = Date.now();
+          console.log(`\n${codeErinnerung(userCode, deadline - Date.now(), enterMoeglich)}`);
+          console.log(verifyUri);
+          process.stdout.write('   Waiting for authorization');
+        }
         try {
           // Poll the side that issued the code — never both.
           type TokenResp = { access_token?: string; error?: string };
@@ -5808,6 +5838,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
           }
         } catch { /* network hiccup — keep polling */ }
       }
+      rl.off('line', nochmalOeffnen);
       if (!token) {
         sendFunnelEvent('device_flow_failed', { reason: 'timeout' });
         console.error('\nTimed out waiting for authorization. Aborting.\n');
@@ -6298,6 +6329,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   console.log(`\n👉 Next: ${nurHermes ? 'start a new Hermes session' : 'restart your editor, start a new chat'} and ask:`);
   console.log('      What does my cachly Brain know about this project?');
   console.log('   Your AI should call the cachly tool smart_recall and answer from your Brain.\n');
+  // Erste Lektion (Conversion-Sprint 1): ohne sie bleibt das Brain leer, und
+  // der erste Abruf findet nichts. Satz wortgleich auf /device und /setup-ai.
+  console.log('   After your next fix, ask your AI:');
+  console.log(`      ${ERSTE_LEKTION_BITTE}\n`);
   console.log(`   Dashboard: ${cachlyUrl(`/instances/${instance.id}`, cliSource)}`);
   console.log(`   Step-by-step guide: ${cachlyUrl('/docs/setup', cliSource)}\n`);
   if (_isAutopilotCli) console.log(`${SKILLS_ZEILE}\n`);
