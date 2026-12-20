@@ -7,6 +7,13 @@
 
 ---
 
+## [0.14.68] - 2026-12-20 - *"Fifty lessons free, and a way back in."*
+
+- Free plan: the 51st active lesson is turned away with a link to Solo or the hint to archive one. Only new lessons on the free plan count; updates and reading stay open, nothing is deleted, archived lessons do not count. The limit lives in `gratis-grenze.ts` and is checked against the Go constant by a test.
+- Instant-test Brains (`cky_trial_`) get one sentence with the `claim` command at exactly 10, 25 and 45 active lessons.
+- A rejected `unknown_key` now names `npx @cachly-dev/mcp-server@latest login` in the API answer (`reconnect_command`) and in the client text. The API log shows only the kind of key, never a piece of its value.
+- The generated hook bundles were rewritten.
+
 ## [0.14.67] - 2026-12-19 - *"The one-command way in, on npm."*
 
 Release of the conversion fixes merged in #1767.

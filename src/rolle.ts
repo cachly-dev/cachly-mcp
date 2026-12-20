@@ -25,6 +25,7 @@
  *   API-Schreibwege   lernen, bestaetigen, Abrufzaehler fuer Mitglieder.
  */
 
+import { FREE_LEKTIONEN_GRENZE, grenzeText } from './gratis-grenze.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mitgliedDarfSchreiben } from './schluessel-klassen.js';
 import type { Raeume } from './raeume.js';
@@ -488,6 +489,9 @@ export async function lerneUeberApi(
     }
     if (f.status === 409 && f.code === 'outcome_change_foreign') {
       return ergebniswechselText(anfrage.topic, f.gespeichert ?? 'unknown', anfrage.outcome, f.von ?? 'another writer');
+    }
+    if (f.status === 402 && f.code === 'free_lesson_limit') {
+      return grenzeText(anfrage.topic, FREE_LEKTIONEN_GRENZE);
     }
     if (f.status === 409 && f.code === 'topic_exists_team') {
       return `⚠️ Not saved: the topic \`${anfrage.topic}\` already exists as a team lesson. Please pick another name.`;

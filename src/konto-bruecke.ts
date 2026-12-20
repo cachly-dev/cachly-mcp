@@ -9,10 +9,12 @@ import { istTrialSchluessel } from './stack-erkennung.js';
 
 export const ANMELDE_BEFEHL = 'npx @cachly-dev/mcp-server@latest login';
 export const UEBERNAHME_BEFEHL = 'npx @cachly-dev/mcp-server@latest claim';
+/** Der eine Befehl, den die API bei einem unbekannten Schluessel nennt (api: middleware.ReconnectCommand). */
+export const NEU_VERBINDEN_BEFEHL = ANMELDE_BEFEHL;
 export const KONTO_ADRESSE = 'https://cachly.dev/instances';
 
 const GRUND: Record<string, string> = {
-  unknown_key: 'cachly does not know this API key.',
+  unknown_key: `cachly does not know this API key (expired or wrong). Reconnect in one command: \`${NEU_VERBINDEN_BEFEHL}\``,
   revoked: 'This API key was revoked.',
   expired: 'This API key has expired.',
   trial_claimed: 'This test key was replaced when its Brain moved into an account.',

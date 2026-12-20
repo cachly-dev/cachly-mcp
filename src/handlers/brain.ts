@@ -3,6 +3,7 @@ import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { erkenneProjektStack, istTrialSchluessel, stackVaccineBlock, trialClaimBlock } from '../stack-erkennung.js';
 import { uebernahmeNotiz } from '../konto-bruecke.js';
+import { grenzeErreicht, grenzeText, istBegrenzterTarif, sicherungsHinweis, zaehleAktiveLektionen, type ZaehlRedis } from '../gratis-grenze.js';
 import { resolveApiKey } from '../credentials.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
@@ -1582,6 +1583,22 @@ async function handleBrainToolInner(
           `and that is the line someone reads two months from now (audit_trail, recall_best_solution).`,
         ].filter(Boolean).join('\n');
       }
+      // ── Free-Stufe: 50 aktive Lektionen (gratis-grenze.ts, 20.12.2026) ─────
+      // Nur eine NEUE Lektion kann die Grenze sprengen; ein Update (existingRaw)
+      // legt nichts an. Unbekannter Tarif (API nicht erreichbar) = nicht begrenzen.
+      // Nichts wird geloescht, der Bestand bleibt les- und durchsuchbar.
+      let aktiveVorher: number | null = null;
+      if (!existingRaw) {
+        try {
+          const tarif = await gemerkterTarif(instance_id, () => apiFetch<Instance | null>(`/api/v1/instances/${instance_id}`));
+          if (istBegrenzterTarif(tarif?.tier) || istTrialSchluessel(resolveApiKey())) {
+            aktiveVorher = await zaehleAktiveLektionen(redis as unknown as ZaehlRedis);
+            if (grenzeErreicht(tarif?.tier, aktiveVorher, true)) {
+              return grenzeText(topic, aktiveVorher);
+            }
+          }
+        } catch { /* eine Zaehlung darf das Speichern nie stoppen */ }
+      }
       // ── Die Widerspruchswarnung erreicht den Schreiber (11.11.2026) ────────
       // Bis 0.10.247 lag diese Liste im try-Block unten und kam nie in die
       // Antwort, obwohl die Werkzeugbeschreibung sie verspricht ("A conflicting
@@ -2410,6 +2427,8 @@ async function handleBrainToolInner(
         // die belegte Dateisorte unter den genannten Dateien fehlt.
         dazuHinweis({ outcome, topic, what_worked, what_failed, file_paths }),
         // Ganz am Ende: Solange der Test-Schluessel gilt, haengt das Brain an keinem Konto.
+        // Bei 10, 25 und 45 aktiven Lektionen: ein Satz zur Sicherung (gratis-grenze.ts).
+        aktiveVorher !== null ? sicherungsHinweis(resolveApiKey(), aktiveVorher + 1) : '',
         uebernahmeNotiz(resolveApiKey()),
       ].filter(l => l !== '').join('\n');
     }
