@@ -27,6 +27,7 @@ import { GEMINI_FLAG, GEMINI_HOOK_EVENTS, type GeminiEreignis } from './gemini-h
 import { ANTIGRAVITY_FLAG, ANTIGRAVITY_GLOBAL_FLAG, ANTIGRAVITY_HOOK_EVENTS, type AntigravityEreignis } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_HOOK_EVENTS, GROK_SCHREIB_WERKZEUGE, type GrokEreignis } from './grok-hook.js';
 import { istCachlyEintrag } from './hook-zugang.js';
+import { istPluginAktiv } from './plugins/registry.js';
 
 /**
  * Bumped whenever a hook script changes so installers can upgrade old hooks.
@@ -192,6 +193,8 @@ export interface AmbientHookPaths {
   /** Nur das Plugin: Bash-Wache (bash-wache.ts), Erfolg und Fehlschlag, Matcher BASH_MATCHER. */
   postToolUse?: string;
   postToolUseFailure?: string;
+  /** Opt-in (plugins/guardrails): zweite PreToolUse-Gruppe mit Matcher Bash, gleiches Skript wie preToolUse. */
+  guardrails?: boolean;
 }
 
 export interface HookCommand {
@@ -253,6 +256,7 @@ export function buildAmbientSettingsHooks(
     UserPromptSubmit: [entry('UserPromptSubmit', paths.userPromptSubmit)],
   };
   if (paths.preToolUse) frag.PreToolUse = [entry('PreToolUse', paths.preToolUse, PRE_TOOL_USE_MATCHER)];
+  if (paths.preToolUse && paths.guardrails) frag.PreToolUse!.push(entry('PreToolUse', paths.preToolUse, BASH_MATCHER));
   if (paths.stop) frag.Stop = [entry('Stop', paths.stop)];
   if (paths.preCompact) frag.PreCompact = [entry('PreCompact', paths.preCompact)];
   if (paths.postToolUse) frag.PostToolUse = [entry('PostToolUse', paths.postToolUse, BASH_MATCHER)];
@@ -388,6 +392,8 @@ export interface AmbientInstallOptions {
    * must not embed credentials; the CLI falls back to the env's CACHLY_JWT.
    */
   portable?: boolean;
+  /** Opt-in Guardrails-Hook (Bash). Standard: CACHLY_PLUGINS enthaelt guardrails. */
+  guardrails?: boolean;
   /**
    * Settings file relative to projectDir (default `.claude/settings.json`).
    * `join` passes `.claude/settings.local.json` when the team has checked in
@@ -496,6 +502,8 @@ export async function installAmbientHooks(
     userPromptSubmit: commandFor('UserPromptSubmit'),
     preToolUse: commandFor('PreToolUse'),
     stop: commandFor('Stop'),
+    // Opt-in: nur wenn CACHLY_PLUGINS=guardrails beim Installieren gesetzt ist (plugins/registry.ts).
+    ...((options.guardrails ?? istPluginAktiv('guardrails')) ? { guardrails: true } : {}),
   });
   let settingsStatus: AmbientInstallResult['settings'];
   if (!settingsExisted) settingsStatus = 'written';

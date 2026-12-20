@@ -88,6 +88,7 @@ import { holeSicherung, vorCompactSichern, wiederherstellungsText } from './vor-
 import { loeseInstanzAuf } from './hook-instanz.js';
 import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
 import { selbstbewertungOrdner, selbstbewertungEinstellungen, selbstbewertungVerarbeite } from './selbstbewertung.js';
+import { guardrailHook } from './plugins/guardrails/hook.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -301,6 +302,13 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       if (copilotHatHook(a.umfeld)) return '';
     }
     if (a.args.includes('--plugin') && ereignis && projektHatHook(ereignis, a.umfeld)) return '';
+
+    // Guardrails (opt-in, plugins/guardrails): PreToolUse vor Bash. Aus = ''
+    // in der ersten Zeile. Nur Claude Code; lokal, ohne Netz; Fehler = erlaubt.
+    if (ereignis === 'PreToolUse' && payload?.tool_name === 'Bash') {
+      if (a.editor !== 'claude') return '';
+      return guardrailHook(payload as never, { env: a.umfeld.env, instanzId: findeInstanz(a.umfeld) });
+    }
 
     // Bash-Wache (16.12.2026, bash-wache.ts): nur Claude Code, nur Bash. Ein
     // Fehlschlag wird lokal gemerkt; erst der Erfolg desselben Befehls fragt
