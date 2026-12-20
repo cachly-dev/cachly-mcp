@@ -17,7 +17,7 @@ It works by maintaining a Causal Knowledge Graph (CKG), a structured store of le
 - Hosting: lessons are stored in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in the EU.
 - Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card.
 - GDPR: data export (Art. 20) and erasure (Art. 17). Deleting your account in the dashboard is a hard delete: your Brains, search vectors, access keys and audit entries are removed immediately. Backups, Stripe invoices and server logs (up to 14 days) follow their own retention periods: https://cachly.dev/legal/privacy
-- 8 MIT licensed Agent Skills: https://cachly.dev/skills
+- 14 MIT licensed Agent Skills: https://cachly.dev/skills
 - Repo X-ray, a free web tool that needs no login: https://cachly.dev/roentgen
 
 ## Installation (zero config)
@@ -72,7 +72,7 @@ Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-
 
 ## Agent Skills
 
-8 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. The `skills` tool needs Node 22.20 or newer. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
+14 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. The `skills` tool needs Node 22.20 or newer. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
 
 - grill-with-brain: asks architecture and edge-case questions before any code, using the pitfalls your team already hit.
 - okf-knowledge-sync: exports lessons as an Open Knowledge Format folder and imports such folders.
@@ -82,6 +82,12 @@ Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-
 - cachly-team-memory: shares lessons across the team, onboards new people and writes handoffs.
 - agent-token-diet: spends fewer tokens with one task per session, a short Task-Pack and a log filter.
 - cachly-obsidian-vault: keeps lessons as Markdown notes in an Obsidian vault.
+- cachly-postmortem: writes a short postmortem after a fix, with root cause, decisive fix and a prevention rule.
+- cachly-pr-review: checks a change against the Brain before a pull request and warns about known pitfalls for the files touched.
+- cachly-onboard: gives a new teammate or a fresh AI session a 60-second briefing from the Brain.
+- cachly-deploy-guard: runs a go/no-go check before a deploy, migration or infrastructure change.
+- cachly-decision-log: records a decision in ADR style with context, consequences and rejected alternatives.
+- cachly-handoff: hands a session over between AI tools in a fixed format through the handoff note and the inbox.
 
 ## Company knowledge
 

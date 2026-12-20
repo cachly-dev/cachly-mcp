@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, existsSync 
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { ACHT_SKILLS, fuehreAus, plane } from '../uninstall.js';
+import { MIT_SKILLS, fuehreAus, plane } from '../uninstall.js';
 
 /**
- * `uninstall` und die acht cachly-Skills (Fund q16, 14.12.2026: "uninstall laesst
+ * `uninstall` und die cachly-Skills (Fund q16, 14.12.2026: "uninstall laesst
  * 8 Skills liegen").
  *
  * `npx skills add cachly-dev/skills` legt die Skills an, nicht dieses Paket. Das
@@ -48,14 +48,14 @@ function plan(projekt: string, heim: string) {
   return plane({ projekt, heim, tmp: tmp() });
 }
 
-describe('die Liste der acht Skills', () => {
+describe('die Liste der MIT-Skills', () => {
   it('stimmt mit den Ordnern in sdk/mcp/skills ueberein', () => {
     const echt = readdirSync(SKILLS_QUELLE, { withFileTypes: true })
       .filter((e) => e.isDirectory() && existsSync(join(SKILLS_QUELLE, e.name, 'SKILL.md')))
       .map((e) => e.name)
       .sort();
-    expect([...ACHT_SKILLS].sort()).toEqual(echt);
-    expect(ACHT_SKILLS).toHaveLength(8);
+    expect([...MIT_SKILLS].sort()).toEqual(echt);
+    expect(MIT_SKILLS).toHaveLength(14);
   });
 });
 

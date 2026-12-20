@@ -68,11 +68,11 @@ describe('Skills: Lizenz im Kopf und Lizenzdatei stimmen ueberein', () => {
     expect(yml).toMatch(/cp -r "\$SRC\/hooks" "\$SRC\/skills" "\$OUT\/"/);
   });
 
-  it('das Spiegel-Buendel bleibt unter 30 Dateien (Grenze im Workflow)', () => {
+  it('das Spiegel-Buendel bleibt unter 50 Dateien (Grenze im Workflow)', () => {
     const zaehle = (d: string): number =>
       readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? zaehle(join(d, e.name)) : 1), 0);
     // plugin.json + marketplace.json + LICENSE der Wurzel + hooks/ + skills/
     const summe = 3 + zaehle(join(MCP, 'hooks')) + zaehle(SKILLS);
-    expect(summe).toBeLessThan(30);
+    expect(summe).toBeLessThan(50);
   });
 });

@@ -42,6 +42,12 @@ claude plugin install cachly-brain@cachly
 | [`cachly-first-ten-minutes`](skills/cachly-first-ten-minutes/SKILL.md) | New install: from empty Brain to the first lesson that comes back. |
 | [`cachly-team-memory`](skills/cachly-team-memory/SKILL.md) | Share lessons, onboard a teammate, write a handoff. |
 | [`agent-token-diet`](skills/agent-token-diet/SKILL.md) | Sessions run long and cost too much: one task per session, a 30-line Task-Pack, a 3-line log filter, a clean handoff. |
+| [`cachly-postmortem`](cachly-postmortem/SKILL.md) | A bug is fixed: store cause, decisive fix and a prevention rule. |
+| [`cachly-pr-review`](cachly-pr-review/SKILL.md) | Before a PR: recall and predict pitfalls for the changed files. |
+| [`cachly-onboard`](cachly-onboard/SKILL.md) | New teammate or cold session: a 60-second briefing from the Brain. |
+| [`cachly-deploy-guard`](cachly-deploy-guard/SKILL.md) | Before a deploy, migration or infra change: go/no-go check. |
+| [`cachly-decision-log`](cachly-decision-log/SKILL.md) | A decision is made: record it ADR-style, including why not option B. |
+| [`cachly-handoff`](cachly-handoff/SKILL.md) | Switching tools: a fixed `handoff:latest` note plus inbox message. |
 | [`cachly-obsidian-vault`](skills/cachly-obsidian-vault/SKILL.md) | Read and link lessons in Obsidian. |
 
 ## Your agent

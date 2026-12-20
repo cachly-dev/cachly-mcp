@@ -786,15 +786,16 @@ function planeHermes(o: PlanEingabe, plan: Plan): void {
 }
 
 /**
- * Die acht MIT-Skills aus github.com/cachly-dev/skills (Ordner sdk/mcp/skills).
+ * Die 14 MIT-Skills aus github.com/cachly-dev/skills (Ordner sdk/mcp/skills).
  * `npx skills add cachly-dev/skills` legt sie an, nicht dieses Paket. Das Werkzeug
  * `skills` fuehrt eine eigene Sperrdatei (skills-lock.json) und die Ordner koennen
  * bearbeitet sein. Darum loescht uninstall sie nicht, sondern nennt sie samt
  * dem Befehl, der sie sauber entfernt (Fund q16, Livetest Hermes 14.12.2026).
  */
-export const ACHT_SKILLS: readonly string[] = [
+export const MIT_SKILLS: readonly string[] = [
   'agent-token-diet', 'cachly-debug-with-history', 'cachly-first-ten-minutes', 'cachly-obsidian-vault',
   'cachly-team-memory', 'cross-agent-handoff', 'grill-with-brain', 'okf-knowledge-sync',
+  'cachly-postmortem', 'cachly-pr-review', 'cachly-onboard', 'cachly-deploy-guard', 'cachly-decision-log', 'cachly-handoff',
 ];
 
 const SKILL_WURZELN_PROJEKT: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
@@ -805,7 +806,7 @@ const SKILL_WURZELN_HEIM: readonly string[] = [
 function planeFremdeSkills(o: PlanEingabe, plan: Plan): void {
   const liste = (p: string): string[] => { try { return readdirSync(p); } catch { return []; } };
   const melde = (stufe: Stufe, ordner: string, anzeige: string): void => {
-    const da = ACHT_SKILLS.filter((name) => liesDatei(join(ordner, name, 'SKILL.md')) !== null);
+    const da = MIT_SKILLS.filter((name) => liesDatei(join(ordner, name, 'SKILL.md')) !== null);
     if (da.length === 0) return;
     const befehl = `npx skills@latest remove${stufe === 'global' ? ' --global' : ''} ${da.join(' ')}`;
     plan.vonHand.push({
