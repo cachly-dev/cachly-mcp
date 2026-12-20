@@ -42,6 +42,24 @@ import type { HookPayload } from './ambient-cli.js';
 /** Argument, mit dem der Cursor-Hook das Buendel ruft. */
 export const CURSOR_FLAG = '--cursor';
 
+/**
+ * Zusatz-Argument des Nutzer-Hooks (~/.cursor/hooks.json, universal-setup.ts).
+ * Cursor fuehrt Nutzer- UND Projekt-Hooks aus. Hat das Projekt selbst einen
+ * cachly-Hook, schweigt der globale, sonst kaeme das Briefing doppelt.
+ */
+export const CURSOR_GLOBAL_FLAG = '--cursor-global';
+
+/** true, wenn `<wurzel>/.cursor/hooks.json` irgendwo einen cachly-Hook ruft. Wirft nie. */
+export function cursorProjektHatHook(wurzeln: readonly string[] | undefined): boolean {
+  for (const w of wurzeln ?? []) {
+    try {
+      const roh = readFileSync(join(w, '.cursor', 'hooks.json'), 'utf8');
+      if (roh.includes('cachly-ambient-')) return true;
+    } catch { /* keine Datei */ }
+  }
+  return false;
+}
+
 export type CursorEreignis = 'sessionStart' | 'beforeSubmitPrompt' | 'postToolUse';
 
 /** Die Ereignisse, die setup/autopilot in .cursor/hooks.json verdrahtet. */
@@ -194,6 +212,7 @@ export async function cursorHookAntwort(c: CursorAufruf): Promise<string> {
   if (!e) return '';
   try {
     const p = c.payload ?? {};
+    if (c.args.includes(CURSOR_GLOBAL_FLAG) && cursorProjektHatHook(p.workspace_roots)) return cursorLeer(e);
     if (e === 'postToolUse') {
       if (!p.conversation_id) return cursorLeer(e);
       return cursorAusgabe(e, abholen(ablagePfad(p.conversation_id, c.ablageOrdner), p.generation_id));

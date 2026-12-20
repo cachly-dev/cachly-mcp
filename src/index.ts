@@ -1329,6 +1329,8 @@ import {
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { erkenneHookEditoren, EDITOR_EIGENE_DATEIEN } from './editor-erkennung.js';
+import { universalSetup, formatiereUniversal } from './universal-setup.js';
+import { installiereSelbstbewertung } from './selbstbewertung.js';
 import { milestoneSent, markMilestoneSent } from './funnel-milestones.js';
 import { meldeKopf, meldeRumpf } from './melde-weg.js';
 import {
@@ -5091,6 +5093,46 @@ if (process.argv[2] === 'init') {
   // Projekt, sagt es, wie man dessen Hooks bekommt (sonst fehlt z. B. .codex/hooks.json ohne Wort).
   for (const f of fehlendeEditorHooks(projectDir, editor)) {
     console.log(`ℹ️  ${f.ordner}/ is in this project, but it has no cachly hooks yet. To add them: npx @cachly-dev/mcp-server@latest init --editor ${f.editor}`);
+  }
+
+  // Zubuchbare Module (alle opt-in, ohne Flag aendert sich nichts):
+  //   --universal [--dry-run]   alle erkannten Clients (universal-setup.ts)
+  //   --seed-git                die ersten Lektionen sofort aus `git log`
+  //   --self-scoring / --no-self-scoring   Selbstbewertung ein/aus (selbstbewertung.ts)
+  if (argv.includes('--universal') || argv.includes('--seed-git')) {
+    const fsSync = await import('node:fs');
+    const heimInfo = diesesHeim();
+    const lauf = await universalSetup({
+      projektDir: projectDir,
+      heim: heimInfo.heim,
+      instanceId,
+      dryRun: argv.includes('--dry-run'),
+      nurGit: !argv.includes('--universal'),
+      erkennung: {
+        cwd: projectDir,
+        heim: heimInfo,
+        umgebung: { localAppData: process.env.LOCALAPPDATA, path: process.env.PATH, grokHome: process.env.GROK_HOME, termProgram: process.env.TERM_PROGRAM },
+        existiert: fsSync.existsSync,
+        liste: (p) => { try { return fsSync.readdirSync(p); } catch { return []; } },
+      },
+      seedGit: argv.includes('--seed-git')
+        ? async () => {
+          // Wie der Auto-Start: aus dem Heimordner und darueber nie von selbst lernen.
+          if (await gitSperre(projectDir)) return null;
+          JWT = apiKey ?? JWT;
+          await handleFedbrainTool('brain_from_git', { instance_id: instanceId, repo_path: projectDir, limit: 100 }, getConnection, apiFetch);
+          return _lastBrainFromGitCounts?.total ?? 0;
+        }
+        : undefined,
+    });
+    for (const z of formatiereUniversal(lauf)) console.log(z);
+  }
+  if (argv.includes('--self-scoring') || argv.includes('--no-self-scoring')) {
+    const an = argv.includes('--self-scoring') && !argv.includes('--no-self-scoring');
+    const r = installiereSelbstbewertung(projectDir, an);
+    console.log(r.settings === 'skipped'
+      ? `⚠️ Self-scoring: .claude/settings.json ${r.grund ?? 'could not be updated'} — left untouched`
+      : `${an ? '✅' : '✓ '} Self-scoring ${an ? 'ON' : 'OFF'} (${r.settings}) — a green build after smart_recall adds a derived signal; 0 AI tokens`);
   }
 
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);

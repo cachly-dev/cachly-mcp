@@ -546,7 +546,7 @@ export const CURSOR_TIMEOUTS: Record<CursorEreignis, number> = {
  * Instanz dieses Projekts (nie ein Schluessel, GROW-015), dann das Kennzeichen
  * des Editors, dann das Buendel daneben im selben Prozess.
  */
-function buildEditorHook(editor: string, flag: string, ereignisse: readonly string[], opts: AmbientHookOptions, zusatz: readonly string[] = []): string {
+export function buildEditorHook(editor: string, flag: string, ereignisse: readonly string[], opts: AmbientHookOptions, zusatz: readonly string[] = []): string {
   return [
     `#!/usr/bin/env node`,
     `// cachly Ambient Recall — ${editor} ${AMBIENT_HOOK_VERSION}`,
@@ -608,7 +608,7 @@ export function mergeCursorHooks(existing: CursorHooksDatei): { datei: CursorHoo
  * kommt 1 (Pflichtfeld in beiden Formaten). Ist ein Ereignis keine Liste,
  * wirft es NichtZusammenfuehrbar, statt den Wert still zu ersetzen.
  */
-function mergeFlach<T extends { version?: number; hooks?: Record<string, unknown[]>; [k: string]: unknown }>(
+export function mergeFlach<T extends { version?: number; hooks?: Record<string, unknown[]>; [k: string]: unknown }>(
   existing: T,
   unsere: Record<string, unknown[]>,
 ): { datei: T; changed: boolean } {
@@ -694,7 +694,7 @@ interface HookDateien {
  * Konfiguration, die kein JSON-Objekt ist oder deren `hooks` kein Objekt ist,
  * bleibt unangetastet. Wirft nur bei Dateifehlern.
  */
-async function installiereHookDateien(d: HookDateien): Promise<EditorInstallResult> {
+export async function installiereHookDateien(d: HookDateien): Promise<EditorInstallResult> {
   const hookDir = resolve(d.projectDir, d.hookDir);
   const bundleSource = hookBuendelQuelle();
   if (!bundleSource) throw new Error(`cachly hook bundle ${HOOK_BUENDEL} missing from the package`);

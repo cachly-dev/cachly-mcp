@@ -1,3 +1,4 @@
+import { uebertrageAusgang } from '../selbstbewertung.js';
 import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
@@ -2551,6 +2552,8 @@ async function handleBrainToolInner(
       const eintrag = geprueft.eintrag;
       const schluessel = kontoSchluessel(redis, `cachly:wirkung:${instance_id}`);
       await redis.rpush(schluessel, JSON.stringify(eintrag));
+      // Selbstbewertung (opt-in): Signale aus dem Ausgangskorb der Hooks mitnehmen.
+      await uebertrageAusgang(instance_id, async (e) => { await redis.rpush(schluessel, JSON.stringify(e)); });
 
       const roh = await redis.lrange(schluessel, 0, -1).catch(() => [] as string[]);
       const spur = roh
@@ -3005,6 +3008,8 @@ async function handleBrainToolInner(
       }
 
       const redis = await getConnection(instance_id);
+      // Selbstbewertung (opt-in, Standard aus): Signale der Hooks in die Wirkungsspur uebernehmen.
+      void uebertrageAusgang(instance_id, async (e) => { await redis.rpush(kontoSchluessel(redis, `cachly:wirkung:${instance_id}`), JSON.stringify(e)); });
       zeitpunkt('smart_recall: Verbindung steht');
       const {
         vektor: vektorbestand, namen: namensbestand, zweit: zweitbestand,

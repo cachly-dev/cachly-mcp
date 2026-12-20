@@ -79,6 +79,7 @@ import {
   ANTIGRAVITY_FLAG,
   antigravityEreignis,
   antigravityHookAntwort,
+  antigravityZusatzEreignis,
   antigravityWurzel,
   type AntigravityNutzlast,
 } from './antigravity-hook.js';
@@ -86,6 +87,7 @@ import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok
 import { holeSicherung, vorCompactSichern, wiederherstellungsText } from './vor-compact.js';
 import { loeseInstanzAuf } from './hook-instanz.js';
 import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
+import { selbstbewertungOrdner, selbstbewertungEinstellungen, selbstbewertungVerarbeite } from './selbstbewertung.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -304,6 +306,13 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     // Fehlschlag wird lokal gemerkt; erst der Erfolg desselben Befehls fragt
     // nach dem Schluessel und schickt EINE Lektion. Nie eine Ausgabe.
     if (ereignis === 'PostToolUse' || ereignis === 'PostToolUseFailure') {
+      // Selbstbewertung (selbstbewertung.ts, opt-in, Standard AUS): nur Dateien, nie Netz, nie Ausgabe.
+      if (a.editor === 'claude' && payload) {
+        const sbOrdner = selbstbewertungOrdner(a.umfeld.heim);
+        const sbEin = selbstbewertungEinstellungen(a.umfeld.env, sbOrdner);
+        const sbInst = sbEin.aktiv ? findeInstanz(a.umfeld) : null;
+        if (sbInst) selbstbewertungVerarbeite(payload as never, { instanz: sbInst, ordner: sbOrdner, einstellungen: sbEin });
+      }
       if (a.editor !== 'claude' || payload?.tool_name !== 'Bash') return '';
       const lern = bashWache(payload, a.umfeld.heim);
       if (!lern) return '';
@@ -535,7 +544,7 @@ function leereAntwort(args: string[], payload: unknown): string {
   if (args.includes(CURSOR_FLAG)) return cursorLeer(cursorEreignis(payload as CursorNutzlast | null, args));
   if (args.includes(COPILOT_FLAG)) return copilotEreignis(payload as CopilotNutzlast | null, args) ? '{}' : '';
   if (args.includes(GEMINI_FLAG)) return geminiEreignis(payload as GeminiNutzlast | null, args) ? '{}' : '';
-  if (args.includes(ANTIGRAVITY_FLAG)) return antigravityEreignis(payload as AntigravityNutzlast | null, args) ? '{}' : '';
+  if (args.includes(ANTIGRAVITY_FLAG)) return antigravityEreignis(payload as AntigravityNutzlast | null, args) || antigravityZusatzEreignis(payload as AntigravityNutzlast | null, args) ? '{}' : '';
   // Grok liest JSON; ein leeres stdout waere ungueltig.
   if (args.includes(GROK_FLAG)) return GROK_LEER;
   // Codex liest bei Stop JSON; die anderen Ereignisse duerfen schweigen.

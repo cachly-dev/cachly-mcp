@@ -62,6 +62,20 @@ export interface AntigravityNutzlast {
 
 const NAMEN = new Set<string>(ANTIGRAVITY_HOOK_EVENTS);
 
+/**
+ * Ereignisse, die universal-setup.ts zusaetzlich verdrahtet (Stop, PostInvocation).
+ * Sie blenden nichts ein; der Hook antwortet gueltig mit `{}`. Sie sind der Haken
+ * fuer spaetere Module (Selbstbewertung) — ihre Nutzlast ist noch nicht belegt.
+ */
+export const ANTIGRAVITY_ZUSATZ_EREIGNISSE = ['Stop', 'PostInvocation'] as const;
+const ZUSATZ = new Set<string>(ANTIGRAVITY_ZUSATZ_EREIGNISSE);
+
+/** true, wenn dieser Lauf eines der Zusatz-Ereignisse ist. */
+export function antigravityZusatzEreignis(p: AntigravityNutzlast | null, args: string[]): boolean {
+  const name = p?.hookEventName ?? args.find((a) => ZUSATZ.has(a));
+  return !!name && ZUSATZ.has(name);
+}
+
 /** Das Ereignis dieses Laufs: aus der Eingabe, sonst aus den Argumenten. null = keines, das wir bedienen. */
 export function antigravityEreignis(p: AntigravityNutzlast | null, args: string[]): AntigravityEreignis | null {
   const name = p?.hookEventName ?? args.find((a) => NAMEN.has(a));
@@ -159,7 +173,7 @@ export interface AntigravityAufruf {
 /** Was der Antigravity-Hook auf stdout schreibt. Wirft nie. '' nur fuer Ereignisse, die wir nicht bedienen. */
 export async function antigravityHookAntwort(c: AntigravityAufruf): Promise<string> {
   const e = antigravityEreignis(c.payload, c.args);
-  if (!e) return '';
+  if (!e) return antigravityZusatzEreignis(c.payload, c.args) ? '{}' : '';
   try {
     const p = c.payload ?? {};
     const wurzel = antigravityWurzel(p, c.prozessOrdner);
