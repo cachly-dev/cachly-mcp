@@ -269,14 +269,23 @@ describe('SessionStart legt das Konto an — ohne dass ein Werkzeug gerufen wird
     expect(JSON.parse(readFileSync(credentials(), 'utf8')).apiKey).toBe(SCHLUESSEL);
   });
 
-  it('mit Schluessel: kein Konto, kein Hinweis, kein Auftrag', async () => {
+  it('mit Schluessel: kein Konto, kein Hinweis — der Auftrag kommt erst vom Start-Import des Nebenlaufs', async () => {
     mkdirSync(join(heim, '.cachly'), { recursive: true });
     writeFileSync(credentials(), JSON.stringify({ apiKey: 'cky_vorhanden', instanceId: g.instanz }));
     const r = await sitzungsStart();
 
     expect(sofortTests()).toEqual([]);
     expect(r.stdout).not.toContain('test Brain was created');
-    expect(existsSync(auftrag())).toBe(false);
+    // Seit dem 17.11.2026 stoesst der Hook bei Schluessel und leerem Brain den Start-Import
+    // an (ambient-hook.ts, SessionStart). Der Nebenlauf ist abgekoppelt und legt den Auftrag
+    // erst NACH dem Import ab. "Noch kein Auftrag" direkt nach dem Hook-Ende zu verlangen
+    // gewann dieses Rennen nur auf ruhigen Rechnern (CI 20.12.2026, Lauf 50614019503:
+    // "expected true to be false"). Darum wird auf den Auftrag gewartet und sein Inhalt
+    // geprueft: der Startvorrat, kein Konto, keine zweite Anlage.
+    const a = await warteAufAuftrag();
+    expect(a.instanzId).toBe(g.instanz);
+    expect(a.vomHook).toEqual({ art: 'startvorrat', lektionen: STARTER_CORPUS.length });
+    expect(sofortTests()).toEqual([]);
   });
 
   it('Schluessel aus der Plugin-Option zaehlt wie jeder andere: kein Konto', async () => {
