@@ -543,17 +543,38 @@ function leereAntwort(args: string[], payload: unknown): string {
   return '';
 }
 
+/**
+ * Fruehe Obergrenze, solange das Ereignis noch unbekannt ist (stdin wird gelesen).
+ * Antigravity gibt jedem Ereignis 10 s: dort gilt gleich die 8-s-Kappe.
+ */
+export function fruehFristMs(args: string[], env: Record<string, string | undefined> = process.env): number {
+  const ueberschrieben = Number(env.CACHLY_HOOK_FRIST_MS) || 0;
+  const grenze = args.includes(ANTIGRAVITY_FLAG) ? HOOK_FRIST_MS.PreInvocation! : Math.max(...Object.values(HOOK_FRIST_MS));
+  return ueberschrieben > 0 ? Math.min(ueberschrieben, grenze) : grenze;
+}
+
 /** Ganzer Hook-Lauf als Prozess: stdin lesen, antworten, Exit 0. */
 export async function hookHauptlauf(args: string[], selbst: string | undefined): Promise<never> {
+  const beginn = Date.now();
+  // Haengt stdin (Elternprozess schliesst die Leitung nie) oder der Schreibvorgang
+  // auf stdout, endet der Prozess trotzdem VOR dem Zeitlimit des Editors:
+  // die Gesamtfrist deckt jetzt auch das Lesen und Schreiben ab, nicht nur die Antwort.
+  const wache = setTimeout(() => process.exit(0), fruehFristMs(args) + 1_000);
+  wache.unref?.();
   try {
-    const raw = await leseStdin();
+    const raw = await Promise.race([
+      leseStdin(),
+      new Promise<string>((r) => setTimeout(() => r(''), fruehFristMs(args)).unref?.()),
+    ]);
     const payload = parseHookPayload(raw);
     const ereignis = payload?.hook_event_name
       ?? args.find((x) => EREIGNISSE.has(x) || Object.hasOwn(HOOK_FRIST_MS, x))
       ?? '';
     const vorgabe = Number(process.env.CACHLY_HOOK_FRIST_MS) || HOOK_FRIST_MS[ereignis] || HOOK_FRIST_MS.UserPromptSubmit;
     // Antigravity gibt jedem Ereignis 10 s (auch SessionStart): die Frist muss davor enden.
-    const frist = args.includes(ANTIGRAVITY_FLAG) ? Math.min(vorgabe, HOOK_FRIST_MS.PreInvocation) : vorgabe;
+    const gesamt = args.includes(ANTIGRAVITY_FLAG) ? Math.min(vorgabe, HOOK_FRIST_MS.PreInvocation) : vorgabe;
+    // Die bereits beim Lesen von stdin verbrauchte Zeit zaehlt mit.
+    const frist = Math.max(0, gesamt - (Date.now() - beginn));
     const leer = leereAntwort(args, payload);
     const out = await Promise.race([
       hookAntwort({ args, raw, umfeld: hookUmfeld(), apiUrl: apiUrl(), selbst }),
