@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fusioniere, ersetzungen, alsErinnerungen, namensraum, starteCortex, STANDARD_BIN } from './cortex.mjs';
+import { fusioniere, ersetzungen, alsErinnerungen, namensraum, starteCortex, STANDARD_BIN, enthaltung } from './cortex.mjs';
 import { stuecke, Redis, MCP } from './kern.mjs';
 import { starteAttrappe } from './einbettung-attrappe.mjs';
 
@@ -31,6 +31,20 @@ describe('1 ohne Daemon', () => {
     const r = fusioniere(['alt', 'b'], ['neu'], { gewicht: 0.5, ersetzt: new Map([['alt', 'neu']]) });
     assert.deepEqual(r, ['neu', 'b']);
     assert.ok(!r.includes('alt'));
+  });
+
+  test('enthaltung: aus aendert nichts, melden meldet, leeren leert nur bei Enthaltung', () => {
+    const ja = { confidence: 0.1, abstain: true, abstain_threshold: 0.25 };
+    const nein = { confidence: 0.8, abstain: false, abstain_threshold: 0.25 };
+    assert.equal(enthaltung(ja, 'aus'), null);
+    assert.equal(enthaltung(ja), null);
+    assert.deepEqual(enthaltung(ja, 'melden'), { abstain: true, confidence: 0.1, abstain_threshold: 0.25, leeren: false });
+    assert.equal(enthaltung(ja, 'leeren').leeren, true);
+    assert.equal(enthaltung(nein, 'leeren').leeren, false);
+    // Ohne cortex-Antwort (Ausfall) oder alte Engine ohne Konfidenz: nie Enthaltung.
+    assert.equal(enthaltung(null, 'leeren'), null);
+    assert.equal(enthaltung({ hits: [] }, 'leeren'), null);
+    assert.equal(enthaltung({ confidence: 0.1, abstain: true }, 'melden').abstain_threshold, null);
   });
 
   test('ersetzungen: nur stale/superseded mit Nachfolger', () => {
@@ -108,6 +122,26 @@ describe('2 echter cortex-rsd', { skip: MIT_DAEMON ? false : `cortex-rsd fehlt (
     const ids = mit.answer.hits.map((h) => h.id);
     assert.ok(!ohne.answer.hits.some((h) => h.id === t[4]));
     assert.equal(ids[0], t[4], JSON.stringify(ids)); // juengster Glaubensstand zuerst
+  });
+
+  test('Enthaltung und Latest-Valid: unbeantwortbare Frage enthaelt sich, aktuelle Frage nimmt die juengste Fassung', async () => {
+    const ns = namensraum('t-abs');
+    await ingest(ns, [
+      { role: 'user', content: 'My car is a red Toyota Corolla, I drive the red Toyota Corolla to work daily.', timestamp: Date.UTC(2023, 0, 1) },
+      { role: 'user', content: 'My car is a blue Tesla now, I drive the blue Tesla to work daily.', timestamp: Date.UTC(2023, 5, 1) },
+      { role: 'user', content: 'We went hiking in the Alps with friends.', timestamp: Date.UTC(2023, 2, 1) },
+    ]);
+    const frage = (text, extra = {}) => c.client.rufe({ op: 'query', ns, query: { text, k: 5, ...extra } });
+    const ab = (await frage('What is the name of my parrot Zazu?', { abstain_below: 0.5 })).answer;
+    assert.equal(ab.abstain, true, JSON.stringify(ab.raw_evidence));
+    assert.equal(ab.abstain_threshold, 0.5);
+    assert.ok(enthaltung(ab, 'leeren').leeren);
+    const ok = (await frage('Which car do I drive, the red Toyota Corolla?')).answer;
+    assert.equal(typeof ok.confidence, 'number');
+    assert.ok(ok.confidence > ab.confidence);
+    const jetzt = (await frage('Which car do I drive now, the red Toyota Corolla?', { latest_valid_auto: true })).answer.hits.map((h) => h.id);
+    assert.ok(jetzt[0].endsWith('-t1'), JSON.stringify(jetzt));
+    assert.ok(jetzt.some((id) => id.endsWith('-t0')), 'alte Fassung bleibt im Verlauf');
   });
 
   test('Isolation und drop_ns', async () => {

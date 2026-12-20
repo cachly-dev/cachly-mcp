@@ -137,3 +137,18 @@ export function ersetzungen(antwort) {
   for (const e of antwort?.evicted ?? []) if ((e.reason === 'stale' || e.reason === 'superseded') && e.by) m.set(e.id, e.by);
   return m;
 }
+
+/**
+ * Enthaltung aus einer cortex-Antwort (`answer.confidence`, `answer.abstain`, `answer.abstain_threshold`;
+ * cortex-rs kalibriert aus Stuetzung, Abstand und Abdeckung der Frage-Terme im besten Treffer).
+ * `modus`: 'aus' -> null (Antwort unveraendert); 'melden' -> Felder fuer die Antwort, Treffer bleiben;
+ * 'leeren' -> wie 'melden', und bei Enthaltung `leeren: true` (der Dienst gibt dann `data: []` zurueck,
+ * damit der Leser bei fehlender Evidenz "weiss ich nicht" sagt: LongMemEval *_abs, HaluMem).
+ * Fehlt die Antwort (cortex aus, Fehler, Zeitgrenze), gilt nie Enthaltung: smart_recall allein entscheidet nicht.
+ */
+export function enthaltung(antwort, modus = 'aus') {
+  if (modus === 'aus' || !antwort || typeof antwort.confidence !== 'number') return null;
+  const schwelle = typeof antwort.abstain_threshold === 'number' ? antwort.abstain_threshold : null;
+  const ab = antwort.abstain === true;
+  return { abstain: ab, confidence: antwort.confidence, abstain_threshold: schwelle, leeren: modus === 'leeren' && ab };
+}

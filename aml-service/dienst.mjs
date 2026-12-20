@@ -8,7 +8,7 @@
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Redis, ladeBrain, keinApi, stuecke, vektorenAbwarten, lektionsText, uhrzeitMarke, mitMarke } from './kern.mjs';
-import { starteCortex, namensraum, alsErinnerungen, fusioniere, ersetzungen } from './cortex.mjs';
+import { starteCortex, namensraum, alsErinnerungen, fusioniere, ersetzungen, enthaltung } from './cortex.mjs';
 
 // Der ganze Dienst rechnet in UTC. Die Sitzungsmarke ("[session of 11 April 2023]") liest den Zeitstempel in
 // UTC; die Ergaenzung hinter "today"/"yesterday" (zeit-normalisieren.ts) las ihn in der Ortszeit des Rechners.
@@ -39,6 +39,14 @@ const CORTEX_GEWICHT = Number(process.env.AML_CORTEX_GEWICHT ?? 0.5);
 // Kettenerweiterung (caused_by) fuer die besten N cortex-Treffer; 0 = aus (Dev-Ablation LongMemEval).
 const CORTEX_KETTE = Number(process.env.AML_CORTEX_KETTE ?? 0);
 const CORTEX_ZEIT_MS = Number(process.env.AML_CORTEX_ZEIT_MS ?? 300);
+// Kalibrierte Enthaltung aus cortex (answer.abstain/confidence): 'aus' (Standard, Antwort unveraendert),
+// 'melden' (abstain, confidence, abstain_threshold in der search-Antwort), 'leeren' (dazu data: [] bei
+// Enthaltung). Schwelle: AML_CORTEX_SCHWELLE (Standard: die der Engine, 0,25). NICHT end-to-end gemessen.
+const CORTEX_ENTHALTUNG = (process.env.AML_CORTEX_ENTHALTUNG ?? 'aus').toLowerCase();
+const CORTEX_SCHWELLE = process.env.AML_CORTEX_SCHWELLE === undefined ? undefined : Number(process.env.AML_CORTEX_SCHWELLE);
+// Latest-Valid-Wins (cortex-rs `latest_valid_auto`): bei Fragen nach dem aktuellen Stand nimmt die juengste
+// Fassung desselben Gegenstands den besten Platz. Standard an, wenn cortex an ist; AML_CORTEX_AKTUELL=aus schaltet ab.
+const CORTEX_AKTUELL = !/^(0|aus|nein|false|off)$/i.test(process.env.AML_CORTEX_AKTUELL ?? 'an');
 const ADD_ZEIT_MS = Number(process.env.AML_ADD_ZEIT_MS ?? 1_500_000);
 const STILL_MS = Number(process.env.AML_VEKTOR_STILL_MS ?? 300_000);
 const MAX_DB = Number(process.env.AML_MAX_DB ?? 16384);
@@ -47,6 +55,8 @@ const MAX_VERBINDUNGEN = 256;
 const MAX_BODY = 8 * 1024 * 1024;
 if (!KEY) { console.error('AML_MEMORY_KEY fehlt'); process.exit(2); }
 if (!['zeit', 'nachricht', 'nutzer'].includes(STUECKE)) { console.error('AML_STUECKE muss zeit, nachricht oder nutzer sein'); process.exit(2); }
+if (!['aus', 'melden', 'leeren'].includes(CORTEX_ENTHALTUNG)) { console.error('AML_CORTEX_ENTHALTUNG muss aus, melden oder leeren sein'); process.exit(2); }
+if (CORTEX_SCHWELLE !== undefined && !(CORTEX_SCHWELLE >= 0 && CORTEX_SCHWELLE <= 1)) { console.error('AML_CORTEX_SCHWELLE muss zwischen 0 und 1 liegen'); process.exit(2); }
 if (MARKE !== 'tag' && MARKE !== 'uhrzeit') { console.error('AML_MARKE muss tag oder uhrzeit sein'); process.exit(2); }
 if (!/^redis:\/\/(127\.0\.0\.1|localhost)[:/]/.test(REDIS_URL)) { console.error('AML_REDIS_URL muss auf 127.0.0.1 zeigen'); process.exit(2); }
 
@@ -146,7 +156,7 @@ async function platz() { if (laeuft < MAX_ADD) { laeuft++; return; } await new P
 function frei() { const n = warte.shift(); if (n) n(); else laeuft--; }
 
 const imFlug = new Map(); // user|request_id -> Promise
-const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0 };
+const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0, enthaltung: 0 };
 
 /** Stuecke eines Add zusaetzlich in den cortex-Namensraum des Nutzers. Fehler kosten nur den zweiten Kanal. */
 async function cortexIngest(redis, userId, sessionId, liste, themen) {
@@ -174,9 +184,13 @@ async function cortexSuche(userId, query, k) {
       // Weiche wie in der Ablation: Empfehlungsfrage -> pref_channel (PersonaMem), sonst user_channel
       // (LongMemEval); beide zusammen verschlechterten PersonaMem. Kein `now`: in
       // LongMemEval-S liegen 66 Beleg-Sitzungen nach dem Fragedatum, der kausale Horizont wuerde sie verwerfen.
-      query: { text: query, k: Math.min(50, Math.max(1, k)), pref_channel: true, pref_intent_only: true, user_channel: true, chain_expand: CORTEX_KETTE, recency_weight: 0 },
+      query: {
+        text: query, k: Math.min(50, Math.max(1, k)), pref_channel: true, pref_intent_only: true, user_channel: true, chain_expand: CORTEX_KETTE, recency_weight: 0,
+        ...(CORTEX_AKTUELL ? { latest_valid_auto: true } : {}),
+        ...(CORTEX_SCHWELLE !== undefined ? { abstain_below: CORTEX_SCHWELLE } : {}),
+      },
     }, { zeitlimitMs: CORTEX_ZEIT_MS });
-    return { ids: r.answer.hits.map((h) => h.id), ersetzt: ersetzungen(r.answer) };
+    return { ids: r.answer.hits.map((h) => h.id), ersetzt: ersetzungen(r.answer), enthaltung: enthaltung(r.answer, CORTEX_ENTHALTUNG) };
   } catch (e) {
     zaehler.cortex_fehler++;
     return null;
@@ -298,7 +312,12 @@ async function search(req) {
     const roh = treffer.length ? await redis.mget(treffer.map((t) => `cachly:lesson:best:${t}`)) : [];
     const data = [];
     treffer.forEach((t, i) => { const c = lektionsText(roh[i]); if (c && c.trim()) data.push({ id: t, content: c }); });
-    return ZEITORDNUNG ? { data, ordnung: 'zeit' } : { data };
+    // AML_CORTEX_ENTHALTUNG: kalibrierte Enthaltung der Engine melden (und bei 'leeren' ohne Evidenz nichts liefern).
+    const enth = zweit?.enthaltung;
+    if (enth) zaehler.enthaltung += enth.abstain ? 1 : 0;
+    const extra = enth ? { abstain: enth.abstain, confidence: enth.confidence, abstain_threshold: enth.abstain_threshold } : {};
+    const aus = enth?.leeren ? [] : data;
+    return ZEITORDNUNG ? { data: aus, ordnung: 'zeit', ...extra } : { data: aus, ...extra };
   });
 }
 

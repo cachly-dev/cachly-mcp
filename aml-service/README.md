@@ -72,7 +72,22 @@ All `POST` routes need `Authorization: Bearer <AML_MEMORY_KEY>`.
   preference gives its place to the successor. If cortex fails or misses
   `AML_CORTEX_ZEIT_MS` (300), the search returns the `smart_recall` result alone.
   `delete` also drops the namespace. Off by default, so earlier runs stay
-  reproducible. What each lever does was measured on retrieval only, with a
+  reproducible.
+- With `AML_CORTEX=an`, every cortex query also sets `latest_valid_auto`: when the
+  question asks for the current state ("now", "currently", "still", "latest", ...),
+  the newest version of the same subject takes the best place of its group, and
+  the older versions stay in the list right behind it (`AML_CORTEX_AKTUELL=aus`
+  switches this off).
+- `AML_CORTEX_ENTHALTUNG` passes on the engine's calibrated abstention
+  (`answer.confidence`, `answer.abstain`, `answer.abstain_threshold`; the engine
+  derives them from signal support, the score gap and how many question terms
+  the top record holds). `aus` (default) changes nothing. `melden` adds
+  `abstain`, `confidence` and `abstain_threshold` to the search response. `leeren`
+  also returns `data: []` when the engine abstains, so a reader says it does not
+  know instead of answering from unrelated records (LongMemEval `_abs`, HaluMem).
+  `AML_CORTEX_SCHWELLE` (0-1) sets the threshold; default is the engine's 0.25. If
+  cortex fails or misses its time limit, the service never abstains. **Not
+  measured end to end yet.** What each lever does was measured on retrieval only, with a
   dev/test split: `cortex-rs/realbench/results/omnimem-ablation.md`. The fused
   end-to-end effect on the OmniMemEval columns is **not** measured yet.
 
