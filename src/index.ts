@@ -649,6 +649,11 @@ async function startDeviceFlow(): Promise<DeviceFlowState | null> {
         device_code: string; user_code: string;
         verification_uri: string; interval: number; expires_in?: number;
       };
+      // Ohne beide Codes gibt es nichts abzuholen. Bis 21.12.2026 wurde eine
+      // solche Antwort trotzdem angenommen; jede Abfrage schickte dann
+      // {"device_code":undefined}, der Server antwortete "device_code
+      // required", und die Anmeldung war verloren. Jetzt: weiter zu Keycloak.
+      if (!istGeraeteCode(data?.device_code) || !istGeraeteCode(data?.user_code)) throw new Error('no device code');
       // Append the user_code so the web page (cachly.dev/device?code=…) auto-submits.
       const base = data.verification_uri || cachlyUrl('/device', 'ambient-signin');
       const verifyUrl = `${base}${base.includes('?') ? '&' : '?'}code=${encodeURIComponent(data.user_code)}`;
@@ -680,6 +685,7 @@ async function startDeviceFlow(): Promise<DeviceFlowState | null> {
       device_code: string; user_code: string;
       verification_uri_complete: string; interval: number; expires_in?: number;
     };
+    if (!istGeraeteCode(data?.device_code) || !istGeraeteCode(data?.user_code)) return null;
     return {
       deviceCode: data.device_code,
       userCode: data.user_code,
@@ -713,9 +719,23 @@ function uebernimmGemerkteAnmeldung(): DeviceFlowState | null {
   };
 }
 
+/** Ein Code, den man abfragen kann: eine nicht leere Zeichenkette. */
+export function istGeraeteCode(x: unknown): x is string {
+  return typeof x === 'string' && x.trim().length > 0;
+}
+
 export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' | 'expired' | 'done'> {
+  // Jede Art des Scheiterns wird HIER genau einmal gemeldet. Bis 21.12.2026
+  // meldete der Werkzeugpfad nach einem Serverfehler zusaetzlich "timeout":
+  // ein Abbruch zaehlte doppelt, und der zweite Grund war falsch.
   if (Date.now() > flow.deadline) {
     vergissAnmeldung(flow.deviceCode);
+    sendFunnelEvent('device_flow_failed', { reason: 'timeout' });
+    return 'expired';
+  }
+  // Ohne Code nie abfragen: der Server kann nur "device_code required" sagen.
+  if (!istGeraeteCode(flow.deviceCode)) {
+    sendFunnelEvent('device_flow_failed', { reason: 'no_device_code' });
     return 'expired';
   }
   // Poll ONLY the issuer that handed out the code — never send a cachly code
@@ -1255,6 +1275,7 @@ import { instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruef
 export { buildClaudeMdBlock };
 import { uninstallBefehl, type UninstallUmgebung } from './uninstall.js';
 import { gitLesen } from './git-ohne-shell.js';
+import { ersterAbruf, abrufZeilen, ABRUF_LOG_FORMAT, ABRUF_LOG_ANZAHL } from './erster-abruf.js';
 import { browserAdresse, fuerCmd } from './browser-adresse.js';
 import { hierOhneBrowser, istOhneBrowserGrund, OHNE_BROWSER_NAME } from './ohne-browser.js';
 import {
@@ -1825,7 +1846,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
         return handleTool(name, args);
       }
       if (result === 'expired') {
-        sendFunnelEvent('device_flow_failed', { reason: 'timeout' });
+        // Gemeldet hat pollDeviceFlow schon, mit dem echten Grund.
         _deviceFlow = null;
         return '⌛ **Authentication timed out.** Please call any tool again to restart the sign-in flow.';
       }
@@ -6226,6 +6247,24 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       console.log(` (skipped: ${(e as Error).message.slice(0, 60)})`);
     }
   }
+
+  // ── Step 5d: Minute 0, der erste echte Abruf (erster-abruf.ts) ───────────
+  // Eine echte Lektion aus einem Fix- oder Entscheidungs-Commit speichern und
+  // sofort ueber denselben Werkzeugweg wieder abrufen, den der Assistent
+  // spaeter nimmt. Ohne Repo, in CI oder bei Fehlern still uebersprungen.
+  try {
+    const ergebnis = await ersterAbruf({
+      ordner: cwd,
+      instanceId: instance.id,
+      istGitRepo: (o) => {
+        try { return gitLesen(o, ['rev-parse', '--is-inside-work-tree'], { timeoutMs: 3000 }).trim() === 'true'; }
+        catch { return false; }
+      },
+      leseLog: (o) => gitLesen(o, ['log', 'HEAD', `--pretty=format:${ABRUF_LOG_FORMAT}`, '--no-merges', '-n', String(ABRUF_LOG_ANZAHL)], { timeoutMs: 5000 }),
+      werkzeug: (name, args) => handleTool(name, args),
+    });
+    for (const zeile of abrufZeilen(ergebnis)) console.log(zeile);
+  } catch { /* der erste Abruf ist ein Geschenk, nie eine Huerde */ }
 
   // ── Step 6: Wie viel das Brain jetzt weiss ────────────────────────────────
   // Bis 0.10.225 stand hier ein Kasten mit "Level: Mid Dev ⚡" (aus der
