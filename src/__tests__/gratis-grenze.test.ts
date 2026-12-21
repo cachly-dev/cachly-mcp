@@ -117,11 +117,11 @@ describe('Upgrade-Momente der Free-Stufe (Sprint 2B)', () => {
     for (const n of [1, 10, 39, 41, 50]) expect(gratisInfoHinweis(n)).toBe('');
   });
 
-  it('die Grenzmeldung nennt Solo (3 Projekte, Lektionen bleiben), Team ab 45 und den Einwand-Satz', () => {
+  it('die Grenzmeldung nennt Solo (3 Projekte, Lektionen bleiben), Team ab 30 und den Einwand-Satz', () => {
     const t = grenzeText('deploy:x', 50);
     expect(t).toContain('3 projects');
     expect(t).toContain('all existing lessons stay');
-    expect(t).toMatch(/Team \(from €45\/month, 3 seats, 10 projects\)/);
+    expect(t).toMatch(/Team \(from €30\/month, 2 seats, 10 projects\)/);
     expect(t).toContain(EINWAND_SATZ);
   });
 });

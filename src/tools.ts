@@ -21,7 +21,7 @@ const TOOLS = [
       'Create a new managed Valkey/Redis cache instance on cachly.dev. ' +
       'Free tier provisions in ~30 seconds. Paid tiers return a Stripe checkout URL. ' +
       'Available tiers (id = name): free = Free (1 person), dev = Solo (€9.90/mo, 1 person), ' +
-      'pro = Team (€15 per seat a month, from 3 seats), ' +
+      'pro = Team (€15 per seat a month, from 2 seats), ' +
       'business = Business (€29 per seat a month, from 10 seats, SSO included).',
     inputSchema: {
       type: 'object',
@@ -1661,7 +1661,7 @@ const TOOLS = [
     description:
       'List your Cachly organizations. ' +
       'Returns each org with plan, seat count, and member info. ' +
-      'Organizations are free. Teams pick a Brain tier: Team €15 per seat a month (from 3 seats), ' +
+      'Organizations are free. Teams pick a Brain tier: Team €15 per seat a month (from 2 seats), ' +
       'Business €29 per seat a month (from 10 seats, with SSO). Enterprise on request.',
     inputSchema: {
       type: 'object',
@@ -1674,7 +1674,7 @@ const TOOLS = [
     description:
       'Create a new Cachly organization for team collaboration; organizations are free. ' +
       'After creation, invite team members with invite_member. Each member needs a seat: ' +
-      'Team €15 per seat a month (from 3 seats), Business €29 per seat a month (from 10 seats, with SSO). ' +
+      'Team €15 per seat a month (from 2 seats), Business €29 per seat a month (from 10 seats, with SSO). ' +
       'Enterprise on request.',
     inputSchema: {
       type: 'object',

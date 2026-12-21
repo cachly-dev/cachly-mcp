@@ -265,7 +265,7 @@ decide.
 |------|-------|--------|--------------|
 | **Free** | €0 | 1 person | 1 Brain, 500 recalls a month |
 | **Solo** | €9.90/month | 1 person | Up to 3 Brains |
-| **Team** | €15 per seat/month | from 3 seats | Up to 10 Brains |
+| **Team** | €15 per seat/month | from 2 seats | Up to 10 Brains |
 | **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
 
 Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo, Team and Business start with a 7-day trial. Organisations are free. Team and

@@ -96,7 +96,7 @@ export function grenzeText(topic: string, aktiv: number): string {
     `🛑 **Free limit reached: ${aktiv} of ${FREE_LEKTIONEN_GRENZE} active lessons.** \`${topic}\` was NOT stored.`,
     `Nothing is lost: every lesson you have stays readable and searchable, and nothing was deleted.`,
     `→ Keep growing the Brain with **Solo (€9.90/month)**: no lesson limit, 3 projects, all existing lessons stay: ${cachlyUrl('/pricing', 'upgrade')}`,
-    `→ Working with others? **Team (from €45/month, 3 seats, 10 projects)** gives every teammate the same shared team memory: ${cachlyUrl('/pricing', 'upgrade')}`,
+    `→ Working with others? **Team (from €30/month, 2 seats, 10 projects)** gives every teammate the same shared team memory: ${cachlyUrl('/pricing', 'upgrade')}`,
     `→ Or free up room: archive lessons you no longer need (archived ones do not count), then store this one again.`,
     EINWAND_SATZ,
   ].join('\n');

@@ -555,7 +555,7 @@ What changes:
 
 ## [0.11.23] – 2026-12-02 — *"The seat prices match the new price list."*
 
-- **Team is now €15 per seat a month (from 3 seats), Business €29 per seat a month (from 10 seats).** The tool descriptions of `org_create`, `org_list` and the tier choice of `create_instance` now say so; before they said €9 and €19.
+- **Team is now €15 per seat a month (from 2 seats), Business €29 per seat a month (from 10 seats).** The tool descriptions of `org_create`, `org_list` and the tier choice of `create_instance` now say so; before they said €9 and €19.
 - The pricing table in the README and `llms.txt` carry the same numbers. Solo (€9.90) and Free are unchanged.
 - No change to tool names or input schemas.
 
