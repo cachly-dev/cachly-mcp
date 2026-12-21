@@ -111,6 +111,37 @@ describe('Hook-Buendel — Erzeugnis und Quelle', () => {
     expect(statSync(BUENDEL).size).toBeLessThan(1024 * 1024);
   });
 
+  it('keine Spiegel-Datei ist groesser als die Grenze des Laufs "Mirror skills" (256 KiB)', () => {
+    // Der Lauf .github/workflows/mirror-skills.yml bricht ab, sobald EINE Datei des
+    // oeffentlichen Pakets 256 KiB erreicht. Er laeuft aber erst NACH dem Merge auf
+    // main und ist keine Pflichtpruefung: vom 20.12.2026 an war er rot (Hook-Buendel
+    // 267.781 Byte), und das oeffentliche Repo cachly-dev/skills bekam keine Updates,
+    // ohne dass ein PR rot wurde. Dieser Test holt die Pruefung in den PR.
+    // Die Grenze wird aus dem Lauf gelesen, damit es nur EINE Zahl gibt.
+    const lauf = readFileSync(join(SDK, '..', '..', '.github', 'workflows', 'mirror-skills.yml'), 'utf8');
+    const treffer = /-size \+(\d+)c/.exec(lauf);
+    expect(treffer, 'mirror-skills.yml: die Grenze "-size +<n>c" fehlt').not.toBeNull();
+    const hoechstens = Number(treffer![1]); // `find -size +Nc` meldet Dateien mit MEHR als N Byte
+    const alle = (ordner: string): string[] =>
+      readdirSync(ordner, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? alle(join(ordner, e.name)) : [join(ordner, e.name)],
+      );
+    const zuGross: string[] = [];
+    // Dieselben Ordner, die der Lauf in den Spiegel kopiert (siehe "Build bundle").
+    for (const ordner of [PLUGIN_HOOK_DIR, 'skills', 'directory', '.claude-plugin']) {
+      for (const datei of alle(join(SDK, ordner))) {
+        const groesse = statSync(datei).size;
+        if (groesse > hoechstens) zuGross.push(`${datei.slice(SDK.length + 1)}: ${groesse} Byte`);
+      }
+    }
+    expect(
+      zuGross,
+      `Groesser als ${hoechstens} Byte — der Lauf "Mirror skills" wuerde nach dem Merge rot. `
+      + 'Das Hook-Buendel verkleinern (scripts/plugin-hooks-schreiben.mjs) oder die Grenze in '
+      + 'mirror-skills.yml mit Begruendung anheben.',
+    ).toEqual([]);
+  });
+
   it('das Buendel kommt ins npm-Paket — sonst findet installAmbientHooks es nicht', () => {
     const paket = JSON.parse(readFileSync(join(SDK, 'package.json'), 'utf8')) as { files: string[] };
     expect(paket.files).toContain(`${PLUGIN_HOOK_DIR}/${HOOK_BUENDEL}`);

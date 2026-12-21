@@ -65,6 +65,18 @@ const START_KOPF = `#!/usr/bin/env node
 // Aufruf: node cachly-server-start.mjs                 startet den MCP-Server (stdio)
 //         node cachly-server-start.mjs --auffrischen   der Nebenlauf: neue Fassung holen`;
 
+/**
+ * Unsichtbare Zeichen, die im erzeugten Buendel wieder als \uXXXX stehen (21.12.2026).
+ * Mit `charset: 'utf8'` schriebe esbuild sie roh: die persischen Trennzeichen
+ * (ZWNJ, U+200C) der Suchwoerter, 10 Stueck. scripts/unsichtbare-zeichen.mjs
+ * (Capability Drift Guard) meldet rohe Nullbreiten-Zeichen mit Recht — ein
+ * unsichtbares Zeichen laesst sich in der Pruefung nicht lesen. Als \u200c ist es
+ * in Zeichenketten und regulaeren Ausdruecken dasselbe Zeichen und sichtbar.
+ * Die Klassen sind die des Waechters (ohne Steuerzeichen und Tag-Zeichen, die
+ * im Buendel nicht vorkommen).
+ */
+const UNSICHTBAR = /[\u00A0\u00AD\u1680\u2000-\u200F\u202A-\u202F\u205F\u2066-\u2069\u3000\uFEFF]/g;
+
 /** Das Buendel als Text. */
 export async function erzeugeBuendel(einstieg = EINSTIEG, kopf = KOPF) {
   const ergebnis = await build({
@@ -77,12 +89,23 @@ export async function erzeugeBuendel(einstieg = EINSTIEG, kopf = KOPF) {
     // Bytes zu lesen bei jedem Start, und die Gewichte der Rangfolge liegen
     // nicht in Lesefassung im Paket.
     minify: true,
+    // Zeichen als UTF-8 schreiben, nicht als \uXXXX (21.12.2026). esbuild
+    // maskiert standardmaessig jedes Nicht-ASCII-Zeichen (Umlaute, Gedankenstriche,
+    // Emoji, CJK-Tabellen) mit sechs Byte. Gemessen am Hook-Buendel: 266.944 Byte
+    // mit 5.251 Maskierungen, 248.412 Byte mit 197 — 18.532 Byte weniger, gleicher
+    // Inhalt. Anlass: der Lauf "Mirror skills" brach ab 20.12. bei 267.781 Byte ab
+    // (Grenze 262.144, .github/workflows/mirror-skills.yml). Alle Leser des
+    // Buendels lesen UTF-8 (Node-ESM, readFileSync 'utf-8', Kotlin Charsets.UTF_8).
+    // Unsichtbare Zeichen (ZWNJ, NBSP, Bidi ...) bleiben maskiert, siehe UNSICHTBAR.
+    charset: 'utf8',
     legalComments: 'none',
     banner: { js: kopf },
     write: false,
   });
   // Zeilenenden festnageln: sonst meldet der Waechter auf Windows eine Abweichung, die keine ist.
-  return ergebnis.outputFiles[0].text.replace(/\r\n/g, '\n');
+  return ergebnis.outputFiles[0].text
+    .replace(/\r\n/g, '\n')
+    .replace(UNSICHTBAR, (z) => `\\u${z.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /** Alle Dateien unter hooks/, nach Pfad relativ zu sdk/mcp. */
