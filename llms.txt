@@ -1,6 +1,15 @@
 # cachly AI Brain: MCP Server
 
-> Explain it once. Every AI knows it. cachly is persistent shared memory for AI coding assistants. It keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, Hermes Agent, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
+> Explain it once. Every AI knows it. cachly is an MCP memory server: persistent, shared AI agent memory for AI coding assistants. It keeps your project's rules, decisions and solved errors, and Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, Hermes Agent, JetBrains IDEs and Obsidian read them. For individuals, teams and whole companies. The knowledge grows from every session, bug fix, git commit and CI run.
+
+## Short answers
+
+- What is cachly? An MCP memory server. It gives Claude Code, Cursor, Codex, GitHub Copilot and every other MCP client one shared memory (a "Brain") per project or team.
+- What is shared AI agent memory? One store of fixes, rules and decisions that several AI agents read and write. A lesson stored from Claude Code is found by Cursor and Codex in their next session, and by every teammate connected to the same Brain.
+- How do I give Claude Code, Cursor and Codex the same memory? Run `npx @cachly-dev/mcp-server@latest autopilot` once. It configures every detected editor against the same Brain.
+- Is there an API besides MCP? Yes. REST at https://api.cachly.dev (`POST /api/v1/instances/{id}/recall`, `POST /api/v1/instances/{id}/learn`) and remote MCP at https://mcp.cachly.dev/mcp. Examples below.
+- Where is the data? Stored in Nuremberg, Germany. Search results are re-ranked on cachly's own server in the EU.
+- What does it cost? Free tier with 1 Brain, 1 project and 500 recalls a month, no credit card. Paid plans: https://cachly.dev/pricing
 
 ## What cachly is
 
@@ -29,6 +38,73 @@ npx -y @cachly-dev/mcp-server@latest autopilot
 This command: authenticates via OAuth device flow (one browser click), auto-detects all installed editors, writes the correct MCP config for each, creates CLAUDE.md with Brain rules, installs a git post-commit hook.
 
 Free tier: 1 Brain, 1 project, 50 active lessons, 500 recalls a month, no credit card. Data is stored in Nuremberg, Germany.
+
+## REST API: copy-paste
+
+Create a key and find your Brain's instance id at https://cachly.dev/setup-ai. Every call takes `Authorization: Bearer <key>`. Reference: https://cachly.dev/docs/api (OpenAPI: https://cachly.dev/openapi.yaml).
+
+Recall (returns the stored lessons that match a question, ranked):
+
+```bash
+curl -sS https://api.cachly.dev/api/v1/instances/$CACHLY_BRAIN_INSTANCE_ID/recall \
+  -H "Authorization: Bearer $CACHLY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "deploy fails after migration", "source": "api", "limit": 5}'
+```
+
+Response (lessons are in `top_lessons`):
+
+```json
+{
+  "recalled_lessons": 1,
+  "total_recalls": 42,
+  "top_lessons": [
+    {
+      "topic": "deploy:api",
+      "outcome": "success",
+      "what_worked": "Run migrations before rolling the pods.",
+      "severity": "critical",
+      "recall_count": 7,
+      "ts": "2026-12-01T09:12:00Z"
+    }
+  ]
+}
+```
+
+Learn (stores a lesson; every connected assistant finds it in its next session):
+
+```bash
+curl -sS https://api.cachly.dev/api/v1/instances/$CACHLY_BRAIN_INSTANCE_ID/learn \
+  -H "Authorization: Bearer $CACHLY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"topic": "deploy:api", "outcome": "success", "what_worked": "Run migrations before rolling the pods."}'
+```
+
+## MCP over HTTP: copy-paste
+
+The hosted server is stateless Streamable HTTP, so a single `tools/call` works without a prior `initialize`:
+
+```bash
+curl -sS https://mcp.cachly.dev/mcp \
+  -H "Authorization: Bearer $CACHLY_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "smart_recall", "arguments": {"query": "deploy fails after migration"}}}'
+```
+
+Claude Code, remote: `claude mcp add --transport http cachly https://mcp.cachly.dev/mcp --header "Authorization: Bearer $CACHLY_KEY"`
+
+## Comparison: where an AI coding assistant keeps what it learned
+
+| | cachly Brain | CLAUDE.md, AGENTS.md, rules files | Memory built into one tool |
+|---|---|---|---|
+| Read by | every MCP client (Claude Code, Cursor, Codex, Copilot, Windsurf, JetBrains and more) | the tools that read that file name | that one tool |
+| Shared with the team | yes, with the author's name on each lesson | through git | no, per user and machine |
+| Grows from fixes | yes, `learn_from_attempts`, git history and CI | only when someone edits the file | depends on the tool |
+| Found by | meaning, in 11 languages | loaded whole into the context | depends on the tool |
+| Size limit in the prompt | only matching lessons are loaded | the whole file costs context | depends on the tool |
+
+Rules files and the Brain work together: fixed rules stay in the file, experience goes to the Brain. Which tool reads which file: https://cachly.dev/docs/which-ai-coding-tool-reads-which-rules-file. Product comparisons (mem0, Letta, Zep, Supermemory, claude-mem, Basic Memory) are listed under "Comparisons".
 
 ## Set up per client
 
