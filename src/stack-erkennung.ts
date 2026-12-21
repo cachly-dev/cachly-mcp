@@ -124,6 +124,6 @@ export function trialClaimBlock(key: string | undefined | null, lektionen: numbe
   return [
     `🔒 **Unlinked Trial Brain** — ${lektionen} lesson${lektionen !== 1 ? 's' : ''} stored; this key is not yet linked to an email or GitHub account.`,
     // Nur `claim` bindet den Test-Schluessel (uebernahme.ts); die Web-Seite kennt ihn nicht.
-    '   Keep it in your own account, across machines and editors: `npx @cachly-dev/mcp-server@latest claim` (details: https://cachly.dev/stack-vaccine)',
+    '   Keep it in your own account, across machines and editors: `npx -y @cachly-dev/mcp-server@latest claim` (details: https://cachly.dev/stack-vaccine)',
   ].join('\n');
 }

@@ -315,7 +315,7 @@ export async function handlePostfachTool(
 ): Promise<string | null> {
   if (!POSTFACH_TOOL_NAMES.has(name)) return null;
   const instanz = String(args.instance_id ?? '').trim();
-  if (!instanz) return fehlt('no Brain configured. Run `npx @cachly-dev/mcp-server setup` or pass instance_id.');
+  if (!instanz) return fehlt('no Brain configured. Run `npx -y @cachly-dev/mcp-server setup` or pass instance_id.');
   const aktion = String(args.action ?? '').trim().toLowerCase();
   if (aktion.startsWith('pq_')) {
     if (istMehrmandant()) {

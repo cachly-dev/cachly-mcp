@@ -616,7 +616,7 @@ export function befundHermes(
 ): HermesBefund | null {
   if (!existiert(ordner)) return null;
   const pfad = join(ordner, HERMES_CONFIG_DATEI);
-  const hint = 'Run `npx @cachly-dev/mcp-server@latest init --client hermes`.';
+  const hint = 'Run `npx -y @cachly-dev/mcp-server@latest init --client hermes`.';
   const text = lies(pfad);
   if (text === null) return { status: 'warn', detail: `${pfad} not found`, hint };
   const gelesen = lese(text.replace(/^\uFEFF/, ''));

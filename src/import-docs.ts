@@ -1,6 +1,6 @@
 // import-docs — Markdown-Ordner als Firmenwissen einlesen (Stufe 2, Vorhaben B3).
 //
-//   npx @cachly-dev/mcp-server import-docs <ordner> --source <id> [--dry-run] [--confirm-removals]
+//   npx -y @cachly-dev/mcp-server import-docs <ordner> --source <id> [--dry-run] [--confirm-removals]
 //
 // Der Client liest *.md und *.mdx, bildet je Datei einen Hash und fragt die API,
 // welche Dateien sie schon kennt. Nur neue und geaenderte Dateien gehen hoch
@@ -148,7 +148,7 @@ function fehlerText(status: number, code: string, body: Record<string, unknown>)
     case 'too_large':
       return 'A document is larger than 512 KB.';
   }
-  if (status === 401) return 'The API key is not valid. Run: npx @cachly-dev/mcp-server@latest autopilot';
+  if (status === 401) return 'The API key is not valid. Run: npx -y @cachly-dev/mcp-server@latest autopilot';
   const msg = typeof body.error === 'string' ? body.error : `HTTP ${status}`;
   return code ? `${msg} (${code})` : msg;
 }

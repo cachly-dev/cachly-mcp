@@ -31,7 +31,7 @@ describe('ausweichen nur mit Beleg (Fehler A)', () => {
     expect(t).toContain('The Brain team-id set in CACHLY_BRAIN_INSTANCE_ID is not reachable with the key saved in ~/.cachly/credentials.json');
     expect(t).toContain('cachly did not switch to another Brain');
     expect(t).toContain('CACHLY_JWT is not set for this server');
-    expect(t).toContain('npx @cachly-dev/mcp-server@latest setup');
+    expect(t).toContain('npx -y @cachly-dev/mcp-server@latest setup');
     expect(t).not.toMatch(/set it to|pin/i);
     expect(meldungNichtErreichbar('x', 'datei', 'umgebung')).toContain('saved in ~/.cachly/credentials.json is not reachable with the key in CACHLY_JWT');
   });
@@ -160,7 +160,7 @@ describe('Texte', () => {
     const t = meldungRegistriert('abc');
     expect(t).toContain('The Brain abc no longer exists in your account.');
     expect(t).toContain('https://cachly.dev/instances');
-    expect(t).toContain('npx @cachly-dev/mcp-server@latest setup');
+    expect(t).toContain('npx -y @cachly-dev/mcp-server@latest setup');
   });
   it('Anlegen scheitert: je Grund der naechste Schritt', () => {
     expect(meldungAnlegenFehlt('o', { status: 403, detail: '' })).toContain('Sign in once');

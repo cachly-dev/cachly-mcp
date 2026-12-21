@@ -3,7 +3,7 @@
  *
  * ── Der Anlass (Dezember 2026) ──────────────────────────────────────────────
  *
- * Der lokale Server (stdio, `npx @cachly-dev/mcp-server`) spricht mit dem
+ * Der lokale Server (stdio, `npx -y @cachly-dev/mcp-server`) spricht mit dem
  * Brain direkt ueber TCP mit TLS, auf dem Port der Instanz (brains.cachly.dev:30166).
  * Viele Router, Provider und Firmen-Firewalls lassen nach aussen nur 80 und 443
  * durch. Dann scheitert JEDES Werkzeug (session_start, smart_recall,
@@ -733,7 +733,7 @@ export async function fuehreUeberHttpsAus(
         `cachly could not run "${name}" over HTTPS :443. ` +
         (remoteGrund ? `Remote MCP: ${remoteGrund}. ` : '') +
         `REST API: ${warum}.` +
-        (status === 401 || status === 403 ? ' Your API key was not accepted: run `npx @cachly-dev/mcp-server@latest setup` to sign in again.' : ''),
+        (status === 401 || status === 403 ? ' Your API key was not accepted: run `npx -y @cachly-dev/mcp-server@latest setup` to sign in again.' : ''),
       isError: true,
       kanal: 'rest',
     };

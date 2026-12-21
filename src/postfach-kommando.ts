@@ -1,5 +1,5 @@
 /**
- * Befehlszeile: `npx @cachly-dev/mcp-server postfach warten --an <werkzeug>
+ * Befehlszeile: `npx -y @cachly-dev/mcp-server postfach warten --an <werkzeug>
  * --leser <id> [--hoechstens 8h]` (KI-Postfach Stufe 3, Welle C2).
  *
  * Eigene Datei, damit der gebuendelte Hook nur den Weckhinweis aus
@@ -15,7 +15,7 @@ import { leseDauer, wartePost, wartenBefehl, WARTEN_HOECHSTENS_MS, type WartenOp
 const LESER_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const HILFE = [
-  'Usage: npx @cachly-dev/mcp-server@latest postfach warten [--an <tool>] [--leser <reader-id>] [--hoechstens <8h|30m|90s>]',
+  'Usage: npx -y @cachly-dev/mcp-server@latest postfach warten [--an <tool>] [--leser <reader-id>] [--hoechstens <8h|30m|90s>]',
   '',
   'Waits until another AI tool writes to <tool> (default: claude) through the Brain, then prints',
   'the message and exits 0. Meant to run in the background, so an idle session is woken.',
@@ -53,7 +53,7 @@ export async function postfachKommando(argv: readonly string[], d: KommandoAbhae
     const jwt = findeSchluessel(u);
     const instanceId = findeInstanz(u);
     if (!jwt || !instanceId) {
-      fehler('postfach warten: no cachly API key or Brain found. Run: npx @cachly-dev/mcp-server@latest autopilot');
+      fehler('postfach warten: no cachly API key or Brain found. Run: npx -y @cachly-dev/mcp-server@latest autopilot');
       return 2;
     }
     const an = postfachName(leseFlag(argv, 'an') ?? (findePostfachName(u) || 'claude'));

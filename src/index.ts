@@ -1688,7 +1688,7 @@ async function starteAnmeldung(name: string): Promise<string> {
     '',
     'Run the setup wizard once in your terminal:',
     '   ```',
-    '   npx @cachly-dev/mcp-server@latest autopilot',
+    '   npx -y @cachly-dev/mcp-server@latest autopilot',
     '   ```',
     '',
     `Or get your API key at: ${cachlyUrl('/setup-ai', 'ambient-signin')}`,
@@ -3291,7 +3291,7 @@ export function anweisungsZeile(datei: string, res: SchreibErgebnis): string {
 
 
 // ── CLI: cachly-mcp digest ────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest digest
+// Usage: npx -y @cachly-dev/mcp-server@latest digest
 // Weekly brain summary — what your AI learned this week. Shareable output.
 
 if (process.argv[2] === 'digest') {
@@ -3300,7 +3300,7 @@ if (process.argv[2] === 'digest') {
 
   if (!apiKey || !instanceId) {
     console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
 
@@ -3384,9 +3384,9 @@ if (process.argv[2] === 'digest') {
     console.log('  \x1b[36m🐦 Tweet this:\x1b[0m');
     console.log(`  \x1b[4m${tweetUrl.slice(0, 90)}...\x1b[0m`);
     console.log('');
-    console.log('  \x1b[2m💡 Invite your team: npx @cachly-dev/mcp-server@latest invite <email>\x1b[0m');
+    console.log('  \x1b[2m💡 Invite your team: npx -y @cachly-dev/mcp-server@latest invite <email>\x1b[0m');
 
-    console.log('  \x1b[2m   Cron: 0 9 * * 1 npx @cachly-dev/mcp-server@latest digest\x1b[0m');
+    console.log('  \x1b[2m   Cron: 0 9 * * 1 npx -y @cachly-dev/mcp-server@latest digest\x1b[0m');
     console.log('');
   } catch (e) {
     console.log(`\n❌ Could not fetch digest: ${(e as Error).message}\n`);
@@ -3396,7 +3396,7 @@ if (process.argv[2] === 'digest') {
 }
 
 // ── CLI: cachly-mcp export ────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest export [--out DIR] [--format md|jsonl|both]
+// Usage: npx -y @cachly-dev/mcp-server@latest export [--out DIR] [--format md|jsonl|both]
 // Writes your own Brain's lessons to disk: lessons.md to read, lessons.jsonl to
 // reuse. "No model lock-in — leave anytime and take your data," made real.
 
@@ -3418,7 +3418,7 @@ if (process.argv[2] === 'export') {
 
   if (!apiKey || !instanceId) {
     console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
 
@@ -3536,7 +3536,7 @@ if (process.argv[2] === 'okf') {
   const instanceId = cliInstanz();
   if (!apiKey || !instanceId) {
     console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
   const { okfKommando } = await import('./okf.js');
@@ -3586,7 +3586,7 @@ if (process.argv[2] === 'consolidate') {
 }
 
 // ── CLI: cachly-mcp skills sync ───────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR]
+// Usage: npx -y @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR]
 //        [--dry-run] [--check] [--min-lessons N] [--max-lessons N]
 // Schreibt aus bestaetigten Team-Lektionen kleine SKILL.md-Dateien (SK1). --check
 // aendert nichts und endet mit 1, wenn die Dateien nicht mehr zum Brain passen.
@@ -3600,7 +3600,7 @@ if (process.argv[2] === 'skills') {
   const trocken = argv.includes('--dry-run');
   const zahl = (n: string): number | undefined => { const v = leseFlag(argv, n); return v === undefined ? undefined : Number.parseInt(v, 10); };
   if (unter !== 'sync' || (ziel !== 'claude' && ziel !== 'agents' && ziel !== 'opencode')) {
-    console.log('\nUsage: npx @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR] [--dry-run] [--check]');
+    console.log('\nUsage: npx -y @cachly-dev/mcp-server@latest skills sync [--target claude|agents|opencode] [--out DIR] [--dry-run] [--check]');
     console.log('       claude -> .claude/skills/cachly-<topic>/SKILL.md   agents -> .agents/skills/cachly-<topic>/SKILL.md');
     console.log('       opencode -> .opencode/skills/cachly-<topic>/SKILL.md (OpenCode also reads the other two folders: pick one).');
     console.log('       Skills from the dashboard (Prompts & Skills) go to cachly-skill-<slug>/SKILL.md in the same folder.');
@@ -3659,7 +3659,7 @@ if (process.argv[2] === 'skills') {
     }
     if (pruefen) {
       const drift = lektionenDrift || promptDrift;
-      console.log(drift ? '\n❌ Skills are out of date. Run: npx @cachly-dev/mcp-server@latest skills sync\n' : '\n✅ Skills are up to date.\n');
+      console.log(drift ? '\n❌ Skills are out of date. Run: npx -y @cachly-dev/mcp-server@latest skills sync\n' : '\n✅ Skills are up to date.\n');
       process.exit(drift ? 1 : 0);
     }
     console.log(trocken ? '\n   Dry run: nothing written.\n' : '');
@@ -3671,7 +3671,7 @@ if (process.argv[2] === 'skills') {
 }
 
 // ── CLI: cachly-mcp import-docs <ordner> --source <id> ─────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest import-docs ./docs --source <id> [--dry-run]
+// Usage: npx -y @cachly-dev/mcp-server@latest import-docs ./docs --source <id> [--dry-run]
 // Liest *.md und *.mdx und schickt neue und geaenderte Dateien als Firmenwissen an
 // die API (Stufe 2, B3). Die Quelle legt ein Mensch im Dashboard an; hier steht nur
 // der Lauf. --dry-run fragt nur ab und zeigt neu / geaendert / gleich / entfernt.
@@ -3683,14 +3683,14 @@ if (process.argv[2] === 'import-docs') {
   const quelle = leseFlag(argv, 'source') ?? '';
   const apiKey = cliSchluessel();
   if (!ordner || !quelle) {
-    console.log('\nUsage: npx @cachly-dev/mcp-server@latest import-docs <folder> --source <id> [--dry-run] [--confirm-removals]');
+    console.log('\nUsage: npx -y @cachly-dev/mcp-server@latest import-docs <folder> --source <id> [--dry-run] [--confirm-removals]');
     console.log('       <id> is the ID of a source created in the dashboard (Team > Company knowledge > Sources).');
     console.log('       --dry-run shows what would change and writes nothing.\n');
     process.exit(1);
   }
   if (!apiKey) {
     console.log('\n⚠️  No cachly key found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
   const { importiereDokumente } = await import('./import-docs.js');
@@ -3702,7 +3702,7 @@ if (process.argv[2] === 'import-docs') {
 }
 
 // ── CLI: cachly-mcp invite <email> ────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest invite teammate@example.com
+// Usage: npx -y @cachly-dev/mcp-server@latest invite teammate@example.com
 // Shares your Brain with a teammate: the API sends an invitation mail. Access
 // runs through membership in the organisation the Brain belongs to; if the Brain
 // has none yet, the API creates one. (Der Werbelink steht jetzt unter `refer`.)
@@ -3712,20 +3712,20 @@ if (process.argv[2] === 'invite') {
   const email = (process.argv[3] ?? '').trim();
 
   if (!email || email.startsWith('-')) {
-    console.log('\nUsage: npx @cachly-dev/mcp-server@latest invite <email>');
-    console.log('       Example: npx @cachly-dev/mcp-server@latest invite teammate@example.com');
-    console.log('       Your referral link: npx @cachly-dev/mcp-server@latest refer\n');
+    console.log('\nUsage: npx -y @cachly-dev/mcp-server@latest invite <email>');
+    console.log('       Example: npx -y @cachly-dev/mcp-server@latest invite teammate@example.com');
+    console.log('       Your referral link: npx -y @cachly-dev/mcp-server@latest refer\n');
     process.exit(1);
   }
   if (!apiKey) {
     console.log('\n⚠️  No cachly key found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
   const instanceId = cliInstanz();
   if (!instanceId) {
     console.log('\n⚠️  No Brain selected. Set CACHLY_BRAIN_INSTANCE_ID or run:');
-    console.log('   npx @cachly-dev/mcp-server@latest setup\n');
+    console.log('   npx -y @cachly-dev/mcp-server@latest setup\n');
     process.exit(1);
   }
 
@@ -3760,7 +3760,7 @@ if (process.argv[2] === 'invite') {
     console.log('');
     console.log('  They get an email. They accept it in one of two ways:');
     console.log('    • open the link in the email, or');
-    console.log('    • run the command from the email: npx @cachly-dev/mcp-server@latest join <token>');
+    console.log('    • run the command from the email: npx -y @cachly-dev/mcp-server@latest join <token>');
     console.log('');
     console.log('  Members can read and learn. Deleting the Brain, rotating its password and billing stay with you.');
     console.log('');
@@ -3772,7 +3772,7 @@ if (process.argv[2] === 'invite') {
 }
 
 // ── CLI: cachly-mcp refer ─────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest refer
+// Usage: npx -y @cachly-dev/mcp-server@latest refer
 // Shows your personal referral link (new users sign up through it). This is
 // not team sharing; for that use `invite <email>`.
 
@@ -3781,7 +3781,7 @@ if (process.argv[2] === 'refer') {
 
   if (!apiKey) {
     console.log('\n⚠️  No cachly key found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
 
@@ -3820,7 +3820,7 @@ if (process.argv[2] === 'refer') {
     console.log('└─────────────────────────────────────────────────────────────┘');
     console.log('');
     console.log('\x1b[2m  Each developer who signs up via your link earns you 1 month Pro.\x1b[0m');
-    console.log('\x1b[2m  To give someone access to your Brain: npx @cachly-dev/mcp-server@latest invite <email>\x1b[0m');
+    console.log('\x1b[2m  To give someone access to your Brain: npx -y @cachly-dev/mcp-server@latest invite <email>\x1b[0m');
     console.log('');
   } catch (e) {
     console.log(`\n❌ Could not fetch referral link: ${(e as Error).message}\n`);
@@ -3830,8 +3830,8 @@ if (process.argv[2] === 'refer') {
 }
 
 // ── CLI: cachly-mcp join <token> | join --brain <instance-id> ─────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest join <token>
-//        npx @cachly-dev/mcp-server@latest join --brain <instance-id>
+// Usage: npx -y @cachly-dev/mcp-server@latest join <token>
+//        npx -y @cachly-dev/mcp-server@latest join --brain <instance-id>
 // <token>: accepts an invitation (POST /orgs/accept-invite), picks the Brain of
 // the organisation and writes its ID into all detected editor MCP configs.
 // --brain: connects a Brain you can already reach (for example after accepting
@@ -3857,10 +3857,10 @@ if (process.argv[2] === 'join') {
   const brainFlag = leseFlag(process.argv, 'brain');
   const token = brainFlag === undefined && process.argv[3] && !process.argv[3].startsWith('-') ? process.argv[3] : '';
   if (!token && !brainFlag) {
-    console.log('\n❌ Usage: npx @cachly-dev/mcp-server@latest join <token>');
-    console.log('         npx @cachly-dev/mcp-server@latest join --brain <instance-id>\n');
+    console.log('\n❌ Usage: npx -y @cachly-dev/mcp-server@latest join <token>');
+    console.log('         npx -y @cachly-dev/mcp-server@latest join --brain <instance-id>\n');
     console.log('   The token is in the invitation email. A teammate sends one with:');
-    console.log('   npx @cachly-dev/mcp-server@latest invite <email>\n');
+    console.log('   npx -y @cachly-dev/mcp-server@latest invite <email>\n');
     process.exit(1);
   }
 
@@ -3999,7 +3999,7 @@ if (process.argv[2] === 'join') {
     console.log(`\n⏳ Checking access to Brain ${brainFlag}...`);
     try {
       const res = await fetch(`${API_URL}/api/v1/instances/${encodeURIComponent(brainFlag)}`, { headers: joinAuth, signal: AbortSignal.timeout(10000) });
-      if (res.status === 401) { console.log('\n❌ Your key was not accepted. Sign in again: npx @cachly-dev/mcp-server@latest autopilot\n'); process.exit(1); }
+      if (res.status === 401) { console.log('\n❌ Your key was not accepted. Sign in again: npx -y @cachly-dev/mcp-server@latest autopilot\n'); process.exit(1); }
       if (res.status === 403 || res.status === 404) {
         console.log('\n❌ You do not have access to this Brain (or it does not exist).');
         console.log('   Ask the owner for an invitation: invite <your-email>. Accept it, then run this command again.\n');
@@ -4043,7 +4043,7 @@ if (process.argv[2] === 'join') {
       } catch { /* kein Netz: dann gilt die allgemeine Meldung */ }
       if (alt) {
         console.log('\n❌ This old link type does not give access to the Brain.');
-        console.log('   Ask the owner for a new invitation: npx @cachly-dev/mcp-server@latest invite <your-email>\n');
+        console.log('   Ask the owner for a new invitation: npx -y @cachly-dev/mcp-server@latest invite <your-email>\n');
       } else {
         console.log(`\n❌ Could not accept the invitation: ${fehler}.`);
         console.log('   The token may be wrong, expired or already used. Ask for a new invitation.\n');
@@ -4054,7 +4054,7 @@ if (process.argv[2] === 'join') {
     const liste = (accepted.instances ?? []).filter((i) => i && i.id);
     if (liste.length === 0) {
       console.log('\n✅ Invitation accepted, but this organisation has no Brain yet.');
-      console.log('   When the owner adds one, connect it with: npx @cachly-dev/mcp-server@latest join --brain <instance-id>\n');
+      console.log('   When the owner adds one, connect it with: npx -y @cachly-dev/mcp-server@latest join --brain <instance-id>\n');
       process.exit(0);
     }
     let gewaehlt = liste[0]!;
@@ -4206,13 +4206,13 @@ if (process.argv[2] === 'join') {
     console.log(`  🧠 You're now sharing Brain: \x1b[1m${instance_name}\x1b[0m`);
     console.log('     Restart your editor — your AI arrives pre-briefed from the team Brain.\n');
     console.log('  📛 Add the badge to your README:');
-    console.log(`     npx @cachly-dev/mcp-server@latest badge\n`);
+    console.log(`     npx -y @cachly-dev/mcp-server@latest badge\n`);
   }
   process.exit(0);
 }
 
 // ── CLI: cachly-mcp upgrade ───────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest upgrade
+// Usage: npx -y @cachly-dev/mcp-server@latest upgrade
 // Checks npm for the latest version and prints upgrade instructions if outdated.
 
 if (process.argv[2] === 'upgrade') {
@@ -4239,7 +4239,7 @@ if (process.argv[2] === 'upgrade') {
       console.log('');
       console.log('  Update your editor configs to pick up the new version:');
       console.log('');
-      console.log('  \x1b[32m  npx @cachly-dev/mcp-server@latest autopilot\x1b[0m');
+      console.log('  \x1b[32m  npx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m');
       console.log('');
       console.log('  \x1b[2m(npx always fetches the latest when @latest is specified)\x1b[0m');
       console.log('');
@@ -4252,7 +4252,7 @@ if (process.argv[2] === 'upgrade') {
 }
 
 // ── CLI: cachly-mcp bench ─────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest bench [--json] [corpus.json]
+// Usage: npx -y @cachly-dev/mcp-server@latest bench [--json] [corpus.json]
 // Runs the three-ranker recall quality benchmark (cachly vs BM25 vs flat-file)
 // on the bundled external corpus. No auth required. One shareable headline.
 if (process.argv[2] === 'bench') {
@@ -4323,11 +4323,11 @@ if (process.argv[2] === 'bench') {
     console.log(`  \x1b[36m"My Brain: Precision@1 ${(r.cachly.precisionAt1 * 100).toFixed(1)}% (${p1Sign}${p1Lift}% vs flat-file memory, ${r.queryCount} queries)"\x1b[0m`);
     console.log('');
     console.log('  Run on a custom corpus:');
-    console.log('  \x1b[2m  npx @cachly-dev/mcp-server@latest bench my-incidents.json\x1b[0m');
-    console.log('  \x1b[2m  npx @cachly-dev/mcp-server@latest bench --json   # machine-readable\x1b[0m');
+    console.log('  \x1b[2m  npx -y @cachly-dev/mcp-server@latest bench my-incidents.json\x1b[0m');
+    console.log('  \x1b[2m  npx -y @cachly-dev/mcp-server@latest bench --json   # machine-readable\x1b[0m');
     console.log('');
     console.log('  \x1b[1m→ Give your AI this recall quality on your own work (free, 1–5 min):\x1b[0m');
-    console.log('  \x1b[32m$ npx @cachly-dev/mcp-server@latest autopilot\x1b[0m');
+    console.log('  \x1b[32m$ npx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m');
     console.log('  \x1b[90m  Signs in, configures every editor, bootstraps from your git history.\x1b[0m');
     console.log(`  \x1b[90m  Or create your Brain at: \x1b[36m${cachlyUrl('/setup-ai', 'bench')}\x1b[0m`);
     console.log('');
@@ -4339,7 +4339,7 @@ if (process.argv[2] === 'bench') {
 }
 
 // ── CLI: cachly-mcp demo ──────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest demo
+// Usage: npx -y @cachly-dev/mcp-server@latest demo
 // Zero-signup. Reads local git history and shows what the AI Brain would know.
 // The fastest path from "what is this?" to "I need this".
 
@@ -4357,7 +4357,7 @@ if (process.argv[2] === 'demo') {
   const quelle = findeDemoQuelle(process.cwd(), process.argv.slice(3), (o, a) => gitLesen(o, a));
   if (quelle.art === 'pfad-fehlt') {
     console.log(`⚠️  --repo points to ${quelle.pfad}, which is not a directory.`);
-    console.log('   Example: npx @cachly-dev/mcp-server@latest demo --repo ~/my-project\n');
+    console.log('   Example: npx -y @cachly-dev/mcp-server@latest demo --repo ~/my-project\n');
     process.exit(1);
   }
   const cwd = quelle.art === 'repo' ? quelle.wurzel : quelle.ordner;
@@ -4470,11 +4470,11 @@ if (process.argv[2] === 'demo') {
   if (beispiel) {
     // Beispielzahlen gehoeren in keine teilbare Vorschau "deines" Repositorys.
     console.log('  \x1b[1mSee it on your own project:\x1b[0m');
-    console.log('  \x1b[32m$ npx @cachly-dev/mcp-server@latest demo --repo ~/my-project\x1b[0m');
+    console.log('  \x1b[32m$ npx -y @cachly-dev/mcp-server@latest demo --repo ~/my-project\x1b[0m');
     console.log('');
   }
   console.log('  \x1b[1mMake this permanent (free, 1–5 minutes):\x1b[0m');
-  console.log('  \x1b[32m$ npx @cachly-dev/mcp-server@latest autopilot\x1b[0m');
+  console.log('  \x1b[32m$ npx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m');
   console.log('');
   if (!beispiel) {
     console.log(`  \x1b[90m🔗 Shareable preview:\x1b[0m \x1b[36m${previewURL}\x1b[0m`);
@@ -4487,7 +4487,7 @@ if (process.argv[2] === 'demo') {
 }
 
 // ── CLI: cachly-mcp share ─────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest share
+// Usage: npx -y @cachly-dev/mcp-server@latest share
 // Generates a shareable ASCII card + tweet text with your Brain stats.
 
 if (process.argv[2] === 'share') {
@@ -4496,7 +4496,7 @@ if (process.argv[2] === 'share') {
 
   if (!apiKey || !instanceId) {
     console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot  (takes 1–5 minutes)\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot  (takes 1–5 minutes)\n');
     process.exit(1);
   }
 
@@ -4535,7 +4535,7 @@ if (process.argv[2] === 'share') {
     console.log('├─────────────────────────────────────────────────────────────┤');
     console.log('│  Works with: Claude Code · Cursor · Windsurf · Copilot      │');
     console.log('│  Free · GDPR · EU-hosted                                     │');
-    console.log('│  \x1b[35mnpx @cachly-dev/mcp-server@latest autopilot\x1b[0m                 │');
+    console.log('│  \x1b[35mnpx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m              │');
     console.log('└─────────────────────────────────────────────────────────────┘');
     console.log('');
 
@@ -4550,7 +4550,7 @@ if (process.argv[2] === 'share') {
     console.log('');
     console.log('  \x1b[2mPro tip: add a screenshot of your Brain panel for 3x more engagement\x1b[0m');
     console.log('  \x1b[2mAlso add a live badge to your README:\x1b[0m');
-    console.log(`  \x1b[90m  npx @cachly-dev/mcp-server@latest badge\x1b[0m`);
+    console.log(`  \x1b[90m  npx -y @cachly-dev/mcp-server@latest badge\x1b[0m`);
     console.log('');
   } catch (e) {
     console.log(`\n❌ Could not fetch stats: ${(e as Error).message}\n`);
@@ -4561,7 +4561,7 @@ if (process.argv[2] === 'share') {
 
 // ── CLI: cachly-mcp publish ───────────────────────────────────────────────────────
 // Creates a publicly importable Brain snapshot and prints the share URL + card.
-// Usage: npx @cachly-dev/mcp-server@latest publish [--public] [--title "My Patterns"]
+// Usage: npx -y @cachly-dev/mcp-server@latest publish [--public] [--title "My Patterns"]
 
 if (process.argv[2] === 'publish') {
   const apiKey    = cliSchluessel();
@@ -4569,7 +4569,7 @@ if (process.argv[2] === 'publish') {
 
   if (!apiKey || !instanceId) {
     console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
 
@@ -4637,8 +4637,8 @@ if (process.argv[2] === 'publish') {
 // Emit the 124-tool surface in any agent framework's dialect, derived from the
 // single TOOLS source of truth. Lets OpenAI Assistants, the Anthropic Messages
 // API, LangChain, CrewAI and AutoGen wrap cachly without hand-written glue.
-//   npx @cachly-dev/mcp-server tool-specs --format=openai   > cachly.openai.json
-//   npx @cachly-dev/mcp-server openapi                      > cachly.openapi.json
+//   npx -y @cachly-dev/mcp-server tool-specs --format=openai   > cachly.openai.json
+//   npx -y @cachly-dev/mcp-server openapi                      > cachly.openapi.json
 if (process.argv[2] === 'tool-specs' || process.argv[2] === 'openapi') {
   const { renderToolSpecs } = await import('./toolspecs.js');
   // Accept both "--format openai" and "--format=openai".
@@ -4674,7 +4674,7 @@ if (process.argv[2] === 'badge') {
 
   if (!instanceId) {
     console.log('\n⚠️  No Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot  (takes 1–5 minutes)\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot  (takes 1–5 minutes)\n');
     process.exit(1);
   }
 
@@ -4734,9 +4734,9 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   // die Hook-Eingaenge ambient-recall, ambient-auffrischen, ambient-credit, cls-ingest.
   const zeile = (befehl: string, was: string) =>
     console.log(`  \x1b[36m  ${befehl.padEnd(22)}\x1b[0m ${was}`);
-  console.log('  \x1b[1mStart:\x1b[0m  \x1b[1m\x1b[32mnpx @cachly-dev/mcp-server@latest autopilot\x1b[0m ← \x1b[1mOne command, fully ready\x1b[0m');
+  console.log('  \x1b[1mStart:\x1b[0m  \x1b[1m\x1b[32mnpx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m ← \x1b[1mOne command, fully ready\x1b[0m');
   console.log('          More than one Brain? Add --instance-id <id> (default: CACHLY_BRAIN_INSTANCE_ID, else the newest)');
-  console.log('          Every command below runs as: npx @cachly-dev/mcp-server@latest <command>');
+  console.log('          Every command below runs as: npx -y @cachly-dev/mcp-server@latest <command>');
   console.log('');
   console.log('  \x1b[1mEvery day:\x1b[0m');
   zeile('status', 'Lessons, recalls and team at a glance');
@@ -4780,7 +4780,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
 }
 
 // ── CLI: cachly-mcp init ──────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server init --instance-id <id> --api-key <key> [--editor claude|cursor|windsurf|copilot|continue|codex|gemini|opencode] [--project-dir /path]
+// Usage: npx -y @cachly-dev/mcp-server init --instance-id <id> --api-key <key> [--editor claude|cursor|windsurf|copilot|continue|codex|gemini|opencode] [--project-dir /path]
 
 /** What each editor's hook install prints (init/setup/autopilot). */
 
@@ -5032,8 +5032,8 @@ if (process.argv[2] === 'init') {
   }
 
   if (!instanceId || !apiKey) {
-    console.error('\nUsage: npx @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor|--client claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode|hermes] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
-    console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.error('\nUsage: npx -y @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor|--client claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode|hermes] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
+    console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx -y @cachly-dev/mcp-server@latest autopilot\n');
     console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
     process.exit(1);
   }
@@ -5163,7 +5163,7 @@ if (process.argv[2] === 'init') {
   // init schreibt nur die Hooks des gewaehlten Editors. Liegt der Ordner eines anderen schon im
   // Projekt, sagt es, wie man dessen Hooks bekommt (sonst fehlt z. B. .codex/hooks.json ohne Wort).
   for (const f of fehlendeEditorHooks(projectDir, editor)) {
-    console.log(`ℹ️  ${f.ordner}/ is in this project, but it has no cachly hooks yet. To add them: npx @cachly-dev/mcp-server@latest init --editor ${f.editor}`);
+    console.log(`ℹ️  ${f.ordner}/ is in this project, but it has no cachly hooks yet. To add them: npx -y @cachly-dev/mcp-server@latest init --editor ${f.editor}`);
   }
 
   // Zubuchbare Module (alle opt-in, ohne Flag aendert sich nichts):
@@ -5225,22 +5225,22 @@ if (process.argv[2] === 'init') {
     ? `   Start \`agy\` (or Antigravity) in this folder — the \`cachly\` MCP tools will appear. The API key comes from CACHLY_JWT or ~/.cachly/credentials.json.`
     : editor === 'codex'
     ? `   Start \`codex\` in this folder and trust it when asked. ${CODEX_FREIGABE_HINWEIS}\n` +
-      `   \`codex exec\` never asks — do this once in an interactive session first. Check with \`npx @cachly-dev/mcp-server@latest doctor\`.`
+      `   \`codex exec\` never asks — do this once in an interactive session first. Check with \`npx -y @cachly-dev/mcp-server@latest doctor\`.`
     : editor === 'gemini'
     ? `   Start ${editor} in this folder and trust it when asked — the \`cachly\` MCP tools will appear.`
     : `   Restart your editor — the \`cachly\` MCP tools will appear.`);
   console.log(`   Re-run \`init\` anytime — it's idempotent (only writes what changed).`);
   console.log(`\n   📛 Add a live badge to your README:`);
-  console.log(`      npx @cachly-dev/mcp-server@latest badge\n`);
+  console.log(`      npx -y @cachly-dev/mcp-server@latest badge\n`);
   process.exit(0);
 }
 
 // ── CLI: cachly-mcp health ────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest health
+// Usage: npx -y @cachly-dev/mcp-server@latest health
 // Checks: JWT valid, Brain API reachable, editor configs found, git hook present.
 
 // ── CLI: cachly-mcp status ────────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest status
+// Usage: npx -y @cachly-dev/mcp-server@latest status
 // Shows Brain health, team size, and quick stats at a glance.
 
 if (process.argv[2] === 'status') {
@@ -5249,7 +5249,7 @@ if (process.argv[2] === 'status') {
 
   if (!apiKey || !instanceId) {
     console.log('\n⚠️  No cachly key or Brain instance found (environment or ~/.cachly/credentials.json).');
-    console.log('   Run: npx @cachly-dev/mcp-server@latest autopilot\n');
+    console.log('   Run: npx -y @cachly-dev/mcp-server@latest autopilot\n');
     process.exit(1);
   }
 
@@ -5342,7 +5342,7 @@ if (process.argv[2] === 'health') {
   console.log('🔑 Auth token');
   const jwt = cliSchluessel();
   if (!jwt) {
-    fail('No cachly key found (environment or ~/.cachly/credentials.json) — run: npx @cachly-dev/mcp-server@latest autopilot');
+    fail('No cachly key found (environment or ~/.cachly/credentials.json) — run: npx -y @cachly-dev/mcp-server@latest autopilot');
   } else if (jwt.startsWith('cky_')) {
     // Long-lived API key (the credential `setup` provisions). It is not a JWT and
     // never expires client-side — treat a well-formed key as healthy.
@@ -5489,7 +5489,7 @@ if (process.argv[2] === 'health') {
     }
   }
   if (configsFound === 0) {
-    fail('No editor MCP configs found in this folder — run: npx @cachly-dev/mcp-server@latest init (add --editor cursor|copilot|codex|gemini if needed)');
+    fail('No editor MCP configs found in this folder — run: npx -y @cachly-dev/mcp-server@latest init (add --editor cursor|copilot|codex|gemini if needed)');
   }
 
   // ── 5. Git hook ─────────────────────────────────────────────────────────────
@@ -5509,7 +5509,7 @@ if (process.argv[2] === 'health') {
       warn('.git/hooks/post-commit exists but could not read');
     }
   } else {
-    warn('.git/hooks/post-commit not found — run: npx @cachly-dev/mcp-server@latest autopilot');
+    warn('.git/hooks/post-commit not found — run: npx -y @cachly-dev/mcp-server@latest autopilot');
   }
 
   // ── 6. Embedding provider (BYOK) ─────────────────────────────────────────────
@@ -5547,20 +5547,20 @@ if (process.argv[2] === 'health') {
     console.log(`✅ All checks passed (${passed} ok)\n`);
   } else {
     console.log(`❌ ${failed} check(s) failed, ${passed} passed\n`);
-    console.log(`💡 Fix issues with: npx @cachly-dev/mcp-server@latest autopilot\n`);
+    console.log(`💡 Fix issues with: npx -y @cachly-dev/mcp-server@latest autopilot\n`);
     process.exit(1);
   }
   process.exit(0);
 }
 
 // ── CLI: cachly-mcp setup (interactive — no flags required) ───────────────────────
-// Usage: npx @cachly-dev/mcp-server setup
+// Usage: npx -y @cachly-dev/mcp-server setup
 
 // `autopilot` is the one-command entrypoint: it runs the exact same wizard as
 // `setup` but fully automatic (no prompts) — auth → instance → all editor
 // configs → CLAUDE.md → git/starter bootstrap → health, in a single shot.
 // ── claim: ein Test-Brain ins eigene Konto uebernehmen ───────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest claim [--key cky_trial_…] [--api-url URL] [--auth-url URL]
+// Usage: npx -y @cachly-dev/mcp-server@latest claim [--key cky_trial_…] [--api-url URL] [--auth-url URL]
 //
 // Anmeldung im Terminal (Keycloak-Geraete-Anmeldung), dann POST
 // /auth/trial/claim mit Anmeldung UND Test-Schluessel im selben Aufruf
@@ -5594,7 +5594,7 @@ if (process.argv[2] === 'claim') {
   if (!wahl) {
     console.log('No test key (cky_trial_…) was found in ~/.cachly/credentials.json.');
     console.log('If you already use your own cachly account, there is nothing to claim.');
-    console.log('Otherwise pass the key: npx @cachly-dev/mcp-server@latest claim --key cky_trial_…\n');
+    console.log('Otherwise pass the key: npx -y @cachly-dev/mcp-server@latest claim --key cky_trial_…\n');
     process.exit(1);
   }
   const testSchluessel = wahl.schluessel;
@@ -5974,7 +5974,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         sendFunnelEvent('device_flow_failed', { reason: 'non_interactive_no_key' });
         console.error('\n   ⚠️  This terminal is non-interactive, so the key cannot be pasted here.');
         console.error('   Get your key at the URL above, then set it and re-run setup:\n');
-        console.error('     \x1b[1mCACHLY_JWT=cky_live_xxx npx @cachly-dev/mcp-server@latest autopilot\x1b[0m\n');
+        console.error('     \x1b[1mCACHLY_JWT=cky_live_xxx npx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m\n');
         console.error('   Or add it to your editor\'s MCP config under env.CACHLY_JWT.\n');
         rl.close(); process.exit(1);
       } else {
@@ -6481,7 +6481,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
 }
 
 // ── CLI: cachly-mcp index <dir> ───────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest index [./path/to/project]
+// Usage: npx -y @cachly-dev/mcp-server@latest index [./path/to/project]
 // Indexes the project directory into the Brain — perfect for CI/CD cron jobs.
 
 if (process.argv[2] === 'index') {
@@ -6498,7 +6498,7 @@ if (process.argv[2] === 'index') {
     console.error('\n❌  No Brain instance or key found (flag, environment or ~/.cachly/credentials.json)\n');
     console.error('   export CACHLY_BRAIN_INSTANCE_ID=<uuid>');
     console.error('   export CACHLY_JWT=<cky_live_...>');
-    console.error('   npx @cachly-dev/mcp-server@latest index ./my-project\n');
+    console.error('   npx -y @cachly-dev/mcp-server@latest index ./my-project\n');
     process.exit(1);
   }
 
@@ -6561,7 +6561,7 @@ if (process.argv[2] === 'unindex') {
 }
 
 // ── CLI: cachly-mcp learn-git ─────────────────────────────────────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest learn-git [./repo] [--max-commits 50]
+// Usage: npx -y @cachly-dev/mcp-server@latest learn-git [./repo] [--max-commits 50]
 // Auto-learns brain lessons from recent git commits — ideal for CI on PR merge.
 // Each meaningful commit becomes a lesson, so the Brain grows with zero manual work.
 
@@ -6578,7 +6578,7 @@ if (process.argv[2] === 'learn-git') {
     console.error('\n❌  No Brain instance or key found (flag, environment or ~/.cachly/credentials.json)\n');
     console.error('   export CACHLY_BRAIN_INSTANCE_ID=<uuid>');
     console.error('   export CACHLY_JWT=<cky_live_...>');
-    console.error('   npx @cachly-dev/mcp-server@latest learn-git .\n');
+    console.error('   npx -y @cachly-dev/mcp-server@latest learn-git .\n');
     process.exit(1);
   }
 
@@ -6672,7 +6672,7 @@ if (process.argv[2] === 'ambient-credit') {
       await reportAmbientLedgerEvent(process.env.CACHLY_BRAIN_INSTANCE_ID ?? _defaultInstanceId, entry); // org dashboard mirror
       console.log(`✅ ambient credit recorded: ${capped} tokens${note ? ` (${note})` : ''}`);
     } else {
-      console.error('Usage: npx @cachly-dev/mcp-server@latest ambient-credit <tokens-saved> [note]');
+      console.error('Usage: npx -y @cachly-dev/mcp-server@latest ambient-credit <tokens-saved> [note]');
     }
   } catch { /* telemetry — never fail loudly */ }
   process.exit(0);
@@ -6711,7 +6711,7 @@ if (process.argv[2] === 'ambient-stats') {
 }
 
 // ── uninstall: take back what init/setup/autopilot wrote ──────────────────────
-// Usage: npx @cachly-dev/mcp-server@latest uninstall [--dry-run] [--yes] [--global] [--project-dir <path>]
+// Usage: npx -y @cachly-dev/mcp-server@latest uninstall [--dry-run] [--yes] [--global] [--project-dir <path>]
 // Shows the numbers first, then the plan, then asks. Default: this project only.
 // The home folder (key, ledger, caches) only with --global, with its own question.
 // Cloud data is never deleted. Logic and tests: uninstall.ts.
@@ -6871,7 +6871,7 @@ const _cliNoAuthCommands = ['demo', 'share', 'publish', 'health', 'autosetup', '
 if (!JWT && !_cliNoAuthCommands.includes(process.argv[2] ?? '')) {
   const runningInTerminal = !process.argv[2] && process.stdout.isTTY === true && _isMain;
   if (runningInTerminal) {
-    // A human ran `npx @cachly-dev/mcp-server` directly with no credentials.
+    // A human ran `npx -y @cachly-dev/mcp-server` directly with no credentials.
     // Show them how to set up, then exit cleanly.
     const bannerSetupUrl = cachlyUrl('/setup-ai', 'first-run');
     const bannerSetupLine = `║    👉  ${bannerSetupUrl}`.padEnd(66) + '║\n';
@@ -6887,7 +6887,7 @@ if (!JWT && !_cliNoAuthCommands.includes(process.argv[2] ?? '')) {
       '║                                                                  ║\n' +
       '║  Then run the one-command setup wizard:                         ║\n' +
       '║                                                                  ║\n' +
-      '║    npx @cachly-dev/mcp-server@latest autopilot                  ║\n' +
+      '║    npx -y @cachly-dev/mcp-server@latest autopilot               ║\n' +
       '║                                                                  ║\n' +
       '║  Free tier — no credit card required.                           ║\n' +
       '╚══════════════════════════════════════════════════════════════════╝\n' +
@@ -6903,7 +6903,7 @@ if (!JWT && !_cliNoAuthCommands.includes(process.argv[2] ?? '')) {
     // der Aufruf die Browser-Anmeldung. Dieser Satz darf nichts anderes sagen.
     process.stderr.write(
       '\n🧠 cachly: no API key yet — the first cachly tool call opens the browser once to sign in (GitHub, Google or e-mail).\n' +
-      '   (Own account: npx @cachly-dev/mcp-server@latest autopilot)\n\n',
+      '   (Own account: npx -y @cachly-dev/mcp-server@latest autopilot)\n\n',
     );
   }
 } else {

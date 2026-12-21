@@ -355,7 +355,7 @@ describe('Argumente im HTTP-Modus', () => {
 
   it('die Anleitung nennt Kopf, autopilot und die Schluessel-Seite', () => {
     expect(ANLEITUNG_OHNE_KOPF).toContain('claude mcp add --transport http cachly https://mcp.cachly.dev/mcp --header "Authorization: Bearer <key>"');
-    expect(ANLEITUNG_OHNE_KOPF).toContain('npx @cachly-dev/mcp-server@latest autopilot');
+    expect(ANLEITUNG_OHNE_KOPF).toContain('npx -y @cachly-dev/mcp-server@latest autopilot');
     expect(ANLEITUNG_OHNE_KOPF).toContain('https://cachly.dev/setup-ai');
   });
 });

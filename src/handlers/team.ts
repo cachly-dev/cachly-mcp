@@ -2302,7 +2302,7 @@ export async function handleTeamTool(
             : 'cachly block appended, your text kept';
           written.push(`✅ [${target.ide}] → \`${target.path.replace(project_dir, '.')}\` (${wie})`);
         }
-        written.push('ℹ️ Hooks (session briefing, per-prompt recall) are set up by `npx @cachly-dev/mcp-server@latest init` or `autopilot`.');
+        written.push('ℹ️ Hooks (session briefing, per-prompt recall) are set up by `npx -y @cachly-dev/mcp-server@latest init` or `autopilot`.');
 
         lines.push(...written);
       }

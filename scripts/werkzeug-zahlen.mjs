@@ -59,6 +59,42 @@ export function zaehleKatalogEintraege(quelle = readFileSync(AUSWAHL_DATEI, 'utf
   return namen.length + 1; // + Verteiler
 }
 
+/** Pfad der Datei, in der die nur lokal laufenden Werkzeuge stehen. */
+export const REMOTE_DATEI = resolve(here, '..', 'src', 'remote-zugang.ts');
+
+/**
+ * Zaehlt die Eintraege, die der Remote-Server (mcp.cachly.dev) auflistet:
+ * die Kernwerkzeuge ohne NUR_LOKAL_WERKZEUGE und ohne Verteiler
+ * (istRemoteErlaubt in remote-zugang.ts).
+ *
+ * Eingetragen am 21.12.2026: in den Anleitungen fuer Kimi Code und Qwen Code
+ * stand "the remote endpoint lists 27 tools", waehrend der Endpunkt seit dem
+ * 30.11.2026 nur die Kernwerkzeuge zeigt, die dort laufen. Gelesen, nicht
+ * getippt, damit die dritte Zahl nicht wieder auseinanderlaeuft.
+ *
+ * @param {string} [auswahl] Text von werkzeug-auswahl.ts
+ * @param {string} [remote] Text von remote-zugang.ts
+ * @returns {number}
+ */
+export function zaehleRemoteEintraege(
+  auswahl = readFileSync(AUSWAHL_DATEI, 'utf8'),
+  remote = readFileSync(REMOTE_DATEI, 'utf8'),
+) {
+  const kern = zaehleKatalogEintraege(auswahl) - 1; // ohne Verteiler
+  const start = remote.indexOf('export const NUR_LOKAL_WERKZEUGE');
+  if (start < 0) throw new Error('NUR_LOKAL_WERKZEUGE steht nicht in remote-zugang.ts');
+  const ende = remote.indexOf(']);', start);
+  if (ende < 0) throw new Error('Das Ende von NUR_LOKAL_WERKZEUGE wurde nicht gefunden');
+  const block = remote
+    .slice(start, ende)
+    .split('\n')
+    .map((zeile) => zeile.replace(/\/\/.*$/, ''))
+    .join('\n');
+  const lokal = block.match(/'[a-z_]+'/g) ?? [];
+  if (lokal.length === 0) throw new Error('In NUR_LOKAL_WERKZEUGE wurde kein Name gelesen');
+  return kern - lokal.length;
+}
+
 /**
  * Die Zahl neben "tools" in all ihren Schreibweisen.
  *

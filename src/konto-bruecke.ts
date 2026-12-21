@@ -7,8 +7,8 @@
 
 import { istTrialSchluessel } from './stack-erkennung.js';
 
-export const ANMELDE_BEFEHL = 'npx @cachly-dev/mcp-server@latest login';
-export const UEBERNAHME_BEFEHL = 'npx @cachly-dev/mcp-server@latest claim';
+export const ANMELDE_BEFEHL = 'npx -y @cachly-dev/mcp-server@latest login';
+export const UEBERNAHME_BEFEHL = 'npx -y @cachly-dev/mcp-server@latest claim';
 /** Der eine Befehl, den die API bei einem unbekannten Schluessel nennt (api: middleware.ReconnectCommand). */
 export const NEU_VERBINDEN_BEFEHL = ANMELDE_BEFEHL;
 export const KONTO_ADRESSE = 'https://cachly.dev/instances';

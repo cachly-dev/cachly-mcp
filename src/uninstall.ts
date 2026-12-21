@@ -987,7 +987,7 @@ function zeigeBestand(b: Bestand, u: UninstallUmgebung): void {
     ? `  Ledger:   ${b.turns} turns, ${b.injected} tokens injected, ${b.prevented} prevented, net ${b.net >= 0 ? '+' : ''}${b.net} tokens`
     : '  Ledger:   no turns recorded');
   o('  To keep your lessons first, write them to disk:');
-  o('    npx @cachly-dev/mcp-server@latest export');
+  o('    npx -y @cachly-dev/mcp-server@latest export');
 }
 
 function zeigeFunde(titel: string, funde: Fund[], u: UninstallUmgebung): void {
@@ -1114,7 +1114,7 @@ export async function uninstallBefehl(argv: string[], u: UninstallUmgebung): Pro
     u.ausgabe('');
     u.ausgabe('Home folder: this removes your key file. Other projects on this computer lose their access to the Brain.');
     if (bestand.schluessel === 'test') {
-      u.ausgabe('It is a test key. Without it you cannot reach the test Brain again. "npx @cachly-dev/mcp-server@latest claim" keeps it in your own account first.');
+      u.ausgabe('It is a test key. Without it you cannot reach the test Brain again. "npx -y @cachly-dev/mcp-server@latest claim" keeps it in your own account first.');
     }
     const ok = flags.ja || await u.frage(`\nRemove these ${globalTun.length} items from your home and temp folder? [y/N] `);
     if (ok) {

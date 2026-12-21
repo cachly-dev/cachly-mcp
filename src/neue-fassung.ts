@@ -335,7 +335,7 @@ export function hinweisSatz(
     ? 'Claude Code keeps plugin auto-update off for this marketplace. Turn it on once: '
       + '/plugin → Marketplaces → cachly → Enable auto-update. Or update now: '
       + '/plugin → Marketplaces → cachly → Update marketplace, then /reload-plugins.'
-    : 'npx users: restart your editor. If your config pins a version, run `npx @cachly-dev/mcp-server@latest upgrade` for the steps.';
+    : 'npx users: restart your editor. If your config pins a version, run `npx -y @cachly-dev/mcp-server@latest upgrade` for the steps.';
   return [
     '',
     '',

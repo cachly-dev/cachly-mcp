@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import { demoKasten, sichtbareBreite, passe, KASTEN_INNEN, type DemoDaten } from '../demo-kasten.js';
 
-// Film D, 28.11.2026: im echten Lauf von `npx @cachly-dev/mcp-server@latest demo`
+// Film D, 28.11.2026: im echten Lauf von `npx -y @cachly-dev/mcp-server@latest demo`
 // (0.10.283, Repo orbit-shop) franzten die rechten Raender aus — die
 // Datumszeile war 66 Spalten breit, die Kategoriezeilen 42, der Kopf 63.
 

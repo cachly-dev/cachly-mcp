@@ -193,7 +193,7 @@ export interface OpencodeBefund {
   hint?: string;
 }
 
-const INIT_OPENCODE = 'Run `npx @cachly-dev/mcp-server@latest init --editor opencode` here.';
+const INIT_OPENCODE = 'Run `npx -y @cachly-dev/mcp-server@latest init --editor opencode` here.';
 
 /**
  * Fuer `doctor`: steht ein brauchbarer cachly-Eintrag in der opencode.json des

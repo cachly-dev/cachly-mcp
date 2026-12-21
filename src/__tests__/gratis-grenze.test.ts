@@ -89,7 +89,7 @@ describe('Sofort-Test: Konto-Sicherungs-Hinweis', () => {
   it('ein Satz in einer Zeile mit dem Befehl', () => {
     const t = sicherungsHinweis('cky_trial_abcdefgh1234', 25);
     expect(t.split('\n')).toHaveLength(1);
-    expect(t).toContain('npx @cachly-dev/mcp-server@latest claim');
+    expect(t).toContain('npx -y @cachly-dev/mcp-server@latest claim');
     expect(t).toContain('email');
   });
 
@@ -103,8 +103,8 @@ describe('Sofort-Test: Konto-Sicherungs-Hinweis', () => {
 
 describe('unknown_key: hilfreiche Meldung im Client', () => {
   it('nennt den Ein-Befehl-Reconnect', () => {
-    expect(NEU_VERBINDEN_BEFEHL).toBe('npx @cachly-dev/mcp-server@latest login');
-    expect(rettungsZeilen('unknown_key')).toContain('npx @cachly-dev/mcp-server@latest login');
+    expect(NEU_VERBINDEN_BEFEHL).toBe('npx -y @cachly-dev/mcp-server@latest login');
+    expect(rettungsZeilen('unknown_key')).toContain('npx -y @cachly-dev/mcp-server@latest login');
   });
 });
 

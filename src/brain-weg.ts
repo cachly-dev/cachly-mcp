@@ -44,7 +44,7 @@ export function istSofortTestSchluessel(schluessel: string): boolean {
 export const GRUND_LEER_ABGERAEUMT = 'leer_abgeraeumt';
 
 /** Der Befehl, der die Einrichtung noch einmal fuehrt. */
-export const SETUP_BEFEHL = 'npx @cachly-dev/mcp-server@latest setup';
+export const SETUP_BEFEHL = 'npx -y @cachly-dev/mcp-server@latest setup';
 
 /** Woher die alte Kennung kam. */
 export type Herkunft = 'umgebung' | 'datei' | 'prozess';

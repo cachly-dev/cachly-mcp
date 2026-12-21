@@ -177,7 +177,7 @@ describe('Fremder 4: Hook und Auto-Einrichtung, kalt', () => {
     expect(r.code, r.err).toBe(0);
     const antwort = JSON.parse(r.out) as { hookSpecificOutput?: { additionalContext?: string } };
     const text = antwort.hookSpecificOutput?.additionalContext ?? '';
-    expect(text).toContain('npx @cachly-dev/mcp-server@latest autopilot');
+    expect(text).toContain('npx -y @cachly-dev/mcp-server@latest autopilot');
     expect(existsSync(join(home, '.cachly', 'credentials.json'))).toBe(false);
   }, 60_000);
 

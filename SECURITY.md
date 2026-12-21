@@ -16,5 +16,5 @@ want that.
 
 ## Supported versions
 
-Fixes go into the newest version on npm only. `npx @cachly-dev/mcp-server@latest` always
+Fixes go into the newest version on npm only. `npx -y @cachly-dev/mcp-server@latest` always
 starts the newest one.

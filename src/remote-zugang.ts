@@ -559,7 +559,7 @@ export const ANLEITUNG_OHNE_KOPF = [
   '   (Cursor / VS Code: "url" and "headers" in mcp.json, see https://cachly.dev/docs)',
   '3. More than one Brain in your account? Add: --header "X-Cachly-Instance: <instance-id>"',
   '',
-  'Prefer local, without a header: npx @cachly-dev/mcp-server@latest autopilot',
+  'Prefer local, without a header: npx -y @cachly-dev/mcp-server@latest autopilot',
 ].join('\n');
 
 /** Kernwerkzeuge, die trotzdem nicht remote laufen, weil sie den Rechner des Servers anfassen. */
@@ -587,7 +587,7 @@ export function nurLokalText(name: string): string {
   return (
     `The tool "${name}" is not available on the remote server (mcp.cachly.dev): ` +
     `it reads files on your machine or is not one of the core tools. ` +
-    `Run the local server for it: npx @cachly-dev/mcp-server@latest autopilot`
+    `Run the local server for it: npx -y @cachly-dev/mcp-server@latest autopilot`
   );
 }
 

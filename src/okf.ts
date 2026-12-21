@@ -1,7 +1,7 @@
 // okf — Lektionen als Open-Knowledge-Format-Buendel (OKF 0.1, gueltig auch unter 0.2) schreiben und lesen.
 //
-//   npx @cachly-dev/mcp-server okf export [--dir .okf] [--include-superseded] [--include-private]
-//   npx @cachly-dev/mcp-server okf import [--dir .okf] [--update] [--dry-run]
+//   npx -y @cachly-dev/mcp-server okf export [--dir .okf] [--include-superseded] [--include-private]
+//   npx -y @cachly-dev/mcp-server okf import [--dir .okf] [--update] [--dry-run]
 //
 // OKF: ein Ordner mit Markdown-Dateien, jede mit YAML-Kopf. Pflicht ist nur
 // `type`. `index.md` ist der reservierte Name fuer die Uebersicht. Hier stehen nur
@@ -270,8 +270,8 @@ export interface OkfDeps {
 }
 
 const HILFE = [
-  'Usage: npx @cachly-dev/mcp-server@latest okf export [--dir .okf] [--include-superseded] [--include-private]',
-  '       npx @cachly-dev/mcp-server@latest okf import [--dir .okf] [--update] [--dry-run]',
+  'Usage: npx -y @cachly-dev/mcp-server@latest okf export [--dir .okf] [--include-superseded] [--include-private]',
+  '       npx -y @cachly-dev/mcp-server@latest okf import [--dir .okf] [--update] [--dry-run]',
 ];
 
 /** Loescht frueher erzeugte Dateien, deren Lektion nicht mehr im Buendel ist. */

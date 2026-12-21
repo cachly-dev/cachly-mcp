@@ -160,7 +160,7 @@ export function checkCodexFreigabe(a: CodexAuskunft): DoctorCheck | null {
       name,
       status: 'warn',
       detail: 'Codex trusts this folder but does not load the cachly MCP server',
-      hint: 'Run `codex mcp list` here; re-run `npx @cachly-dev/mcp-server@latest init --editor codex` if cachly is missing.',
+      hint: 'Run `codex mcp list` here; re-run `npx -y @cachly-dev/mcp-server@latest init --editor codex` if cachly is missing.',
     };
   }
 

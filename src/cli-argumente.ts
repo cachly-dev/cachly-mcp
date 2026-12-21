@@ -174,7 +174,7 @@ export function befehlsHilfe(argv: readonly string[]): string | null {
   if (!(ende === -1 ? rest : rest.slice(0, ende)).some((a) => a === '--help' || a === '-h')) return null;
   const zeilen = BEFEHL_HILFE[befehl]!;
   const aufruf = zeilen.length > 1 ? ` ${zeilen[0]}` : '';
-  return `Usage: npx @cachly-dev/mcp-server@latest ${befehl}${aufruf}\n\n${zeilen[zeilen.length - 1]}\nNothing was changed.\n`;
+  return `Usage: npx -y @cachly-dev/mcp-server@latest ${befehl}${aufruf}\n\n${zeilen[zeilen.length - 1]}\nNothing was changed.\n`;
 }
 
 /** `--instance-id <id>` oder `--instance-id=<id>`. undefined: kein Schalter. '': Schalter ohne Wert. */

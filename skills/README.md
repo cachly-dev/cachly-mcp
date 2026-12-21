@@ -21,7 +21,7 @@ npx skills@latest add cachly-dev/skills --skill agent-token-diet
 **Team memory and hooks** (sets up the MCP server, so the skills can reach the Brain):
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 **Claude Code plugin** (skills, hooks and MCP server together):
@@ -63,7 +63,7 @@ Below, "skills" means `npx skills@latest add cachly-dev/skills`, which asks whic
 
 ### Google Antigravity
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `.agents/mcp_config.json`, hooks and rules.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `.agents/mcp_config.json`, hooks and rules.
 Then add the skills.
 
 ### Codex App
@@ -73,27 +73,27 @@ Then add the skills.
 
 ### Codex CLI
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `.codex/config.toml` and hooks.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `.codex/config.toml` and hooks.
 Trust the folder, confirm the hook once in `/hooks`, then add the skills.
 
 ### Cursor
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `.cursor/mcp.json` and hooks.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `.cursor/mcp.json` and hooks.
 Restart Cursor, then add the skills.
 
 ### GitHub Copilot
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `.vscode/mcp.json` and Copilot hooks.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `.vscode/mcp.json` and Copilot hooks.
 Then add the skills.
 
 ### Gemini CLI
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `.gemini/settings.json`.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `.gemini/settings.json`.
 Trust the folder, then add the skills.
 
 ### Windsurf
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `~/.codeium/windsurf/mcp_config.json`.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `~/.codeium/windsurf/mcp_config.json`.
 Restart Windsurf, then add the skills.
 
 ### JetBrains IDEs
@@ -113,7 +113,7 @@ Then add the skills.
 
 ### Grok Build CLI
 
-`npx @cachly-dev/mcp-server@latest autopilot` writes `.grok/config.toml` and hooks.
+`npx -y @cachly-dev/mcp-server@latest autopilot` writes `.grok/config.toml` and hooks.
 Then add the skills.
 
 ### OpenCode
@@ -121,7 +121,7 @@ Then add the skills.
 One command writes `opencode.json` (MCP server) and `AGENTS.md` (the rules):
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 By hand, in `opencode.json` of your project or in `~/.config/opencode/opencode.json`:
@@ -145,12 +145,12 @@ By hand, in `opencode.json` of your project or in `~/.config/opencode/opencode.j
 Then add the skills. Team skills from your Brain go to `.opencode/skills/`:
 
 ```bash
-npx @cachly-dev/mcp-server@latest skills sync --target opencode
+npx -y @cachly-dev/mcp-server@latest skills sync --target opencode
 ```
 
 ### Cline / Roo Code
 
-Cline: `npx @cachly-dev/mcp-server@latest autopilot`, then restart VS Code.
+Cline: `npx -y @cachly-dev/mcp-server@latest autopilot`, then restart VS Code.
 Roo Code: add `npx -y @cachly-dev/mcp-server@latest` as an MCP server in its settings. Then add the skills.
 
 ### Obsidian

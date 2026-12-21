@@ -46,7 +46,7 @@ Prüfen mit `claude mcp list`: Es muss `plugin:cachly-brain:cachly … ✔ Conne
 **Cursor, OpenCode, Hermes Agent, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build**, ein Befehl:
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 `autopilot` findet deine Editoren, schreibt die MCP-Konfiguration und die Regeldatei für jeden,
@@ -56,7 +56,7 @@ Du meldest dich einmal im Browser mit einem Gerätecode an. Starte danach den Ed
 **Schon in Claude, Cursor oder Copilot?** Gib deiner KI diesen Auftrag:
 
 ```
-Richte cachly für dieses Projekt ein. Führe aus: npx @cachly-dev/mcp-server@latest autopilot
+Richte cachly für dieses Projekt ein. Führe aus: npx -y @cachly-dev/mcp-server@latest autopilot
 Folge der Anmeldung im Browser und starte danach den Editor neu.
 ```
 
@@ -133,7 +133,7 @@ Deine KI startet mit der Lösung. Mit den Hooks passiert das, bevor du tippst: D
   Der API-Verkehr läuft über Cloudflare, ein US-Unternehmen. Jeden Datenfluss listet die Seite
   [Was deinen Rechner verlässt](https://cachly.dev/docs/eu-hosted-mcp-memory-server). Sie beschreibt Datenflüsse und ist keine Zertifizierung.
 - Quellcode wird nur gespeichert, wenn du `index_project` selbst aufrufst, und dann nur auf deiner eigenen Instanz.
-- `npx @cachly-dev/mcp-server@latest export` schreibt jede Lektion nach `lessons.md` (zum Lesen) und `lessons.jsonl` (zum Weiterverwenden).
+- `npx -y @cachly-dev/mcp-server@latest export` schreibt jede Lektion nach `lessons.md` (zum Lesen) und `lessons.jsonl` (zum Weiterverwenden).
 - Der Server ist Open Source unter Apache-2.0.
 
 ## Nächste Schritte
@@ -151,5 +151,5 @@ Deine KI startet mit der Lösung. Mit den Hooks passiert das, bevor du tippst: D
 **Einmal lösen. Von da an weiß es deine KI.**
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```

@@ -14,8 +14,8 @@ It works by maintaining a Causal Knowledge Graph (CKG), a structured store of le
 
 - Product: persistent shared memory for AI coding assistants, delivered as an MCP server.
 - Package: `@cachly-dev/mcp-server` on npm, license Apache-2.0.
-- Hosting: lessons are stored in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in the EU.
-- Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card.
+- Hosting: lessons are stored in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in France (EU).
+- Free tier: 1 Brain, 1 project, 50 active lessons, 500 recalls a month, no credit card. Paid plans start with 7 days for €0 with a card.
 - GDPR: data export (Art. 20) and erasure (Art. 17). Deleting your account in the dashboard is a hard delete: your Brains, search vectors, access keys and audit entries are removed immediately. Backups, Stripe invoices and server logs (up to 14 days) follow their own retention periods: https://cachly.dev/legal/privacy
 - 14 MIT licensed Agent Skills: https://cachly.dev/skills
 - Repo X-ray, a free web tool that needs no login: https://cachly.dev/roentgen
@@ -23,16 +23,16 @@ It works by maintaining a Causal Knowledge Graph (CKG), a structured store of le
 ## Installation (zero config)
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 This command: authenticates via OAuth device flow (one browser click), auto-detects all installed editors, writes the correct MCP config for each, creates CLAUDE.md with Brain rules, installs a git post-commit hook.
 
-Free tier: 1 Brain, 1 project, 500 recalls a month, no credit card. Data is stored in Nuremberg, Germany.
+Free tier: 1 Brain, 1 project, 50 active lessons, 500 recalls a month, no credit card. Data is stored in Nuremberg, Germany.
 
 ## Set up per client
 
-One command configures every detected editor: `npx @cachly-dev/mcp-server@latest autopilot` (signs in once in the browser, writes the MCP entry and the rule file, adds hooks). No key is written into project files; it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`.
+One command configures every detected editor: `npx -y @cachly-dev/mcp-server@latest autopilot` (signs in once in the browser, writes the MCP entry and the rule file, adds hooks). No key is written into project files; it comes from `CACHLY_JWT` or `~/.cachly/credentials.json`.
 
 - Claude Code: `autopilot` writes `.mcp.json`. Start `claude`; the first tool call shows the briefing.
 - Cursor: `autopilot` writes `.cursor/mcp.json` and `.cursor/hooks.json`. Restart Cursor once.
@@ -40,7 +40,7 @@ One command configures every detected editor: `npx @cachly-dev/mcp-server@latest
 - Codex CLI: `autopilot` writes `.codex/config.toml` and `.codex/hooks.json`. Trust the folder, confirm the hook once in `/hooks`.
 - Windsurf: `autopilot` writes `~/.codeium/windsurf/mcp_config.json`. Restart Windsurf.
 - HTTP/API (no install): remote MCP at https://mcp.cachly.dev/mcp. `tools/list` works without a key; tool calls need `Authorization: Bearer <key>`.
-- Skills for the repo: `npx @cachly-dev/mcp-server@latest skills sync` (`--target agents` for Antigravity and Codex).
+- Skills for the repo: `npx -y @cachly-dev/mcp-server@latest skills sync` (`--target agents` for Antigravity and Codex).
 - Check it worked: ask the assistant to call `smart_recall` with a short question; an empty Brain answers that nothing is stored yet.
 
 ## Documentation
@@ -58,7 +58,7 @@ Task-oriented pages (each page has a "Copy page as Markdown" button):
 
 Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Cline, Zed, Continue, Codex CLI, Gemini CLI, Google Antigravity, Grok Build, OpenCode, Hermes Agent, JetBrains IDEs, Obsidian
 
-Setup pages: Hermes Agent https://cachly.dev/docs/hermes-agent (`npx @cachly-dev/mcp-server@latest init --client hermes`), OpenCode https://cachly.dev/docs/setup#opencode, Antigravity https://cachly.dev/docs/claude-code-hooks#antigravity, Grok Build https://cachly.dev/docs/grok-build, all editors https://cachly.dev/integrations
+Setup pages: Hermes Agent https://cachly.dev/docs/hermes-agent (`npx -y @cachly-dev/mcp-server@latest init --client hermes`), OpenCode https://cachly.dev/docs/setup#opencode, Antigravity https://cachly.dev/docs/claude-code-hooks#antigravity, Grok Build https://cachly.dev/docs/grok-build, all editors https://cachly.dev/integrations
 
 Plugins: Claude Code (`/plugin marketplace add cachly-dev/cachly-mcp`), VS Code (https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain), JetBrains (https://plugins.jetbrains.com/plugin/32059-cachly-brain), Obsidian (https://cachly.dev/docs/obsidian).
 
@@ -107,7 +107,7 @@ Stored data is in Nuremberg, Germany. Search results are re-ranked by a model on
 
 ## Tool catalog (125 tools)
 
-The server knows 125 tools. An editor lists 27 entries by default: 26 core tools plus the dispatcher `cachly_tool`. The other tools run through `cachly_tool` by name; `describe: true` returns a tool's schema first. `CACHLY_ALLE_WERKZEUGE=1` lists all of them.
+The server knows 125 tools. An editor lists 28 entries by default: 27 core tools plus the dispatcher `cachly_tool`. The remote server (https://mcp.cachly.dev/mcp) lists 24: the core tools without the three that read local files (index_project, brain_from_git, autopilot). The other tools run through `cachly_tool` by name; `describe: true` returns a tool's schema first. `CACHLY_ALLE_WERKZEUGE=1` lists all of them.
 
 ### Session & Memory
 - session_start: Single-call session briefing: last summary, open failures, recent lessons, brain health
@@ -211,14 +211,15 @@ Each page names its source and date for every statement about another product.
 
 ## Pricing
 
-- Free: 1 Brain instance, 1 project, one person, 500 recalls a month
+- Free: 1 Brain instance, 1 project, one person, 50 active lessons, 500 recalls a month, no credit card
+- Solo, Team and Business start with 7 days for €0 with a card, then renew monthly unless cancelled
 - Solo (€9.90/mo): one person
 - Team (€15/mo) per seat, from 2 seats
 - Business (€29/mo) per seat, from 10 seats: SSO, audit log, Confluence and Jira connection, redaction of IBANs, card numbers and tax IDs before a lesson is stored (email addresses optional)
 - Enterprise: on request, https://cachly.dev/enterprise
 All prices include 19 % VAT.
 
-All plans: German servers, GDPR-compliant.
+All plans: lessons stored in Nuremberg, Germany, search ranking in France (EU), GDPR-compliant.
 
 ## Links
 

@@ -85,7 +85,7 @@ describe('sichereZugang: ohne Schluessel erst der Sofort-Test, dann die Anmeldun
     expect(antwort.startsWith('ERGEBNIS')).toBe(true);
     expect(antwort.match(/test Brain was created/g)?.length).toBe(1);
     expect(antwort).toContain('EU servers');
-    expect(antwort).toContain('npx @cachly-dev/mcp-server@latest claim');
+    expect(antwort).toContain('npx -y @cachly-dev/mcp-server@latest claim');
   });
 
   // (b) Rueckfall unveraendert.
@@ -208,7 +208,7 @@ describe('sofortTestHinweis', () => {
   // nennt den Befehl und sagt ehrlich, dass der Schluessel wechselt.
   it('nennt den Befehl, der das Test-Brain ins eigene Konto uebernimmt', () => {
     const hinweis = sofortTestHinweis(TEST);
-    expect(hinweis).toContain('npx @cachly-dev/mcp-server@latest claim');
+    expect(hinweis).toContain('npx -y @cachly-dev/mcp-server@latest claim');
     expect(hinweis).toContain('gets a new key');
     expect(hinweis).not.toContain('autopilot');
     expect(hinweis).not.toContain('do not move over');

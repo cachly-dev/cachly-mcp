@@ -47,7 +47,7 @@ EU のサーバー上に Brain ができます。新しいアカウントは Fre
 **Cursor、OpenCode、Hermes Agent、Windsurf、VS Code、Cline、Continue.dev、Zed、Codex CLI、Gemini CLI、Google Antigravity、Grok Build** は、コマンド1つです。
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 `autopilot` はエディタを見つけ、MCP の設定と各エディタ用のルールファイルを書き、
@@ -57,7 +57,7 @@ npx @cachly-dev/mcp-server@latest autopilot
 **すでに Claude、Cursor、Copilot を使っている場合** は、AIに次の指示を貼ってください。
 
 ```
-このプロジェクトに cachly をセットアップして。実行するコマンド: npx @cachly-dev/mcp-server@latest autopilot
+このプロジェクトに cachly をセットアップして。実行するコマンド: npx -y @cachly-dev/mcp-server@latest autopilot
 ブラウザに表示されるサインインの手順に従い、そのあとエディタを再起動して。
 ```
 
@@ -132,7 +132,7 @@ AIは解決策から始められます。フックがあれば、これは入力
   API の通信は米国企業の Cloudflare を経由します。すべてのデータの流れは
   [マシンの外に出るもの](https://cachly.dev/docs/eu-hosted-mcp-memory-server)に載っています。これはデータの流れの説明であり、認証ではありません。
 - ソースコードが保存されるのは、`index_project` を自分で呼んだときだけで、保存先はあなた自身のインスタンスです。
-- `npx @cachly-dev/mcp-server@latest export` で、すべてのレッスンを `lessons.md`（読む用）と `lessons.jsonl`（再利用用）に書き出せます。
+- `npx -y @cachly-dev/mcp-server@latest export` で、すべてのレッスンを `lessons.md`（読む用）と `lessons.jsonl`（再利用用）に書き出せます。
 - サーバーは Apache-2.0 のオープンソースです。
 
 ## 次に読むもの
@@ -150,5 +150,5 @@ AIは解決策から始められます。フックがあれば、これは入力
 **一度解決すれば、あとはAIが知っています。**
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```

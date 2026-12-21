@@ -454,15 +454,15 @@ export function extrahierePqEnvelope(text: string): PqSecretEnvelope {
   return JSON.parse(m[0]) as PqSecretEnvelope;
 }
 
-// ── CLI: `npx @cachly-dev/mcp-server secret <init|pubkey|register|seal|open-to-env>` ───
+// ── CLI: `npx -y @cachly-dev/mcp-server secret <init|pubkey|register|seal|open-to-env>` ───
 
 const SECRET_HILFE = [
   'Usage:',
-  '  npx @cachly-dev/mcp-server@latest secret init [--vault <path>]',
-  '  npx @cachly-dev/mcp-server@latest secret pubkey [--vault <path>]',
-  '  npx @cachly-dev/mcp-server@latest secret register [--as <handle>] [--vault <path>]',
-  '  npx @cachly-dev/mcp-server@latest secret seal --name <ENV_VAR> --from-env <SRC_ENV_OR_FILE> (--pubkey-file <path> | --to <handle> [--send])',
-  '  npx @cachly-dev/mcp-server@latest secret open-to-env --in <envelope.json> [--out .env.local] [--vault <path>]',
+  '  npx -y @cachly-dev/mcp-server@latest secret init [--vault <path>]',
+  '  npx -y @cachly-dev/mcp-server@latest secret pubkey [--vault <path>]',
+  '  npx -y @cachly-dev/mcp-server@latest secret register [--as <handle>] [--vault <path>]',
+  '  npx -y @cachly-dev/mcp-server@latest secret seal --name <ENV_VAR> --from-env <SRC_ENV_OR_FILE> (--pubkey-file <path> | --to <handle> [--send])',
+  '  npx -y @cachly-dev/mcp-server@latest secret open-to-env --in <envelope.json> [--out .env.local] [--vault <path>]',
   '',
   'Post-Quantum Hybrid Blind Vault (X25519 + NIST FIPS 203 ML-KEM-768 + AES-256-GCM).',
   'open-to-env writes decrypted secrets directly to disk (mode 0600) and prints 0 plaintext bytes.',

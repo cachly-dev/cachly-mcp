@@ -41,7 +41,7 @@ describe('Claim-Erinnerung in smart_recall', () => {
 
   it('nennt Befehl, Nutzen und klickbaren Link, ohne Preiszahl und Gedankenstrich', () => {
     const text = claimErinnerung(TEST_KEY, 20, 'i1', neu());
-    expect(text).toContain('npx @cachly-dev/mcp-server@latest claim');
+    expect(text).toContain('npx -y @cachly-dev/mcp-server@latest claim');
     expect(text).toContain('https://cachly.dev/pricing?utm_source=upgrade');
     expect(text).toContain('20 recalls');
     expect(text).not.toMatch(/€|EUR|[\u2014\u2013]/);

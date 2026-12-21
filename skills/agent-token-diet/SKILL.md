@@ -60,7 +60,7 @@ When the work must continue in another session or another agent, do not retell i
 With cachly the handoff is two commands:
 
 - `session_handoff` saves what you did, what is open and which files matter. The next session in any agent reads it at start.
-- `npx @cachly-dev/mcp-server@latest skills sync` writes your approved team skills into the repo as `SKILL.md` files (`.claude/skills/`, or `--target agents` for `.agents/skills/`). Every agent that opens the repo has them.
+- `npx -y @cachly-dev/mcp-server@latest skills sync` writes your approved team skills into the repo as `SKILL.md` files (`.claude/skills/`, or `--target agents` for `.agents/skills/`). Every agent that opens the repo has them.
 
 You can use the first three rules with no tools at all. The fourth rule pays off once you work across several sessions or several agents.
 

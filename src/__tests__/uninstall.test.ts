@@ -281,9 +281,9 @@ describe('entferneHookEintraege: Claude-Einstellungen', () => {
   });
 
   it('kaputter Stop-Hook aus setup_ai_memory faellt, ein fremder Stop-Hook daneben bleibt', () => {
-    const kaputt = { matcher: '', hooks: [{ type: 'command', command: `npx --yes @cachly-dev/mcp-server@latest checkpoint --instance-id ${IID}` }] };
+    const kaputt = { matcher: '', hooks: [{ type: 'command', command: `npx -y @cachly-dev/mcp-server@latest checkpoint --instance-id ${IID}` }] };
     const fremdStop = { matcher: '', hooks: [{ type: 'command', command: 'node mein-stop.js' }] };
-    const andererBefehl = { matcher: '', hooks: [{ type: 'command', command: 'npx @cachly-dev/mcp-server@latest doctor' }] };
+    const andererBefehl = { matcher: '', hooks: [{ type: 'command', command: 'npx -y @cachly-dev/mcp-server@latest doctor' }] };
     const text = JSON.stringify({ hooks: { Stop: [fremdStop, kaputt, andererBefehl] } });
     const r = entferneHookEintraege(text, klassifiziereClaudeHook);
     expect(r).toMatchObject({ art: 'geaendert', entfernt: ['checkpoint'] });
@@ -292,7 +292,7 @@ describe('entferneHookEintraege: Claude-Einstellungen', () => {
   });
 
   it('nur der kaputte Stop-Hook in der Datei: Datei ist danach leer', () => {
-    const text = JSON.stringify({ hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: `npx --yes @cachly-dev/mcp-server@latest checkpoint --instance-id ${IID}` }] }] } }, null, 2);
+    const text = JSON.stringify({ hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: `npx -y @cachly-dev/mcp-server@latest checkpoint --instance-id ${IID}` }] }] } }, null, 2);
     expect(entferneHookEintraege(text, klassifiziereClaudeHook)).toMatchObject({ art: 'geaendert', nachher: null });
   });
 
@@ -643,7 +643,7 @@ describe('sammleBestand und uninstallBefehl', () => {
     expect(baum(d)).toEqual(vorher);
     const text = zeilen.join('\n');
     expect(text).toContain('7 in your Brain');
-    expect(text).toContain('npx @cachly-dev/mcp-server@latest export');
+    expect(text).toContain('npx -y @cachly-dev/mcp-server@latest export');
     expect(text).toMatch(/remove block\s+CLAUDE\.md/);
     expect(text).toContain('your old file is there');
     expect(text).toContain('Dry run: nothing was changed.');
@@ -655,7 +655,7 @@ describe('sammleBestand und uninstallBefehl', () => {
     const d = tmp();
     const { u, zeilen } = umgebung(d);
     schreibe(u.projekt, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [
-      { matcher: '', hooks: [{ type: 'command', command: `npx --yes @cachly-dev/mcp-server@latest checkpoint --instance-id ${IID}` }] },
+      { matcher: '', hooks: [{ type: 'command', command: `npx -y @cachly-dev/mcp-server@latest checkpoint --instance-id ${IID}` }] },
       { hooks: [{ type: 'command', command: 'node mein-stop.js' }] },
     ] } }, null, 2));
     expect(await uninstallBefehl(['--dry-run'], u)).toBe(0);

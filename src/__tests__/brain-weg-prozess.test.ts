@@ -180,7 +180,7 @@ describe('Brain nicht mehr da (404): echter Prozess', () => {
     expect(autoAufrufe(g.anfragen).length).toBe(0);
     expect(text).toContain(`The Brain ${ALT} no longer exists in your account.`);
     expect(text).toContain('https://cachly.dev/instances');
-    expect(text).toContain('npx @cachly-dev/mcp-server@latest setup');
+    expect(text).toContain('npx -y @cachly-dev/mcp-server@latest setup');
     expect(readFileSync(dateiPfad, 'utf8')).toBe(vorher);
   }, 120_000);
 
@@ -194,7 +194,7 @@ describe('Brain nicht mehr da (404): echter Prozess', () => {
 
     expect(autoAufrufe(g.anfragen).length).toBe(1);
     expect(erst).toContain('could not create a new one');
-    expect(erst).toContain('npx @cachly-dev/mcp-server@latest setup');
+    expect(erst).toContain('npx -y @cachly-dev/mcp-server@latest setup');
     expect(zweit).toContain('could not create a new one'); // dieselbe Auskunft, ohne neue Anfrage
   }, 120_000);
 

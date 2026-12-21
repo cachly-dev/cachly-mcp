@@ -191,7 +191,7 @@ describe('Die vier Begleit-READMEs', () => {
       const text = lies(datei);
       expect(text, datei).toContain('/plugin marketplace add cachly-dev/cachly-mcp');
       expect(text, datei).toContain('/plugin install cachly-brain@cachly');
-      expect(text, datei).toContain('npx @cachly-dev/mcp-server@latest autopilot');
+      expect(text, datei).toContain('npx -y @cachly-dev/mcp-server@latest autopilot');
       expect(text, datei).toMatch(/90[.,]71/);
       expect(text, datei).toContain('OmniMemEval');
       expect(text, datei).toContain('Intl.Segmenter');

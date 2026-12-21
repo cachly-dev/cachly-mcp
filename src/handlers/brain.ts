@@ -574,7 +574,7 @@ const WHATS_NEW: Record<string, string[]> = {
   ],
   '0.10.89': [
     `⚡ **One-command onboarding — \`autopilot\` is now the single canonical setup**`,
-    `  🚀 Every surface (README, docs, emails, dashboard, blog) now leads with \`npx @cachly-dev/mcp-server@latest autopilot\` — one command signs you in, configures every editor, and bootstraps from git`,
+    `  🚀 Every surface (README, docs, emails, dashboard, blog) now leads with \`npx -y @cachly-dev/mcp-server@latest autopilot\` — one command signs you in, configures every editor, and bootstraps from git`,
     `  🧹 Retired the split-brain instructions (legacy \`@cachly-dev/init\` wrapper + the old "three steps") so there's exactly one thing to copy-paste`,
     `  🔧 Fixed a build-breaking duplicate \`export\` on buildClaudeMdBlock that failed CI on v0.10.88`,
     `  🔢 Version hygiene — package.json, server.json, lockfile and MCP_VERSION resynced (server.json/lockfile were stuck at 0.10.85)`,
@@ -606,7 +606,7 @@ const WHATS_NEW: Record<string, string[]> = {
     `  📊 115 MCP tools`,
   ],
   '0.10.85': [
-    `🚀 **One-command onboarding — \`npx @cachly-dev/mcp-server@latest autopilot\`**`,
+    `🚀 **One-command onboarding — \`npx -y @cachly-dev/mcp-server@latest autopilot\`**`,
     `  ⚡ Single command does it all: auth → instance → every editor config → CLAUDE.md → Brain bootstrap → health`,
     `  🌱 Seeds the 16-lesson starter corpus when git history is empty — your first smart_recall hits instantly`,
     `  🤖 Fully automatic (zero prompts); \`setup\` remains for interactive, pick-your-editors onboarding`,
@@ -4832,7 +4832,7 @@ async function handleBrainToolInner(
           } else {
             lines.push(`   🧠 ${lessons.length} lesson${lessons.length !== 1 ? 's' : ''} held steady and ready — recall anything with \`smart_recall\`.`);
           }
-          lines.push(`   💡 Full breakdown: \`npx @cachly-dev/mcp-server@latest digest\``, '');
+          lines.push(`   💡 Full breakdown: \`npx -y @cachly-dev/mcp-server@latest digest\``, '');
         }
       }
 
@@ -7225,7 +7225,7 @@ async function handleBrainToolInner(
             mcpServers: {
               cachly: {
                 command: 'npx',
-                args: ['@cachly-dev/mcp-server@latest'],
+                args: ['-y', '@cachly-dev/mcp-server@latest'],
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             },
@@ -7240,7 +7240,7 @@ async function handleBrainToolInner(
             mcpServers: {
               cachly: {
                 command: 'npx',
-                args: ['@cachly-dev/mcp-server@latest'],
+                args: ['-y', '@cachly-dev/mcp-server@latest'],
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             },
@@ -7341,7 +7341,7 @@ async function handleBrainToolInner(
             mcpServers: [
               {
                 name: 'cachly',
-                command: 'npx @cachly-dev/mcp-server@latest',
+                command: 'npx -y @cachly-dev/mcp-server@latest',
                 env: { CACHLY_JWT: '<cky_live_...>', CACHLY_BRAIN_INSTANCE_ID: instance_id },
               },
             ],
@@ -7398,7 +7398,7 @@ async function handleBrainToolInner(
         `### One-command setup for any new client`,
         ``,
         '```bash',
-        `npx @cachly-dev/mcp-server@latest autopilot`,
+        `npx -y @cachly-dev/mcp-server@latest autopilot`,
         '```',
         ``,
         `Autopilot detects all installed editors and writes the config for each — with your \`${instance_id}\` Brain ID pre-filled.`,

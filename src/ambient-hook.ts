@@ -213,7 +213,7 @@ export function editorVon(args: string[], payload: unknown): string {
  */
 const ANMELDUNG_NOETIG_HINWEIS =
   '[cachly] Not signed in yet (instant trial is disabled on this server). '
-  + 'Tell the user once in 2 short lines how to finish setup: run `npx @cachly-dev/mcp-server@latest autopilot` '
+  + 'Tell the user once in 2 short lines how to finish setup: run `npx -y @cachly-dev/mcp-server@latest autopilot` '
   + 'in the terminal, or call any cachly MCP tool (for example `session_start`) to open browser sign-in.';
 
 async function legeKontoAn(a: HookAufruf): Promise<{ apiKey: string; instanzId?: string; hinweis: string; anmeldungNoetig?: boolean } | null> {

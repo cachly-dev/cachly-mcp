@@ -48,7 +48,7 @@ export function baueOpencodePlugin(o: { version: string; node: string; helfer: s
   const limit = o.limitMs ?? PLUGIN_FRIST_MS;
   return `${PLUGIN_MARKE}
 // cachly-memory-plugin-version: ${o.version}
-// Written by \`npx @cachly-dev/mcp-server\`. Removed by \`uninstall --global\`. Do not edit.
+// Written by \`npx -y @cachly-dev/mcp-server\`. Removed by \`uninstall --global\`. Do not edit.
 // Fail-open: offline, no key, timeout or error means OpenCode goes on without memory.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -223,7 +223,7 @@ export function befundOpencodePlugin(
 ): { status: 'ok' | 'warn' | 'fail'; detail: string; hint?: string } | null {
   const { plugin, helfer } = opencodePluginPfade(o);
   const text = liesText(plugin);
-  const hint = 'Run `npx @cachly-dev/mcp-server@latest init --editor opencode` in a project.';
+  const hint = 'Run `npx -y @cachly-dev/mcp-server@latest init --editor opencode` in a project.';
   if (text === null || !istUnserPlugin(text)) {
     return opencodeGenutzt
       ? { status: 'warn', detail: 'not installed, OpenCode gets memory only when the model calls the MCP tools', hint }

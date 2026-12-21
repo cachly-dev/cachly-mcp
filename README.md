@@ -12,9 +12,9 @@
 
 > **Viewing on mobile?** Tap **Star** at the top right to bookmark this repo for your dev machine, then connect any coding AI in 30 seconds.
 
-**#1 on LoCoMo in the OmniMemEval comparison, 90.71 points**: first of 18 reproduced entries, as of 2026-11-17
+**#1 on LoCoMo in the OmniMemEval comparison, 90.71 points**: first of 19 reproduced entries, as of 2026-12-04 (OmniMemEval commit f231d8c)
 ([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)).
-On LongMemEval it ranks second of 16, 89.6 points
+On LongMemEval it ranks second of 17, 89.6 points, tied with CPersona
 ([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)).
 The benchmark uses its own answer model and judge model, the same for every entry. By default, no generative AI model reads or rewrites your lessons.
 A small ranking model in the EU only scores them.
@@ -54,7 +54,7 @@ the same key if you upgrade later. Check it with
 **Cursor, OpenCode, Hermes Agent, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build**, one command:
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 `autopilot` finds your editors, writes the MCP config and the rule file for each, adds a
@@ -64,7 +64,7 @@ sign in once in the browser with a device code. Restart your editor afterwards.
 **Already inside Claude, Cursor or Copilot?** Paste this to your AI:
 
 ```
-Set up cachly for this project. Run: npx @cachly-dev/mcp-server@latest autopilot
+Set up cachly for this project. Run: npx -y @cachly-dev/mcp-server@latest autopilot
 Follow the browser sign-in, then restart the editor.
 ```
 
@@ -73,7 +73,7 @@ creates your Brain on first start. The [JetBrains plugin](https://plugins.jetbra
 brings it to IntelliJ IDEA, PyCharm, GoLand, WebStorm and Rider
 ([guide](https://cachly.dev/docs/jetbrains)).
 
-**Already have a test Brain?** Keep it with `npx @cachly-dev/mcp-server@latest claim`. You sign in
+**Already have a test Brain?** Keep it with `npx -y @cachly-dev/mcp-server@latest claim`. You sign in
 once, and the Brain moves into your account with all its lessons.
 
 <details>
@@ -173,7 +173,7 @@ This adds the tools only. For lessons before each prompt in Claude Code, use the
 - The server never decides who may see a Brain: the cachly API checks your key on every new
   connection (at least every 10 minutes). A revoked key stops working within 10 minutes.
 - Only the core tools run remotely: the remote address lists 24 entries, not the 28 of the local package. `index_project`, `brain_from_git` and `autopilot` read files on
-  your machine and run only in the local package (`npx @cachly-dev/mcp-server@latest autopilot`).
+  your machine and run only in the local package (`npx -y @cachly-dev/mcp-server@latest autopilot`).
 - Without the header every request to `/mcp` (also `initialize` and `tools/list`) gets HTTP 401
   with `WWW-Authenticate`, so clients ask you to sign in or add a key. The body lists these steps.
 
@@ -248,12 +248,12 @@ same project, 59 % vs 25 % in the largest dataset.
    red-to-green runs.
 7. Lessons are shared in the team. Each one carries the name of whoever learned it.
 
-**See it on your own project first:** `npx @cachly-dev/mcp-server@latest demo` reads your
+**See it on your own project first:** `npx -y @cachly-dev/mcp-server@latest demo` reads your
 git history and prints the fixes, patterns and decisions your AI would know. It runs
 entirely on your machine.
 
 **Our agreement with you.** You can leave and take your data:
-`npx @cachly-dev/mcp-server@latest export` writes every lesson to `lessons.md` (to read)
+`npx -y @cachly-dev/mcp-server@latest export` writes every lesson to `lessons.md` (to read)
 and `lessons.jsonl` (to reuse). Code excerpts are stored only when you call
 `index_project` yourself, and then only on your own EU instance. Read
 [what leaves your machine](https://cachly.dev/docs/eu-hosted-mcp-memory-server) before you
@@ -263,12 +263,12 @@ decide.
 
 | Plan | Price | People | What you get |
 |------|-------|--------|--------------|
-| **Free** | €0 | 1 person | 1 Brain, 500 recalls a month |
+| **Free** | €0 | 1 person | 1 Brain, 50 active lessons, 500 recalls a month |
 | **Solo** | €9.90/month | 1 person | Up to 3 Brains |
 | **Team** | €15 per seat/month | from 2 seats | Up to 10 Brains |
 | **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
 
-Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo, Team and Business start with a 7-day trial. Organisations are free. Team and
+Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo, Team and Business start with a 7-day trial for €0 that needs a card. Organisations are free. Team and
 Business are billed per seat; each Brain has its own plan. The current limits are on
 [cachly.dev/pricing](https://cachly.dev/pricing).
 
@@ -301,7 +301,7 @@ No. A session starts on the first tool call and ends when the editor closes.
 
 **Can my whole team share one Brain?**
 Yes. Use `team_learn` and `team_recall`, and invite people with
-`npx @cachly-dev/mcp-server@latest invite teammate@example.com`. They get an email and accept it
+`npx -y @cachly-dev/mcp-server@latest invite teammate@example.com`. They get an email and accept it
 with the link or with `join <token>`. Members can read and learn; deleting the Brain, rotating
 its password and billing stay with the owner.
 
@@ -334,7 +334,8 @@ Everything below is for looking things up. The long tables open with a click.
 
 Your editor sees 28 entries by default: the daily tools (27 of them) and one dispatcher,
 `cachly_tool`. This is on purpose. The full list of 125 costs about 28,000 tokens in every
-request. The 28 listed entries cost about 8,500. All other tools (97 of them) run through
+request. The 28 listed entries cost about 8,000 (measured 21 Dec 2026: 31,753 of 110,253 bytes,
+bytes divided by four). All other tools (98 of them) run through
 the dispatcher:
 
 ```
@@ -407,7 +408,7 @@ causal_trace(problem="auth breaks after restart")
 | Tool | What it does |
 |------|-------------|
 | **`brain_seed_starter`** | Seed 16 universal lessons so your first `smart_recall` finds something; runs on a fresh repo |
-| **`brain_share`** | Publish a Brain snapshot as a link (public or unlisted). For your own data, run `npx @cachly-dev/mcp-server export` |
+| **`brain_share`** | Publish a Brain snapshot as a link (public or unlisted). For your own data, run `npx -y @cachly-dev/mcp-server export` |
 | **`brain_import`** | Import a shared Brain into yours: `topic_prefix`, `min_confidence`, `dry_run` |
 | `brain_share_list` / `brain_unshare` | List your shares; revoke one so the link goes dead |
 | **`brain_discover`** | Search the Brain marketplace for ready-made knowledge bases |
@@ -430,15 +431,15 @@ Run `health` to see what is wired up in your editor. The full catalog is generat
 ### CLI commands
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot # One command: signs in, configures every editor, fills the Brain from git
-npx @cachly-dev/mcp-server@latest autopilot --instance-id <id> # Same, for one specific Brain
+npx -y @cachly-dev/mcp-server@latest autopilot # One command: signs in, configures every editor, fills the Brain from git
+npx -y @cachly-dev/mcp-server@latest autopilot --instance-id <id> # Same, for one specific Brain
 ```
 
 With more than one Brain, `autopilot` and `setup` use `--instance-id` first, then
 `CACHLY_BRAIN_INSTANCE_ID`, else your newest Brain. An unknown `--instance-id` stops before
 anything is written. The first 8 characters of the ID are enough.
 
-Every command below runs as `npx @cachly-dev/mcp-server@latest <command>`. Key and Brain
+Every command below runs as `npx -y @cachly-dev/mcp-server@latest <command>`. Key and Brain
 instance come from the environment or from `~/.cachly/credentials.json`, the file `autopilot` writes.
 
 <details>
@@ -501,7 +502,7 @@ shows new messages with your next prompt. An idle Claude Code session can also b
 1. Set `CACHLY_POSTFACH_WECKEN=1` for Claude Code. The session start then names the command,
    with the reader id of that session.
 2. Claude starts it as a background command:
-   `npx @cachly-dev/mcp-server@latest postfach warten --an claude --leser <id>`.
+   `npx -y @cachly-dev/mcp-server@latest postfach warten --an claude --leser <id>`.
 3. When a message arrives, the command prints it and ends. Claude Code wakes up, tells you who
    wrote and what they ask, and starts the command again.
 
@@ -514,11 +515,11 @@ delivered, but the risk is not zero. Switch it on only for a Brain whose members
 #### Living team skills (`skills sync`)
 
 ```bash
-npx @cachly-dev/mcp-server@latest skills sync                    # writes .claude/skills/cachly-<topic>/SKILL.md
-npx @cachly-dev/mcp-server@latest skills sync --target agents    # .agents/skills/ (Antigravity, Codex)
-npx @cachly-dev/mcp-server@latest skills sync --target opencode  # .opencode/skills/ (OpenCode)
-npx @cachly-dev/mcp-server@latest skills sync --dry-run          # shows what would change, writes nothing
-npx @cachly-dev/mcp-server@latest skills sync --check            # for CI: exit 1 if the files are out of date
+npx -y @cachly-dev/mcp-server@latest skills sync                    # writes .claude/skills/cachly-<topic>/SKILL.md
+npx -y @cachly-dev/mcp-server@latest skills sync --target agents    # .agents/skills/ (Antigravity, Codex)
+npx -y @cachly-dev/mcp-server@latest skills sync --target opencode  # .opencode/skills/ (OpenCode)
+npx -y @cachly-dev/mcp-server@latest skills sync --dry-run          # shows what would change, writes nothing
+npx -y @cachly-dev/mcp-server@latest skills sync --check            # for CI: exit 1 if the files are out of date
 ```
 
 One skill per topic prefix (`billing:*` becomes `cachly-billing`), at least 2 lessons (`--min-lessons`),
@@ -570,7 +571,7 @@ call, the way `brain_from_git` ingests commits.
 
 ### Editor support matrix
 
-`npx @cachly-dev/mcp-server@latest autopilot` detects and configures the editors below.
+`npx -y @cachly-dev/mcp-server@latest autopilot` detects and configures the editors below.
 Manual snippets are in [Manual Setup](#manual-setup).
 
 <details>
@@ -628,7 +629,7 @@ Without hooks, lessons reach Claude only when it calls `smart_recall` by itself.
 The plugin and `autopilot` add the hooks that bring lessons before each prompt.
 
 Without a key, the first tool call opens your browser once to sign in (GitHub, Google or
-e-mail). Or run `npx @cachly-dev/mcp-server@latest autopilot` first: it signs you in and
+e-mail). Or run `npx -y @cachly-dev/mcp-server@latest autopilot` first: it signs you in and
 writes the config for every editor it finds.
 </details>
 
@@ -675,7 +676,7 @@ The server takes your key from `~/.cachly/credentials.json`. `timeout` gives a c
 <summary><b>Hermes Agent</b> (<code>~/.hermes/config.yaml</code>, on Windows <code>%LOCALAPPDATA%\hermes\config.yaml</code>)</summary>
 
 ```bash
-npx @cachly-dev/mcp-server@latest init --client hermes
+npx -y @cachly-dev/mcp-server@latest init --client hermes
 ```
 
 This writes the entry below and the skill `cachly-memory`, which tells Hermes when to use its
@@ -736,17 +737,17 @@ to a third-party provider only when you name that provider yourself:
 | Mistral | `CACHLY_EMBED_PROVIDER=mistral` and `MISTRAL_API_KEY` | `mistral-embed` |
 | Cohere | `CACHLY_EMBED_PROVIDER=cohere` and `COHERE_API_KEY` | `embed-english-v3.0` |
 
-Run `npx @cachly-dev/mcp-server@latest health` to see which provider is active.
+Run `npx -y @cachly-dev/mcp-server@latest health` to see which provider is active.
 
 **Point at your own backend.** Every install can talk to a private backend instead of
 `api.cachly.dev`:
 
 ```bash
 # One command: run the setup against your self-hosted backend
-npx @cachly-dev/mcp-server@latest autopilot --api-url https://cachly.mycorp.internal
+npx -y @cachly-dev/mcp-server@latest autopilot --api-url https://cachly.mycorp.internal
 
 # Or without prompts
-npx @cachly-dev/mcp-server@latest autosetup \
+npx -y @cachly-dev/mcp-server@latest autosetup \
   --instance-id <uuid> --api-key <cky_live_...> \
   --api-url https://cachly.mycorp.internal
 ```
@@ -805,5 +806,5 @@ The VS Code extension shows the same Brain in the editor:
 **Solve it once. From then on, your AI knows.**
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```

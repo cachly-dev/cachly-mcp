@@ -90,7 +90,7 @@ export async function entferneIndex(o: IndexLoeschen): Promise<number> {
     for (const d of dateien) o.zeile(`  ${d}`);
     o.zeile('');
     o.zeile('Nothing was removed. To remove both copies of all these files:');
-    o.zeile('  npx @cachly-dev/mcp-server@latest unindex --yes');
+    o.zeile('  npx -y @cachly-dev/mcp-server@latest unindex --yes');
     o.zeile('Lessons, memories and other entries stay. A project is indexed again the next time the index runs there.');
     return 0;
   }

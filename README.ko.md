@@ -47,7 +47,7 @@ EU 서버에 Brain이 만들어집니다. 새 계정은 Free 요금제로 시작
 **Cursor, OpenCode, Hermes Agent, Windsurf, VS Code, Cline, Continue.dev, Zed, Codex CLI, Gemini CLI, Google Antigravity, Grok Build**는 명령 하나입니다.
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 `autopilot`은 설치된 에디터를 찾아 MCP 설정과 에디터별 규칙 파일을 쓰고,
@@ -57,7 +57,7 @@ npx @cachly-dev/mcp-server@latest autopilot
 **이미 Claude, Cursor, Copilot 안에 있다면** AI에게 다음 지시를 붙여 넣으세요.
 
 ```
-이 프로젝트에 cachly를 설정해 줘. 실행할 명령: npx @cachly-dev/mcp-server@latest autopilot
+이 프로젝트에 cachly를 설정해 줘. 실행할 명령: npx -y @cachly-dev/mcp-server@latest autopilot
 브라우저 로그인 안내를 따르고, 끝나면 에디터를 다시 시작해 줘.
 ```
 
@@ -133,7 +133,7 @@ AI는 해결책에서 출발합니다. 훅이 있으면 입력하기도 전에 �
   API 트래픽은 미국 기업인 Cloudflare를 거칩니다. 모든 데이터 흐름은
   [내 컴퓨터를 떠나는 것](https://cachly.dev/docs/eu-hosted-mcp-memory-server)에 나와 있습니다. 데이터 흐름을 설명하는 글이며 인증이 아닙니다.
 - 소스 코드는 `index_project`를 직접 호출할 때만 저장되고, 저장 위치는 내 인스턴스뿐입니다.
-- `npx @cachly-dev/mcp-server@latest export`로 모든 레슨을 `lessons.md`(읽기용)와 `lessons.jsonl`(재사용용)로 내보냅니다.
+- `npx -y @cachly-dev/mcp-server@latest export`로 모든 레슨을 `lessons.md`(읽기용)와 `lessons.jsonl`(재사용용)로 내보냅니다.
 - 서버는 Apache-2.0 오픈 소스입니다.
 
 ## 더 읽을 곳
@@ -151,5 +151,5 @@ AI는 해결책에서 출발합니다. 훅이 있으면 입력하기도 전에 �
 **한 번 해결하면, 그다음부터는 AI가 압니다.**
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```

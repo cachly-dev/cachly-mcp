@@ -75,8 +75,8 @@ export function beispielHinweis(quelle: DemoQuelle, grund: 'kein-repo' | 'keine-
   return [
     `ℹ️  ${warum}`,
     '   Showing a small EXAMPLE project instead, so you can see what cachly does.',
-    '   For your own project:  cd ~/my-project && npx @cachly-dev/mcp-server@latest demo',
-    '                     or:  npx @cachly-dev/mcp-server@latest demo --repo ~/my-project',
+    '   For your own project:  cd ~/my-project && npx -y @cachly-dev/mcp-server@latest demo',
+    '                     or:  npx -y @cachly-dev/mcp-server@latest demo --repo ~/my-project',
     '',
   ];
 }

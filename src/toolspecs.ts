@@ -10,7 +10,7 @@
  * TOOLS source of truth. Zero new runtime dependencies: these are just shape
  * transforms over the JSON-Schema input schemas the tools already declare.
  *
- * CLI:  npx @cachly-dev/mcp-server tool-specs --format=openapi|openai|anthropic|langchain
+ * CLI:  npx -y @cachly-dev/mcp-server tool-specs --format=openapi|openai|anthropic|langchain
  */
 
 export type ToolDef = {

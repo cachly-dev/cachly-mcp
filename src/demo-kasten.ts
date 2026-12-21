@@ -1,4 +1,4 @@
-// Der Kasten von `npx @cachly-dev/mcp-server@latest demo`.
+// Der Kasten von `npx -y @cachly-dev/mcp-server@latest demo`.
 //
 // Anlass (Film D, 28.11.2026, 0.10.283, echte Aufnahme im Repo orbit-shop): die
 // rechten Ränder franzten aus. Jede Zeile war von Hand mit padEnd aufgefüllt,

@@ -4,7 +4,12 @@ import { TOOLS } from '../tools.js';
 import { KERNWERKZEUGE, VERTEILER, sichtbareWerkzeuge } from '../werkzeug-auswahl.js';
 // @ts-expect-error — reines JS-Modul, absichtlich ohne Typen: der Waechter
 // laeuft in der CI mit blossem node, ohne Bauschritt davor.
-import { falscheWerkzeugZahlen, zaehleKatalogEintraege } from '../../scripts/werkzeug-zahlen.mjs';
+import {
+  falscheWerkzeugZahlen,
+  zaehleKatalogEintraege,
+  zaehleRemoteEintraege,
+} from '../../scripts/werkzeug-zahlen.mjs';
+import { istRemoteErlaubt } from '../remote-zugang.js';
 
 /**
  * ABNAHME: die Werkzeugzahl hat eine Quelle, und sie ist ehrlich.
@@ -52,6 +57,14 @@ describe('Die zwei wahren Zahlen kommen aus dem Code', () => {
     expect(katalog.map((w) => w.name)).toContain(VERTEILER);
     expect(katalog.length).toBe(KERNWERKZEUGE.length + 1);
     expect(uebrige.length).toBe(GESAMT - KERNWERKZEUGE.length);
+  });
+
+  it('der Waechter liest dieselbe Remote-Zahl, die mcp.cachly.dev auflistet', () => {
+    const { katalog } = sichtbareWerkzeuge(TOOLS, {});
+    const remote = katalog.filter((w) => istRemoteErlaubt(w.name));
+    expect(remote.length).toBe(zaehleRemoteEintraege() as number);
+    expect(remote.map((w) => w.name)).not.toContain(VERTEILER);
+    expect(remote.length).toBeLessThan(gelistet());
   });
 
   it('die gelistete Zahl ist kleiner als die Gesamtzahl (sonst gaebe es keinen Verteiler)', () => {

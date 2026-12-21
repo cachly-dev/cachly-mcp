@@ -567,7 +567,7 @@ describe('Projekt-Lauf — installAmbientHooks kopiert das Buendel, kein npx', (
     const dir = join(projekt, '.claude', 'hooks');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'cachly-ambient-prompt-submit.mjs'),
-      "// cachly Ambient Recall — UserPromptSubmit v4\nspawn('npx @cachly-dev/mcp-server@latest ambient-recall')\n");
+      "// cachly Ambient Recall — UserPromptSubmit v4\nspawn('npx -y @cachly-dev/mcp-server@latest ambient-recall')\n");
     const erst = await installAmbientHooks(projekt, instanz);
     expect(erst.scripts).toBe('upgraded');
     expect(readFileSync(erst.promptSubmitPath, 'utf8')).not.toContain('npx');

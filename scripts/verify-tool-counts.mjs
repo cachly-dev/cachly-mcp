@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadToolCatalog } from './tool-catalog.mjs';
-import { falscheWerkzeugZahlen, zaehleKatalogEintraege } from './werkzeug-zahlen.mjs';
+import { falscheWerkzeugZahlen, zaehleKatalogEintraege, zaehleRemoteEintraege } from './werkzeug-zahlen.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const repoRoot = resolve(here, '..', '..', '..');
@@ -12,7 +12,10 @@ const expected = catalog.total_tools;
 // Die zweite wahre Zahl: was ein Editor standardmaessig auflistet (Kernwerkzeuge
 // plus Verteiler). Beide Saetze sind wahr, nur EINE allein ist irrefuehrend.
 const listed = zaehleKatalogEintraege();
-const wahreZahlen = [expected, listed];
+// Die dritte wahre Zahl (21.12.2026): was mcp.cachly.dev auflistet, also die
+// Kernwerkzeuge ohne die nur lokalen und ohne Verteiler.
+const remote = zaehleRemoteEintraege();
+const wahreZahlen = [expected, listed, remote];
 
 const trackedSurfaces = [
   'CACHLY_CAPABILITY_MATRIX.md',
@@ -197,7 +200,7 @@ for (const rel of trackedSurfaces) {
   }
 
   for (const treffer of falscheWerkzeugZahlen(text, wahreZahlen)) {
-    failures.push(`${rel}: sagt "${treffer}", die generierte Wahrheit sind ${expected} Werkzeuge (${listed} davon im Editor-Katalog)`);
+    failures.push(`${rel}: sagt "${treffer}", die generierte Wahrheit sind ${expected} Werkzeuge (${listed} davon im Editor-Katalog, ${remote} remote)`);
   }
 
   const expectedPhrase = `${expected} MCP tools`;
@@ -279,7 +282,7 @@ function pruefeNurZahl(rel) {
     return;
   }
   for (const treffer of falscheWerkzeugZahlen(text, wahreZahlen)) {
-    failures.push(`${rel}: sagt "${treffer}", die generierte Wahrheit sind ${expected} Werkzeuge (${listed} davon im Editor-Katalog)`);
+    failures.push(`${rel}: sagt "${treffer}", die generierte Wahrheit sind ${expected} Werkzeuge (${listed} davon im Editor-Katalog, ${remote} remote)`);
   }
 }
 for (const rel of zahlGeprueftDateien) pruefeNurZahl(rel);

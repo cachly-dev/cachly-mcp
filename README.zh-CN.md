@@ -47,7 +47,7 @@ cachly 第一次需要密钥时，会打开一次浏览器：用 GitHub、Google
 **Cursor、OpenCode、Hermes Agent、Windsurf、VS Code、Cline、Continue.dev、Zed、Codex CLI、Gemini CLI、Google Antigravity、Grok Build** 只需一条命令：
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```
 
 `autopilot` 会找到你的编辑器，写入 MCP 配置和每个编辑器的规则文件，
@@ -57,7 +57,7 @@ npx @cachly-dev/mcp-server@latest autopilot
 **已经在 Claude、Cursor 或 Copilot 里了？** 把下面这段话发给你的 AI：
 
 ```
-请为这个项目设置 cachly。运行：npx @cachly-dev/mcp-server@latest autopilot
+请为这个项目设置 cachly。运行：npx -y @cachly-dev/mcp-server@latest autopilot
 按浏览器里的登录提示操作，完成后重启编辑器。
 ```
 
@@ -133,7 +133,7 @@ smart_recall(query="部署前先运行数据库迁移")
   API 流量经过美国公司 Cloudflare。每一条数据流向都列在
   [哪些内容会离开你的电脑](https://cachly.dev/docs/eu-hosted-mcp-memory-server)里。这是对数据流向的说明，不是认证。
 - 只有当你自己调用 `index_project` 时才会保存源代码，而且只存到你自己的实例。
-- `npx @cachly-dev/mcp-server@latest export` 会把全部经验导出为 `lessons.md`（便于阅读）和 `lessons.jsonl`（便于复用）。
+- `npx -y @cachly-dev/mcp-server@latest export` 会把全部经验导出为 `lessons.md`（便于阅读）和 `lessons.jsonl`（便于复用）。
 - 服务器是 Apache-2.0 开源项目。
 
 ## 延伸阅读
@@ -151,5 +151,5 @@ smart_recall(query="部署前先运行数据库迁移")
 **解决一次，从此你的 AI 就知道。**
 
 ```bash
-npx @cachly-dev/mcp-server@latest autopilot
+npx -y @cachly-dev/mcp-server@latest autopilot
 ```

@@ -11,8 +11,8 @@ The Brain is the source of truth. `.okf/` is a generated copy that people and to
 ## Export
 
 ```bash
-npx @cachly-dev/mcp-server@latest okf export              # writes .okf/
-npx @cachly-dev/mcp-server@latest okf export --dir docs/okf --include-superseded
+npx -y @cachly-dev/mcp-server@latest okf export              # writes .okf/
+npx -y @cachly-dev/mcp-server@latest okf export --dir docs/okf --include-superseded
 ```
 
 - One file per lesson with `type: lesson`, `topic`, `outcome`, `severity`, `gilt_ab` (since when the fact is true), `verified_at`, `depends_on`, `supersedes`.
@@ -25,8 +25,8 @@ Prefer to keep `.okf/` out of daily commits. Teammates and agents read the Brain
 ## Import
 
 ```bash
-npx @cachly-dev/mcp-server@latest okf import --dry-run    # show what would be saved
-npx @cachly-dev/mcp-server@latest okf import --dir .okf
+npx -y @cachly-dev/mcp-server@latest okf import --dry-run    # show what would be saved
+npx -y @cachly-dev/mcp-server@latest okf import --dir .okf
 ```
 
 - Reads `.md` files whose YAML header has `type`. `index.md` and `log.md` are skipped.

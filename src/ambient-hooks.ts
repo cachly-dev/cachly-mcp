@@ -43,7 +43,7 @@ import { istPluginAktiv } from './plugins/registry.js';
  * the key) the next time setup/autopilot runs.
  * v5 (11.10.2026): no npx. Each script loads the hook bundle that sits next
  * to it (HOOK_BUENDEL, copied by installAmbientHooks) in the same process.
- * v4 spawned `npx @cachly-dev/mcp-server@latest ambient-recall` per prompt:
+ * v4 spawned `npx -y @cachly-dev/mcp-server@latest ambient-recall` per prompt:
  * measured 7.7 s warm and 17.1 s cold against a 10 s limit.
  */
 export const AMBIENT_HOOK_VERSION = 'v5';

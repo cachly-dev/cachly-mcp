@@ -1,7 +1,7 @@
 /**
  * uebernahme.ts — ein Test-Brain in das eigene cachly-Konto uebernehmen.
  *
- *   npx @cachly-dev/mcp-server@latest claim
+ *   npx -y @cachly-dev/mcp-server@latest claim
  *
  * ── Warum es so gebaut ist (11.10.2026) ─────────────────────────────────────
  *
@@ -230,7 +230,7 @@ export function erfolgsText(a: UebernahmeAntwort, bestaetigt: boolean): string {
   const zeilen = bestaetigt
     ? ['Your test Brain is now part of your account. Lessons kept.']
     : ['Your test Brain was moved to your account, but the new key could not reach it yet. '
-      + 'Run `npx @cachly-dev/mcp-server@latest status` in a minute to check.'];
+      + 'Run `npx -y @cachly-dev/mcp-server@latest status` in a minute to check.'];
   zeilen.push(`Brain: ${a.instanceId}${a.accountCreated ? ' (a new cachly account was created for your sign-in)' : ''}`);
   zeilen.push(`The test key no longer works (${a.revokedKeys} key${a.revokedKeys === 1 ? '' : 's'} revoked). The new key is stored for you.`);
   if (a.brainRestarting) zeilen.push('The Brain restarts once with a new password — about 20 seconds.');

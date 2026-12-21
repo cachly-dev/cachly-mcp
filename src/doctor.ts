@@ -56,7 +56,7 @@ export function checkCredential(jwt: string): DoctorCheck {
       name: 'Credential',
       status: 'fail',
       detail: 'CACHLY_JWT is not set',
-      hint: 'Run `npx @cachly-dev/mcp-server@latest autopilot` (browser sign-in) or export CACHLY_JWT=<cky_…>.',
+      hint: 'Run `npx -y @cachly-dev/mcp-server@latest autopilot` (browser sign-in) or export CACHLY_JWT=<cky_…>.',
     };
   }
   const looksApiKey = jwt.startsWith('cky_');
@@ -176,7 +176,7 @@ export function checkInstance(instanceId: string | undefined): DoctorCheck {
       name: 'Instance',
       status: 'warn',
       detail: 'no CACHLY_BRAIN_INSTANCE_ID set and no default instance resolved',
-      hint: 'Run `npx @cachly-dev/mcp-server@latest init` in your project, or export CACHLY_BRAIN_INSTANCE_ID.',
+      hint: 'Run `npx -y @cachly-dev/mcp-server@latest init` in your project, or export CACHLY_BRAIN_INSTANCE_ID.',
     };
   }
   const uuidish = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(instanceId);
@@ -367,7 +367,7 @@ export function checkHooks(inspection: HookInspection, { hermesAllein = false }:
       name: 'Hooks',
       status: 'warn',
       detail: 'Ambient Recall hooks are not installed in this project',
-      hint: 'Run `npx @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code; OpenCode needs no hook file, `init --editor opencode` installs its memory plugin). Memory then injects itself (no hooks = pull-only).',
+      hint: 'Run `npx -y @cachly-dev/mcp-server@latest init` here (add `--editor cursor|copilot|codex|gemini|antigravity|grok` if you do not use Claude Code; OpenCode needs no hook file, `init --editor opencode` installs its memory plugin). Memory then injects itself (no hooks = pull-only).',
     };
   }
   const missingEvents = AMBIENT_EVENTS.filter((e) => !inspection.wiredEvents.includes(e));
@@ -378,7 +378,7 @@ export function checkHooks(inspection: HookInspection, { hermesAllein = false }:
       name: 'Hooks',
       status: 'fail',
       detail: `settings.json wires hooks whose script files are missing (${missingFiles.length})`,
-      hint: 'Re-run `npx @cachly-dev/mcp-server@latest init` to rewrite the scripts.',
+      hint: 'Re-run `npx -y @cachly-dev/mcp-server@latest init` to rewrite the scripts.',
     };
   }
   if (stale.length > 0) {
@@ -386,7 +386,7 @@ export function checkHooks(inspection: HookInspection, { hermesAllein = false }:
       name: 'Hooks',
       status: 'warn',
       detail: `installed hooks are an older version (current: ${AMBIENT_HOOK_VERSION}); v1/v2 shell hooks never ran on native Windows`,
-      hint: 'Re-run `npx @cachly-dev/mcp-server@latest init` to upgrade in place.',
+      hint: 'Re-run `npx -y @cachly-dev/mcp-server@latest init` to upgrade in place.',
     };
   }
   if (missingEvents.length > 0) {
@@ -394,7 +394,7 @@ export function checkHooks(inspection: HookInspection, { hermesAllein = false }:
       name: 'Hooks',
       status: 'warn',
       detail: `partial install — missing events: ${missingEvents.join(', ')}`,
-      hint: 'Re-run `npx @cachly-dev/mcp-server@latest init` to add the missing hooks.',
+      hint: 'Re-run `npx -y @cachly-dev/mcp-server@latest init` to add the missing hooks.',
     };
   }
   return { name: 'Hooks', status: 'ok', detail: `all 4 events wired, scripts ${AMBIENT_HOOK_VERSION}` };

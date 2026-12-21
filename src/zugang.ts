@@ -100,7 +100,7 @@ export function istInstanzKennung(wert: unknown): boolean {
 }
 
 /** Der Befehl, der ein Test-Brain in das eigene Konto uebernimmt (uebernahme.ts). */
-export const CLAIM_BEFEHL = 'npx @cachly-dev/mcp-server@latest claim';
+export const CLAIM_BEFEHL = 'npx -y @cachly-dev/mcp-server@latest claim';
 
 /**
  * Der Hinweis am ersten Ergebnis. Er geht an den Assistenten; deshalb steht

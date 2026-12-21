@@ -54,13 +54,13 @@ export async function loesePairingCodeEin(
       return {
         ok: false,
         grund:
-          'This one-time pairing code has already been used or expired (valid for 15 minutes). Copy a fresh command from https://cachly.dev/setup-ai or run `npx @cachly-dev/mcp-server@latest autopilot` without --pair.',
+          'This one-time pairing code has already been used or expired (valid for 15 minutes). Copy a fresh command from https://cachly.dev/setup-ai or run `npx -y @cachly-dev/mcp-server@latest autopilot` without --pair.',
       };
     }
 
     return {
       ok: false,
-      grund: `Could not redeem pairing code (${data.error ?? `HTTP ${res.status}`}). Run \`npx @cachly-dev/mcp-server@latest autopilot\` without --pair to sign in.`,
+      grund: `Could not redeem pairing code (${data.error ?? `HTTP ${res.status}`}). Run \`npx -y @cachly-dev/mcp-server@latest autopilot\` without --pair to sign in.`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
