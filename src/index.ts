@@ -896,7 +896,7 @@ function defaultUnrefTimeout(fn: () => void, ms: number): void {
 import { setEmbedJwt, computeEmbedding, hasEmbedProvider, EMBED_PROVIDER, erzwingeEmbedAnbieterRemote } from './embeddings.js';
 import {
   istMehrmandant, setzeMehrmandant, mandantKontext, imMandant, baueKontext, poolSchluessel,
-  leseBearer, leseInstanzKopf, BegrenzterSpeicher, baueZugangsAufloeser, ZugangAbgelehnt,
+  leseBearer, leseMcpPfad, waehleRemoteInstanz, instanzWahlFehlerText, BegrenzterSpeicher, baueZugangsAufloeser, ZugangAbgelehnt,
   bauePruefGrenze, leseAufruferIp, imAufrufer, installiereApiKoepfe,
   ANLEITUNG_OHNE_KOPF, istRemoteErlaubt, nurLokalText, bereinigeArgumente,
 } from './remote-zugang.js';
@@ -7051,7 +7051,9 @@ if (httpPort) {
       res.end(req.method === 'HEAD' ? undefined : JSON.stringify(schutzMetadaten(oauth)));
       return;
     }
-    if (url.pathname === '/mcp' || url.pathname === '/') {
+    // `/mcp`, `/` und seit 21.12.2026 `/mcp/<instanz>` (leseMcpPfad, remote-zugang.ts).
+    const mcpPfad = leseMcpPfad(url.pathname);
+    if (mcpPfad.art === 'mcp') {
       // ── 0. Origin: ein Browser mit fremder Herkunft bekommt 403 (Spezifikation,
       //       Schutz gegen DNS-Rebinding). Vor der Anmeldung und vor beiden
       //       Epochen. Ohne Origin-Kopf aendert sich nichts. ──
@@ -7109,11 +7111,17 @@ if (httpPort) {
           }
           return abweisen(res, 401, ANLEITUNG_OHNE_KOPF, undefined, ANMELDUNG_ERFORDERLICH, anfrageId);
         }
-        const instanzKopf = leseInstanzKopf(req.headers['x-cachly-instance']);
-        if (instanzKopf.art === 'abgelehnt') {
-          return abweisen(res, 400, 'X-Cachly-Instance must be an instance ID (UUID).');
-        }
-        const gewaehlt = instanzKopf.art === 'ok' ? instanzKopf.instanzId : undefined;
+        // Instanzwahl: Kopf X-Cachly-Instance, sonst Pfad /mcp/<uuid>, sonst
+        // ?instance= / ?instance_id=. Erst NACH der Anmeldung oben: ohne Kopf
+        // bleibt es bei 401, auch mit Instanz in der URL. Ob der Schluessel die
+        // Instanz oeffnen darf, entscheidet weiter die API (zugang.loese).
+        const wahl = waehleRemoteInstanz({
+          kopf: req.headers['x-cachly-instance'],
+          pfadSegment: mcpPfad.segment,
+          suche: url.searchParams,
+        });
+        if (wahl.art === 'abgelehnt') return abweisen(res, 400, instanzWahlFehlerText(wahl.quelle));
+        const gewaehlt = wahl.art === 'ok' ? wahl.instanzId : undefined;
 
         // ── 2. Mit Schluessel: die API sagt, welche Instanz er oeffnen darf. ──
         let kontext: ReturnType<typeof baueKontext> | undefined;

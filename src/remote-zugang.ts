@@ -147,6 +147,74 @@ export function leseInstanzKopf(kopf: string | string[] | undefined): InstanzKop
   return { art: 'ok', instanzId: t.toLowerCase() };
 }
 
+/** Woher die gewaehlte Instanz kommt: Kopf, Pfad `/mcp/<uuid>` oder `?instance=`. */
+export type InstanzQuelle = 'kopf' | 'pfad' | 'query';
+
+export type InstanzWahl =
+  | { art: 'fehlt' }
+  | { art: 'abgelehnt'; quelle: InstanzQuelle }
+  | { art: 'ok'; instanzId: string; quelle: InstanzQuelle };
+
+/**
+ * Welcher Pfad ist der MCP-Endpunkt? `/mcp` und `/` wie bisher, dazu seit
+ * 21.12.2026 `/mcp/<instanz>` (auch mit Schraegstrich am Ende).
+ *
+ * Grund: OpenBot ("Add custom MCP") erlaubt nur EINEN Kopf, den Authorization-Kopf.
+ * Bei Konten mit mehr als einem Brain fehlte damit jeder Weg zur Wahl, die
+ * Antwort war 400. Die Instanz steht jetzt wahlweise in der URL.
+ * `segment` ist der rohe Teil nach `/mcp/`; geprueft wird er in waehleRemoteInstanz.
+ */
+export function leseMcpPfad(pfad: string): { art: 'kein' } | { art: 'mcp'; segment?: string } {
+  if (pfad === '/' || pfad === '/mcp' || pfad === '/mcp/') return { art: 'mcp' };
+  const m = /^\/mcp\/([^/]+)\/?$/.exec(pfad);
+  if (!m) return { art: 'kein' };
+  return { art: 'mcp', segment: m[1] };
+}
+
+/**
+ * Die gewaehlte Instanz der Anfrage, in fester Reihenfolge:
+ *   1. Kopf `X-Cachly-Instance` (explizit, wie bisher),
+ *   2. Pfad `/mcp/<uuid>`,
+ *   3. Query `?instance=<uuid>`, Alias `?instance_id=<uuid>`.
+ * Die erste vorhandene Quelle entscheidet; ist sie keine UUID, wird abgelehnt
+ * (kein stilles Weiterfallen auf die naechste). Die Berechtigung prueft danach
+ * unveraendert die API (baueZugangsAufloeser): die URL waehlt nur, sie oeffnet nichts.
+ */
+export function waehleRemoteInstanz(quellen: {
+  kopf: string | string[] | undefined;
+  pfadSegment?: string;
+  suche?: URLSearchParams;
+}): InstanzWahl {
+  const kopf = leseInstanzKopf(quellen.kopf);
+  if (kopf.art === 'ok') return { art: 'ok', instanzId: kopf.instanzId, quelle: 'kopf' };
+  if (kopf.art === 'abgelehnt') return { art: 'abgelehnt', quelle: 'kopf' };
+
+  if (quellen.pfadSegment !== undefined) {
+    const p = leseInstanzKopf(quellen.pfadSegment);
+    if (p.art === 'ok') return { art: 'ok', instanzId: p.instanzId, quelle: 'pfad' };
+    return { art: 'abgelehnt', quelle: 'pfad' };
+  }
+
+  const suche = quellen.suche;
+  if (suche) {
+    for (const name of ['instance', 'instance_id']) {
+      const werte = suche.getAll(name);
+      if (werte.length === 0) continue;
+      const q = leseInstanzKopf(werte.length === 1 ? werte[0] : werte);
+      if (q.art === 'ok') return { art: 'ok', instanzId: q.instanzId, quelle: 'query' };
+      return { art: 'abgelehnt', quelle: 'query' };
+    }
+  }
+  return { art: 'fehlt' };
+}
+
+/** Die Meldung fuer eine Instanzwahl, die keine UUID ist. Nennt nie den Wert. */
+export function instanzWahlFehlerText(quelle: InstanzQuelle): string {
+  if (quelle === 'pfad') return 'The path /mcp/<instance-id> needs an instance ID (UUID).';
+  if (quelle === 'query') return 'The query parameter ?instance=<instance-id> needs an instance ID (UUID).';
+  return 'X-Cachly-Instance must be an instance ID (UUID).';
+}
+
 // ── Begrenzter Speicher mit Ablaufzeit ───────────────────────────────────────
 
 export interface SpeicherOptionen<V> {
@@ -446,8 +514,8 @@ export function baueZugangsAufloeser(
       // 403 und 404 bewusst gleich: wer fremde Instanz-IDs probiert, erfaehrt nichts.
       if (r.status === 403 || r.status === 404) {
         throw new ZugangAbgelehnt(403, anmeldung
-          ? 'Your account has no access to the instance in the X-Cachly-Instance header.'
-          : 'This API key is not valid for the instance in the X-Cachly-Instance header.');
+          ? 'Your account has no access to the selected instance (X-Cachly-Instance header, /mcp/<instance-id> or ?instance=).'
+          : 'This API key is not valid for the selected instance (X-Cachly-Instance header, /mcp/<instance-id> or ?instance=).');
       }
       throw new ZugangAbgelehnt(502, `The cachly API answered ${r.status}. Please try again in a moment.`);
     }
@@ -467,7 +535,8 @@ export function baueZugangsAufloeser(
       throw new ZugangAbgelehnt(
         400,
         'This API key is bound to a single Brain and cannot list instances. ' +
-          'Set the header "X-Cachly-Instance: <instance-id>" (the ID is in the dashboard at cachly.dev/instances).',
+          'Set the header "X-Cachly-Instance: <instance-id>" or use the URL https://mcp.cachly.dev/mcp/<instance-id> ' +
+          '(the ID is in the dashboard at cachly.dev/instances).',
       );
     }
     if (r.status !== 200) {
@@ -484,6 +553,7 @@ export function baueZugangsAufloeser(
     throw new ZugangAbgelehnt(
       400,
       `This API key has ${ids.length} Brains. Pick one with the header "X-Cachly-Instance: <instance-id>" ` +
+        `or, if your client allows only one header, with the URL https://mcp.cachly.dev/mcp/<instance-id> ` +
         `(dashboard: cachly.dev/instances).`,
     );
   }
@@ -558,6 +628,7 @@ export const ANLEITUNG_OHNE_KOPF = [
   '   claude mcp add --transport http cachly https://mcp.cachly.dev/mcp --header "Authorization: Bearer <key>"',
   '   (Cursor / VS Code: "url" and "headers" in mcp.json, see https://cachly.dev/docs)',
   '3. More than one Brain in your account? Add: --header "X-Cachly-Instance: <instance-id>"',
+  '   Only one header allowed (e.g. OpenBot)? Use the URL https://mcp.cachly.dev/mcp/<instance-id>',
   '',
   'Prefer local, without a header: npx -y @cachly-dev/mcp-server@latest autopilot',
 ].join('\n');
@@ -605,7 +676,7 @@ export function bereinigeArgumente(
     return {
       fehler:
         'The instance in instance_id is not the one this key opens. ' +
-        `Leave instance_id out, or pass ${instanzId}: this server always uses the Brain of your key (or of the X-Cachly-Instance header). ` +
+        `Leave instance_id out, or pass ${instanzId}: this server always uses the Brain of your key (or of the X-Cachly-Instance header, /mcp/<instance-id> or ?instance=). ` +
         'Retry the same call now without the foreign instance_id; a pinned id in CLAUDE.md or AGENTS.md is stale for this key.',
     };
   }

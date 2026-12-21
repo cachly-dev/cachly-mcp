@@ -24,8 +24,11 @@ import {
   istRemoteErlaubt,
   leseBearer,
   leseInstanzKopf,
+  leseMcpPfad,
   mandantKontext,
   poolSchluessel,
+  waehleRemoteInstanz,
+  instanzWahlFehlerText,
 } from '../remote-zugang.js';
 import { rsaAussteller, unterschreibe, zugangsAnsprueche } from './helfer/test-jwt.js';
 
@@ -39,6 +42,8 @@ const KEY_B = 'cky_live_BBBBBBBBBBBBBBBBBBBBBBBB';
 const INST_1 = '11111111-1111-4111-8111-111111111111';
 const INST_2 = '22222222-2222-4222-8222-222222222222';
 const INST_3 = '33333333-3333-4333-8333-333333333333';
+/** Ein Schluessel mit ZWEI Brains (INST_1, INST_2), wie das OpenBot-Konto vom 21.12.2026. */
+const KEY_MEHR = 'cky_live_MEHRMEHRMEHRMEHRMEHRMEHR';
 
 describe('Kopf lesen', () => {
   it('nimmt Bearer mit cky_-Schluessel', () => {
@@ -360,6 +365,71 @@ describe('Argumente im HTTP-Modus', () => {
   });
 });
 
+// ── Instanzwahl ohne zweiten Kopf (OpenBot, 21.12.2026) ─────────────────────
+// OpenBot erlaubt unter "Add custom MCP" nur den Authorization-Kopf. Konten mit
+// mehr als einem Brain bekamen 400. Jetzt waehlt auch die URL die Instanz.
+
+describe('Instanzwahl: Kopf, dann Pfad /mcp/<id>, dann ?instance=', () => {
+  const q = (s: string) => new URLSearchParams(s);
+
+  it('MCP-Pfade: /mcp, /, /mcp/<seg> und /mcp/<seg>/; alles andere ist kein MCP-Pfad', () => {
+    expect(leseMcpPfad('/mcp')).toEqual({ art: 'mcp' });
+    expect(leseMcpPfad('/')).toEqual({ art: 'mcp' });
+    expect(leseMcpPfad('/mcp/')).toEqual({ art: 'mcp' });
+    expect(leseMcpPfad(`/mcp/${INST_1}`)).toEqual({ art: 'mcp', segment: INST_1 });
+    expect(leseMcpPfad(`/mcp/${INST_1}/`)).toEqual({ art: 'mcp', segment: INST_1 });
+    expect(leseMcpPfad(`/mcp/${INST_1}/mehr`)).toEqual({ art: 'kein' });
+    expect(leseMcpPfad('/mcpx')).toEqual({ art: 'kein' });
+    expect(leseMcpPfad('/stats')).toEqual({ art: 'kein' });
+  });
+
+  it('nur Pfad: die Instanz aus dem Pfad, klein geschrieben', () => {
+    expect(waehleRemoteInstanz({ kopf: undefined, pfadSegment: INST_2.toUpperCase() }))
+      .toEqual({ art: 'ok', instanzId: INST_2, quelle: 'pfad' });
+  });
+
+  it('nur Query: ?instance= und der Alias ?instance_id=', () => {
+    expect(waehleRemoteInstanz({ kopf: undefined, suche: q(`instance=${INST_2}`) }))
+      .toEqual({ art: 'ok', instanzId: INST_2, quelle: 'query' });
+    expect(waehleRemoteInstanz({ kopf: undefined, suche: q(`instance_id=${INST_3}`) }))
+      .toEqual({ art: 'ok', instanzId: INST_3, quelle: 'query' });
+  });
+
+  it('Reihenfolge: Kopf vor Pfad vor Query, instance vor instance_id', () => {
+    expect(waehleRemoteInstanz({ kopf: INST_1, pfadSegment: INST_2, suche: q(`instance=${INST_3}`) }))
+      .toEqual({ art: 'ok', instanzId: INST_1, quelle: 'kopf' });
+    expect(waehleRemoteInstanz({ kopf: undefined, pfadSegment: INST_2, suche: q(`instance=${INST_3}`) }))
+      .toEqual({ art: 'ok', instanzId: INST_2, quelle: 'pfad' });
+    expect(waehleRemoteInstanz({ kopf: '', suche: q(`instance=${INST_3}&instance_id=${INST_1}`) }))
+      .toEqual({ art: 'ok', instanzId: INST_3, quelle: 'query' });
+  });
+
+  it('keine Quelle: fehlt (dann entscheidet die API wie bisher)', () => {
+    expect(waehleRemoteInstanz({ kopf: undefined, suche: q('foo=bar') })).toEqual({ art: 'fehlt' });
+    expect(waehleRemoteInstanz({ kopf: undefined })).toEqual({ art: 'fehlt' });
+  });
+
+  it('keine UUID wird abgelehnt, ohne auf die naechste Quelle auszuweichen', () => {
+    expect(waehleRemoteInstanz({ kopf: 'kaputt', pfadSegment: INST_1 })).toEqual({ art: 'abgelehnt', quelle: 'kopf' });
+    expect(waehleRemoteInstanz({ kopf: undefined, pfadSegment: '..%2F..%2Fetc', suche: q(`instance=${INST_1}`) }))
+      .toEqual({ art: 'abgelehnt', quelle: 'pfad' });
+    expect(waehleRemoteInstanz({ kopf: undefined, suche: q('instance=../../etc/passwd') })).toEqual({ art: 'abgelehnt', quelle: 'query' });
+    expect(waehleRemoteInstanz({ kopf: undefined, suche: q(`instance=${INST_1}&instance=${INST_2}`) }))
+      .toEqual({ art: 'abgelehnt', quelle: 'query' });
+    expect(waehleRemoteInstanz({ kopf: undefined, suche: q(`instance=${'x'.repeat(5000)}`) })).toEqual({ art: 'abgelehnt', quelle: 'query' });
+  });
+
+  it('die Fehlermeldung nennt die Quelle, nie den Wert', () => {
+    expect(instanzWahlFehlerText('pfad')).toContain('/mcp/<instance-id>');
+    expect(instanzWahlFehlerText('query')).toContain('?instance=');
+    expect(instanzWahlFehlerText('kopf')).toContain('X-Cachly-Instance');
+  });
+
+  it('die Anleitung ohne Kopf nennt den Weg mit nur einem Kopf', () => {
+    expect(ANLEITUNG_OHNE_KOPF).toContain('https://mcp.cachly.dev/mcp/<instance-id>');
+  });
+});
+
 // ── AsyncLocalStorage durch das echte SDK ────────────────────────────────────
 
 function sseOderJson(text: string): { result?: { content?: Array<{ text?: string }>; tools?: unknown[]; isError?: boolean }; error?: unknown } {
@@ -474,6 +544,13 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
           return;
         }
         res.writeHead(403); res.end('{"error":"forbidden"}');
+        return;
+      }
+      if (auth === `Bearer ${KEY_MEHR}`) {
+        if (req.url === '/api/v1/instances') { res.end(JSON.stringify({ data: [{ id: INST_1 }, { id: INST_2 }] })); return; }
+        if (req.url === `/api/v1/instances/${INST_1}` || req.url === `/api/v1/instances/${INST_2}`) { res.end('{"status":"running"}'); return; }
+        // Fremde Instanz: die echte API antwortet 404 (oder 403).
+        res.writeHead(404); res.end('{"error":"not found"}');
         return;
       }
       if (auth !== `Bearer ${KEY_A}`) { res.writeHead(401); res.end('{"error":"unauthorized"}'); return; }
@@ -831,8 +908,86 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     expect(sseOderJson(z.text).result!.content![0].text!).toContain('is not the one this key opens');
   });
 
+  // ── OpenBot (21.12.2026): nur EIN Kopf, Instanz in der URL ──
+  const geoeffnet = async (url: string, kopf: Record<string, string>): Promise<string> => {
+    const r = await rpc(url, 'tools/call', { name: 'smart_recall', arguments: { query: 'x', instance_id: INST_3 } }, kopf);
+    expect(r.status).toBe(200);
+    return sseOderJson(r.text).result!.content![0].text!;
+  };
+
+  it('Konto mit zwei Brains ohne Wahl: 400, die Meldung nennt den URL-Weg', async () => {
+    const r = await rpc(`${base}/mcp`, 'tools/list', {}, { Authorization: `Bearer ${KEY_MEHR}`, 'X-Real-IP': '198.51.100.70' });
+    expect(r.status).toBe(400);
+    expect(r.text).toContain('2 Brains');
+    expect(r.text).toContain('https://mcp.cachly.dev/mcp/<instance-id>');
+  });
+
+  it('Pfad /mcp/<id>: nur der Authorization-Kopf genuegt, geoeffnet wird genau diese Instanz', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_MEHR}`, 'X-Real-IP': '198.51.100.71' };
+    const init = await rpc(`${base}/mcp/${INST_2}`, 'initialize', {
+      protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openbot', version: '1' },
+    }, kopf);
+    expect(init.status).toBe(200);
+    const liste = await rpc(`${base}/mcp/${INST_2}`, 'tools/list', {}, kopf);
+    expect(liste.status).toBe(200);
+    expect(sseOderJson(liste.text).result!.tools!.length).toBeGreaterThan(5);
+    expect(await geoeffnet(`${base}/mcp/${INST_2}`, kopf)).toContain(`pass ${INST_2}`);
+    expect(await geoeffnet(`${base}/mcp/${INST_1}/`, kopf)).toContain(`pass ${INST_1}`);
+    // Die API wurde nach GENAU dieser Instanz gefragt (Berechtigung unveraendert dort).
+    expect(apiAnfragen.some((a) => a.pfad === `/api/v1/instances/${INST_2}` && a.auth === `Bearer ${KEY_MEHR}`)).toBe(true);
+  });
+
+  it('Query ?instance=<id> und ?instance_id=<id> oeffnen die gewaehlte Instanz', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_MEHR}`, 'X-Real-IP': '198.51.100.72' };
+    expect(await geoeffnet(`${base}/mcp?instance=${INST_2}`, kopf)).toContain(`pass ${INST_2}`);
+    expect(await geoeffnet(`${base}/mcp?instance_id=${INST_1}`, kopf)).toContain(`pass ${INST_1}`);
+  });
+
+  it('Reihenfolge im echten Server: Kopf vor Pfad vor Query', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_MEHR}`, 'X-Real-IP': '198.51.100.73' };
+    expect(await geoeffnet(`${base}/mcp/${INST_2}?instance=${INST_1}`, { ...kopf, 'X-Cachly-Instance': INST_1 })).toContain(`pass ${INST_1}`);
+    expect(await geoeffnet(`${base}/mcp/${INST_2}?instance=${INST_1}`, kopf)).toContain(`pass ${INST_2}`);
+  });
+
+  it('fremde Instanz in Pfad oder Query: 403, gleich fuer 403 und 404, kein Leck', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_MEHR}`, 'X-Real-IP': '198.51.100.74' };
+    const pfad = await rpc(`${base}/mcp/${INST_3}`, 'tools/list', {}, kopf);
+    expect(pfad.status).toBe(403);
+    expect(pfad.text).not.toContain('"tools"');
+    const query = await rpc(`${base}/mcp?instance=${INST_3}`, 'tools/list', {}, kopf);
+    expect(query.status).toBe(403);
+    // KEY_A gehoert nur INST_1: INST_2 eines anderen Kontos bleibt zu.
+    const anderer = await rpc(`${base}/mcp/${INST_2}`, 'tools/list', {}, { Authorization: `Bearer ${KEY_A}`, 'X-Real-IP': '198.51.100.74' });
+    expect(anderer.status).toBe(403);
+    expect(pfad.text).toBe(anderer.text);
+  });
+
+  it('keine UUID in Pfad oder Query: 400; ein tieferer Pfad ist 404', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_MEHR}`, 'X-Real-IP': '198.51.100.75' };
+    const pfad = await rpc(`${base}/mcp/kein-brain`, 'tools/list', {}, kopf);
+    expect(pfad.status).toBe(400);
+    expect(pfad.text).toContain('/mcp/<instance-id>');
+    expect(pfad.text).not.toContain('kein-brain');
+    expect((await rpc(`${base}/mcp?instance=nope`, 'tools/list', {}, kopf)).status).toBe(400);
+    expect((await rpc(`${base}/mcp/${INST_1}/tools`, 'tools/list', {}, kopf)).status).toBe(404);
+  });
+
+  it('ohne Schluessel: /mcp/<id> und ?instance= bekommen 401 (POST, GET, DELETE), nie 200', async () => {
+    for (const url of [`${base}/mcp/${INST_1}`, `${base}/mcp?instance=${INST_1}`, `${base}/mcp?instance_id=${INST_1}`]) {
+      const post = await rpc(url, 'tools/list', {});
+      expect(post.status).toBe(401);
+      expect(post.headers.get('www-authenticate') ?? '').toMatch(/^Bearer /);
+      expect(post.text).not.toContain('"tools"');
+      expect((await fetch(url, { headers: { Accept: 'text/event-stream' } })).status).toBe(401);
+      expect((await fetch(url, { method: 'DELETE' })).status).toBe(401);
+    }
+    // Auch eine kaputte Instanz in der URL verraet ohne Schluessel nichts: 401 vor 400.
+    expect((await rpc(`${base}/mcp/kein-brain`, 'tools/list', {})).status).toBe(401);
+  });
+
   it('kein Schluessel und kein Token in stderr', () => {
     expect(stderr).not.toContain(KEY_A);
+    expect(stderr).not.toContain(KEY_MEHR);
     expect(stderr).not.toContain('PROZESSSCHLUESSEL');
     expect(stderr).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
   });
