@@ -102,3 +102,20 @@ test('Z3 Mehr-Sitzungs-Frage: Teilfragen holen beide Sitzungen', async () => {
   const stat = await (await fetch(BASIS + '/stat', { headers: { authorization: `Bearer ${SCHLUESSEL}` } })).json();
   assert.ok(stat.teilfragen >= 2, JSON.stringify(stat));
 });
+
+test('Z4 Reihenfolge-Frage ohne Datum: kein Treffer weicht, wenn keine Zeitleiste entsteht', async () => {
+  // Bug-Hunt Welle 5: der schwaechste Treffer wich vor baueZeitleiste; ohne zwei datierte Eintraege kam
+  // null zurueck, und die Antwort hatte einen Treffer weniger als top_k (top_k=2 -> 1).
+  const u = uid('z4');
+  await add(u, 'z4a', [{ role: 'user', content: 'Today I adopted a kitten named Momo.' }], 's1');
+  await add(u, 'z4b', [{ role: 'user', content: 'I bought a scratching post for Momo the kitten.' }], 's2');
+  await add(u, 'z4c', [{ role: 'user', content: 'Momo the kitten had her first vet visit.' }], 's3');
+  const frage = 'Can you list the order in which I did things for my kitten Momo?';
+  const voll = await suche(u, frage, 10);
+  assert.ok(!voll.data.some((d) => d.id === 'aml:zeitleiste'), JSON.stringify(voll.data));
+  const treffer = voll.data.length;
+  assert.ok(treffer >= 2, `${treffer}`);
+  const k2 = await suche(u, frage, 2);
+  assert.equal(k2.data.length, Math.min(2, treffer), JSON.stringify(k2.data));
+  assert.ok(!k2.data.some((d) => d.id === 'aml:zeitleiste'));
+});

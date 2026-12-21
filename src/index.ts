@@ -735,6 +735,8 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
   }
   // Ohne Code nie abfragen: der Server kann nur "device_code required" sagen.
   if (!istGeraeteCode(flow.deviceCode)) {
+    // Auch hier vergessen: sonst laedt der naechste Werkzeugaufruf denselben leeren Code wieder.
+    if (typeof flow.deviceCode === 'string') vergissAnmeldung(flow.deviceCode);
     sendFunnelEvent('device_flow_failed', { reason: 'no_device_code' });
     return 'expired';
   }
@@ -905,7 +907,7 @@ import {
 } from './https-fallback.js';
 import {
   leseOAuthEinstellungen, schutzMetadaten, wwwAuthenticate, baueJwtPruefer, TokenAbgelehnt,
-  tokenFehlerText, KEIN_BRAIN_TEXT, brauchtAnmeldung, WERKZEUG_BRAUCHT_ANMELDUNG, MAX_RUMPF_OHNE_ANMELDUNG,
+  tokenFehlerText, KEIN_BRAIN_TEXT, brauchtAnmeldung, anfrageIdAus, WERKZEUG_BRAUCHT_ANMELDUNG, MAX_RUMPF_OHNE_ANMELDUNG,
 } from './remote-oauth.js';
 import { serverInfo, beantworteLogo } from './remote-logo.js';
 import { leseErlaubteHerkuenfte, pruefeHerkunft } from './origin-pruefung.js';
@@ -4342,20 +4344,24 @@ if (process.argv[2] === 'bench') {
 // The fastest path from "what is this?" to "I need this".
 
 if (process.argv[2] === 'demo') {
-  const { existsSync, readFileSync } = await import('node:fs');
+  const { readFileSync } = await import('node:fs');
   const { resolve, basename } = await import('node:path');
-  const cwd = process.cwd();
+  const { findeDemoQuelle, BEISPIEL_GIT_LOG, beispielHinweis } = await import('./demo-quelle.js');
 
   console.log('\n\x1b[35m🧠 cachly Brain — Live Demo\x1b[0m');
   console.log('\x1b[90mNo account needed. Reading your git history...\x1b[0m\n');
 
-  // Verify git repo
-  if (!existsSync(resolve(cwd, '.git'))) {
-    console.log('⚠️  No git repository found here.');
-    console.log('   Run this command inside a project directory with git history.\n');
-    console.log('   Example: cd ~/my-project && npx @cachly-dev/mcp-server@latest demo\n');
-    process.exit(0);
+  // Repository: --repo <pfad> oder der aktuelle Ordner, auch aus einem
+  // Unterordner heraus (demo-quelle.ts). Ohne Repository oder ohne Commit
+  // zeigt demo ein markiertes Beispiel statt einer Sackgasse.
+  const quelle = findeDemoQuelle(process.cwd(), process.argv.slice(3), (o, a) => gitLesen(o, a));
+  if (quelle.art === 'pfad-fehlt') {
+    console.log(`⚠️  --repo points to ${quelle.pfad}, which is not a directory.`);
+    console.log('   Example: npx @cachly-dev/mcp-server@latest demo --repo ~/my-project\n');
+    process.exit(1);
   }
+  const cwd = quelle.art === 'repo' ? quelle.wurzel : quelle.ordner;
+  let beispiel = false;
 
   // Get developer name from git config
   let devName = '';
@@ -4364,7 +4370,7 @@ if (process.argv[2] === 'demo') {
   } catch { /* ignore */ }
 
   // Get project name from package.json or directory name
-  let projectName = basename(cwd);
+  let projectName = basename(cwd) || 'my-project';
   try {
     const pkg = JSON.parse(readFileSync(resolve(cwd, 'package.json'), 'utf-8')) as { name?: string };
     if (pkg.name) projectName = pkg.name.replace(/^@[^/]+\//, '');
@@ -4372,15 +4378,21 @@ if (process.argv[2] === 'demo') {
 
   // Read git log
   let logOutput = '';
-  try {
-    logOutput = gitLesen(
-      cwd,
-      ['log', 'HEAD', `--pretty=format:${LOG_FORMAT}`, '--date=short', '--no-merges', '-n', '200'],
-      { timeoutMs: 30_000 },
-    );
-  } catch {
-    console.log('⚠️  Could not read git log. Make sure you have commits.\n');
-    process.exit(0);
+  if (quelle.art === 'repo') {
+    try {
+      logOutput = gitLesen(
+        cwd,
+        ['log', 'HEAD', `--pretty=format:${LOG_FORMAT}`, '--date=short', '--no-merges', '-n', '200'],
+        { timeoutMs: 30_000 },
+      );
+    } catch { /* kein Commit (HEAD fehlt) oder Zeitgrenze: Beispiel unten */ }
+  }
+  if (!logOutput.trim()) {
+    for (const z of beispielHinweis(quelle, quelle.art === 'repo' ? 'keine-commits' : 'kein-repo')) console.log(z);
+    logOutput = BEISPIEL_GIT_LOG;
+    beispiel = true;
+    devName = '';
+    projectName = 'example-project';
   }
 
   // Dieselbe Zerlegung wie die Vorschau vor der Anmeldung (wert-vor-anmeldung.ts).
@@ -4423,10 +4435,12 @@ if (process.argv[2] === 'demo') {
 
   // Personalized header
   const greeting = devName ? `Hey ${devName} — ` : '';
-  const headerTitle = `${greeting}here's what your AI would know about ${projectName}`;
+  const headerTitle = beispiel
+    ? `EXAMPLE — what your AI would know about ${projectName}`
+    : `${greeting}here's what your AI would know about ${projectName}`;
 
   // Display the demo — every row padded by its VISIBLE width (demo-kasten.ts).
-  process.stdout.write('\x1b[2K\r');
+  // Kein \x1b[2K mehr: hier laeuft kein Spinner, und mit NO_COLOR stand das Steuerzeichen roh im Log.
   const sorted = [...cats.entries()].filter(([k]) => k !== 'chore').sort((a, b) => b[1] - a[1]);
   for (const zeile of demoKasten({
     kopf: headerTitle,
@@ -4453,11 +4467,19 @@ if (process.argv[2] === 'demo') {
   });
   const previewURL = cachlyUrl(`/preview?${previewParams.toString()}`, 'demo');
 
+  if (beispiel) {
+    // Beispielzahlen gehoeren in keine teilbare Vorschau "deines" Repositorys.
+    console.log('  \x1b[1mSee it on your own project:\x1b[0m');
+    console.log('  \x1b[32m$ npx @cachly-dev/mcp-server@latest demo --repo ~/my-project\x1b[0m');
+    console.log('');
+  }
   console.log('  \x1b[1mMake this permanent (free, 1–5 minutes):\x1b[0m');
   console.log('  \x1b[32m$ npx @cachly-dev/mcp-server@latest autopilot\x1b[0m');
   console.log('');
-  console.log(`  \x1b[90m🔗 Shareable preview:\x1b[0m \x1b[36m${previewURL}\x1b[0m`);
-  console.log('');
+  if (!beispiel) {
+    console.log(`  \x1b[90m🔗 Shareable preview:\x1b[0m \x1b[36m${previewURL}\x1b[0m`);
+    console.log('');
+  }
   console.log('  Works with: Claude Code · Cursor · Windsurf · Copilot · OpenCode · Hermes Agent · Cline · Zed');
   console.log('  GDPR · EU-hosted · free tier, no credit card');
   console.log('');
@@ -6191,6 +6213,8 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // actual project knowledge instead of an empty brain.
   JWT = token; // set global JWT so handleTool can authenticate
   let gitLessonCount = 0;
+  // Hat brain_from_git schon einen echten Abruf gezeigt, entfaellt Schritt 5d.
+  let gitBeweisGezeigt = false;
   if (existsSync(resolve(cwd, '.git'))) {
     process.stdout.write('⏳ Bootstrapping Brain from git history (~10s)...');
     try {
@@ -6211,6 +6235,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         if (gitProofBlock) {
           console.log('');
           console.log(fuersTerminal(gitProofBlock));
+          gitBeweisGezeigt = gitLessonCount > 0;
         }
       }
     } catch (e) {
@@ -6252,7 +6277,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Eine echte Lektion aus einem Fix- oder Entscheidungs-Commit speichern und
   // sofort ueber denselben Werkzeugweg wieder abrufen, den der Assistent
   // spaeter nimmt. Ohne Repo, in CI oder bei Fehlern still uebersprungen.
-  try {
+  // Nicht nach einem Beweis aus 5b: derselbe Fix-Commit stand sonst ein zweites
+  // Mal im frischen Brain (fix:commit-<sha7> neben dem Thema aus brain_from_git),
+  // und die Einrichtung zeigte zwei "erster Abruf"-Bloecke (Bug-Hunt Welle 5).
+  if (!gitBeweisGezeigt) try {
     const ergebnis = await ersterAbruf({
       ordner: cwd,
       instanceId: instance.id,
@@ -6983,6 +7011,7 @@ if (httpPort) {
    */
   const abweisen = (
     res: import('node:http').ServerResponse, status: number, text: string, retryAfterS?: number, beschreibung?: string,
+    id: string | number | null = null,
   ): void => {
     if (res.headersSent) return;
     res.writeHead(status, {
@@ -6990,7 +7019,7 @@ if (httpPort) {
       ...(status === 429 && retryAfterS ? { 'Retry-After': String(retryAfterS) } : {}),
       ...(status === 401 ? { 'WWW-Authenticate': wwwAuthenticate(oauth, 'invalid_token', beschreibung) } : {}),
     });
-    res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32001, message: text }, id: null }));
+    res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32001, message: text }, id }));
   };
   /** Liest den Rumpf, hoechstens `max` Bytes; undefined = zu gross. */
   const leseRumpf = async (req: import('node:http').IncomingMessage, max: number): Promise<string | undefined> => {
@@ -7074,7 +7103,7 @@ if (httpPort) {
             return;
           }
           if (brauchtAnmeldung(vorgelesen)) {
-            return abweisen(res, 401, ANLEITUNG_OHNE_KOPF, undefined, WERKZEUG_BRAUCHT_ANMELDUNG);
+            return abweisen(res, 401, ANLEITUNG_OHNE_KOPF, undefined, WERKZEUG_BRAUCHT_ANMELDUNG, anfrageIdAus(vorgelesen));
           }
         }
         const instanzKopf = leseInstanzKopf(req.headers['x-cachly-instance']);
@@ -7154,7 +7183,7 @@ if (httpPort) {
               process.stderr.write(`cachly-mcp HTTP (2026-07-28): ${(err as Error).message}\n`);
               if (!res.headersSent) {
                 res.writeHead(500, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message || 'The cachly MCP server could not process this request (protocol 2026-07-28).' }, id: null }));
+                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message || 'The cachly MCP server could not process this request (protocol 2026-07-28).' }, id: anfrageIdAus(rumpf) }));
               }
             }
             return;

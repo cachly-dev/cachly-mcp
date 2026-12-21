@@ -152,7 +152,7 @@ export function istUnbeaufsichtigt(env: Record<string, string | undefined>): boo
 
 const ABGELEHNT = /^\s*(❌|✋|⚠️|🔒|⛔)/u;
 
-async function ablauf(d: ErsterAbrufAbhaengigkeiten): Promise<ErsterAbrufErgebnis> {
+async function ablauf(d: ErsterAbrufAbhaengigkeiten, vorbei: () => boolean = () => false): Promise<ErsterAbrufErgebnis> {
   if (istUnbeaufsichtigt(d.env ?? process.env)) return { status: 'uebersprungen', grund: 'ci' };
   if (!d.istGitRepo(d.ordner)) return { status: 'uebersprungen', grund: 'kein_git' };
   let log = '';
@@ -166,7 +166,11 @@ async function ablauf(d: ErsterAbrufAbhaengigkeiten): Promise<ErsterAbrufErgebni
   const k = kandidaten[0]!;
   const thema = lektionsThemaFuer(k);
 
+  if (vorbei()) return { status: 'uebersprungen', grund: 'frist' };
   const antwort = await d.werkzeug('learn_from_attempts', lektionAusKandidat(k, d.instanceId));
+  // Nach der Frist keinen weiteren Aufruf mehr: die Einrichtung ist weiter, und ein spaeter
+  // smart_recall liefe sonst ins Leere oder in process.exit hinein (Bug-Hunt Welle 5).
+  if (vorbei()) return { status: 'uebersprungen', grund: 'frist' };
   // A re-run finds its own lesson from last time: that is still a memory.
   const schonDa = /already exists/i.test(antwort) && antwort.includes(thema);
   if (ABGELEHNT.test(antwort) && !schonDa) {
@@ -181,12 +185,13 @@ async function ablauf(d: ErsterAbrufAbhaengigkeiten): Promise<ErsterAbrufErgebni
 /** Runs the whole step under one deadline. Never throws. */
 export async function ersterAbruf(d: ErsterAbrufAbhaengigkeiten): Promise<ErsterAbrufErgebnis> {
   let uhr: ReturnType<typeof setTimeout> | undefined;
+  let abgelaufen = false;
   const frist = new Promise<ErsterAbrufErgebnis>((r) => {
-    uhr = setTimeout(() => r({ status: 'uebersprungen', grund: 'frist' }), d.fristMs ?? ABRUF_FRIST_MS);
+    uhr = setTimeout(() => { abgelaufen = true; r({ status: 'uebersprungen', grund: 'frist' }); }, d.fristMs ?? ABRUF_FRIST_MS);
     (uhr as { unref?: () => void }).unref?.();
   });
   try {
-    return await Promise.race([ablauf(d).catch((): ErsterAbrufErgebnis => ({ status: 'uebersprungen', grund: 'fehler' })), frist]);
+    return await Promise.race([ablauf(d, () => abgelaufen).catch((): ErsterAbrufErgebnis => ({ status: 'uebersprungen', grund: 'fehler' })), frist]);
   } finally {
     if (uhr) clearTimeout(uhr);
   }
@@ -211,8 +216,10 @@ export function abrufZeilen(e: ErsterAbrufErgebnis): string[] {
       return ['', '💡 No fix or decision commit found yet. Your first lesson comes from your next fix.'];
     case 'nicht_gespeichert':
     case 'fehler':
-    case 'frist':
       return ['', '💡 The first lesson could not be saved right now. Setup is complete; your assistant saves lessons as you work.'];
+    case 'frist':
+      // Nach der Frist kann der Schreibvorgang noch ankommen: "nicht gespeichert" waere dann falsch.
+      return ['', '💡 The first lesson was not confirmed in time; it may still arrive. Setup is complete; your assistant saves lessons as you work.'];
     default:
       return [];
   }

@@ -15,6 +15,7 @@ import {
   MAX_RUMPF_OHNE_ANMELDUNG,
   WERKZEUG_BRAUCHT_ANMELDUNG,
   brauchtAnmeldung,
+  anfrageIdAus,
   OAUTH_VORGABE_ISSUER,
   OAUTH_VORGABE_RESOURCE,
   TokenAbgelehnt,
@@ -429,5 +430,21 @@ describe('Zugang aufloesen mit Anmeldung', () => {
     const f = await z.loese(TOKEN, INST_3, undefined, { anmeldung: true }).catch((e: unknown) => e);
     expect((f as { httpStatus: number }).httpStatus).toBe(403);
     expect(gefragt).toEqual([`/api/v1/instances/${INST_3}`]);
+  });
+});
+
+describe('anfrageIdAus: ID fuer das Fehlerobjekt', () => {
+  it('reicht Zahl- und Text-IDs unveraendert durch', () => {
+    expect(anfrageIdAus({ jsonrpc: '2.0', id: 3, method: 'tools/call' })).toBe(3);
+    expect(anfrageIdAus({ jsonrpc: '2.0', id: 0, method: 'tools/call' })).toBe(0);
+    expect(anfrageIdAus({ jsonrpc: '2.0', id: 'a-1', method: 'tools/call' })).toBe('a-1');
+  });
+  it('null, wo keine ID lesbar ist (Stapel, Benachrichtigung, Unsinn)', () => {
+    expect(anfrageIdAus([{ jsonrpc: '2.0', id: 1, method: 'tools/call' }])).toBeNull();
+    expect(anfrageIdAus({ jsonrpc: '2.0', method: 'notifications/initialized' })).toBeNull();
+    expect(anfrageIdAus({ id: { x: 1 } })).toBeNull();
+    expect(anfrageIdAus({ id: Number.NaN })).toBeNull();
+    expect(anfrageIdAus(null)).toBeNull();
+    expect(anfrageIdAus('x')).toBeNull();
   });
 });

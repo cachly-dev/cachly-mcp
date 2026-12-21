@@ -38,6 +38,12 @@ describe('laufende Geraete-Anmeldung ueberlebt den Prozess', () => {
     expect(zweiter?.deviceCode).toBe('geraet-1');
   });
 
+  it('ein Code aus Leerzeichen wird nicht weitergegeben und die Datei entfernt', () => {
+    merkeAnmeldung(anmeldung({ deviceCode: '   ' }), { home });
+    expect(ladeLaufendeAnmeldung(API, { home, jetzt: JETZT + 60_000 })).toBeNull();
+    expect(existsSync(anmeldungPfad({ home }))).toBe(false);
+  });
+
   it('ohne Datei gibt es nichts weiterzugeben', () => {
     expect(ladeLaufendeAnmeldung(API, { home, jetzt: JETZT })).toBeNull();
   });

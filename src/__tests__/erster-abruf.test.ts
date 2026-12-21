@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   abrufFrage, abrufZeilen, ersterAbruf, istUnbeaufsichtigt, lektionAusKandidat, starkeKandidaten,
@@ -137,6 +138,25 @@ describe('ersterAbruf', () => {
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 
+  it('nach der Frist kein zweiter Aufruf, und der Text behauptet nicht "nicht gespeichert"', async () => {
+    const aufrufe: string[] = [];
+    const { d } = deps({
+      fristMs: 20,
+      werkzeug: async (name) => {
+        aufrufe.push(name);
+        if (name === 'learn_from_attempts') await new Promise((r) => setTimeout(r, 80));
+        return name === 'smart_recall' ? '' : '✅ Lesson saved';
+      },
+    });
+    const e = await ersterAbruf(d);
+    expect(e).toEqual({ status: 'uebersprungen', grund: 'frist' });
+    await new Promise((r) => setTimeout(r, 150)); // der langsame Schreibvorgang ist jetzt durch
+    expect(aufrufe).toEqual(['learn_from_attempts']);
+    const text = abrufZeilen(e).join('\n');
+    expect(text).not.toMatch(/could not be saved/);
+    expect(text).toMatch(/not confirmed in time/);
+  });
+
   it('ohne Kandidaten: ein ehrlicher Satz statt einer Demo-Lektion', async () => {
     const { d, aufrufe } = deps({ leseLog: () => satz('a'.repeat(40), 'docs: readme') });
     const e = await ersterAbruf(d);
@@ -155,5 +175,21 @@ describe('echtes git', () => {
     const commits: AbrufCommit[] = zerlegeAbrufLog(roh);
     expect(commits.length).toBeGreaterThan(0);
     expect(commits[0]!.sha).toMatch(/^[0-9a-f]{40}$/);
+  });
+});
+
+describe('Einrichtung: Schritt 5d nur ohne Beweis aus brain_from_git', () => {
+  // Bug-Hunt Welle 5: 5b importierte den Fix-Commit schon und zeigte den Abruf, 5d legte ihn
+  // ein zweites Mal an (fix:commit-<sha7>) und druckte einen zweiten Block.
+  it('der erste Abruf haengt an gitBeweisGezeigt, gesetzt nur bei gedrucktem Beweis', () => {
+    const src = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
+    const s5b = src.indexOf('Step 5b: Bootstrap Brain from git history');
+    const s5d = src.indexOf('Step 5d: Minute 0');
+    expect(s5b).toBeGreaterThan(0);
+    expect(s5d).toBeGreaterThan(s5b);
+    const zwischen = src.slice(s5b, s5d);
+    expect(zwischen).toMatch(/if \(gitProofBlock\) \{[\s\S]*?gitBeweisGezeigt = gitLessonCount > 0;/);
+    const nach = src.slice(s5d, src.indexOf('Step 6:', s5d));
+    expect(nach).toMatch(/if \(!gitBeweisGezeigt\) try \{\s*const ergebnis = await ersterAbruf\(/);
   });
 });

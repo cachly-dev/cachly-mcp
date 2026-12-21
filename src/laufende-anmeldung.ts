@@ -59,8 +59,10 @@ export function anmeldungPfad(opts: AnmeldungOptionen = {}): string {
 function istGemerkteAnmeldung(x: unknown): x is GemerkteAnmeldung {
   if (!x || typeof x !== 'object') return false;
   const a = x as Record<string, unknown>;
-  return typeof a.deviceCode === 'string' && a.deviceCode.length > 0
-    && typeof a.userCode === 'string' && a.userCode.length > 0
+  // trim: ein gemerkter Code aus Leerzeichen wurde sonst bei jedem Werkzeugaufruf neu geladen und
+  // meldete jedes Mal "no_device_code", bis die Frist ablief (Bug-Hunt Welle 5).
+  return typeof a.deviceCode === 'string' && a.deviceCode.trim().length > 0
+    && typeof a.userCode === 'string' && a.userCode.trim().length > 0
     && typeof a.verifyUrl === 'string' && /^https?:\/\//.test(a.verifyUrl)
     && typeof a.pollInterval === 'number' && a.pollInterval > 0
     && typeof a.deadline === 'number'

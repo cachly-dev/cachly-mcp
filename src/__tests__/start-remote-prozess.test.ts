@@ -121,6 +121,26 @@ describe('Remote-Server: erster Kontakt (Produkt-Start)', () => {
     expect(text).not.toMatch(DEUTSCH);
   });
 
+  it('Werkzeugaufruf ohne Anmeldung: das Fehlerobjekt traegt die ID der Anfrage, nicht null', async () => {
+    // Mystery-Shopper 12/2026: "id":null statt der echten ID. Zahl UND Text pruefen.
+    for (const id of [3, 'anfrage-7']) {
+      const a = await roh('POST', '/mcp', { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'smart_recall', arguments: { query: 'x' } } });
+      expect(a.status).toBe(401);
+      const k = JSON.parse(a.text) as { jsonrpc: string; id: unknown; error?: { code: number } };
+      expect(k.jsonrpc).toBe('2.0');
+      expect(k.id).toBe(id);
+      expect(k.error?.code).toBe(-32001);
+    }
+  });
+
+  it('Werkzeugaufruf ohne Anmeldung, neue Epoche (MCP-Protocol-Version 2026-07-28): ID ebenfalls durchgereicht', async () => {
+    const a = await roh('POST', '/mcp', { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2026-07-28' },
+      { jsonrpc: '2.0', id: 42, method: 'tools/call', params: { name: 'smart_recall', arguments: { query: 'x' } } });
+    expect(a.status).toBe(401);
+    expect((JSON.parse(a.text) as { id: unknown }).id).toBe(42);
+  });
+
   it('falscher Schluessel: 401, Text englisch', async () => {
     const a = await roh('POST', '/mcp', { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer cky_!!kaputt!!kaputt!!' }, INIT);
     expect(a.status).toBe(401);

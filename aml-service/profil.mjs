@@ -257,7 +257,18 @@ export function vorliebenAus(messages, { quelleBasis = 0 } = {}) {
  */
 export class Profil {
   constructor(eintraege = [], nr = 0) { this.eintraege = eintraege; this.nr = nr; }
-  static ausJson(s) { if (!s) return new Profil(); const o = JSON.parse(s); return new Profil(o.e ?? [], o.n ?? 0); }
+  /**
+   * Ein kaputter gespeicherter Stand (abgeschnittener Schreibvorgang, Handarbeit, fremdes Format) liefert ein
+   * leeres Profil statt einer Ausnahme: vorher scheiterte JEDER Add und jede Persona-Suche dieses Nutzers mit 503.
+   */
+  static ausJson(s) {
+    if (!s) return new Profil();
+    let o;
+    try { o = JSON.parse(s); } catch { return new Profil(); }
+    if (!o || typeof o !== 'object' || !Array.isArray(o.e)) return new Profil();
+    const n = Number.isFinite(o.n) && o.n >= 0 ? o.n : o.e.reduce((m, e) => Math.max(m, Number(e?.nr) || 0), 0);
+    return new Profil(o.e.filter((e) => e && typeof e === 'object'), n);
+  }
   alsJson() { return JSON.stringify({ v: PROFIL_VERSION, n: this.nr, e: this.eintraege }); }
 
   /** Neue Eintraege aufnehmen (doppelte Saetze zum selben Gegenstand: nur der erste). Liefert die Zahl neuer. */

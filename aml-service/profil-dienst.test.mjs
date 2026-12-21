@@ -123,3 +123,34 @@ test('P4 Wiederholter Add nimmt nichts doppelt auf; delete loescht das Profil', 
   const s = await suche(u, 'What are some exciting sporting events I could watch with friends?', 10);
   assert.deepEqual(s.data, []);
 });
+
+test('P5 Zwei gleichzeitige Adds eines Nutzers: das Profil behaelt beide Vorlieben', async () => {
+  // Bug-Hunt Welle 5: beide Adds lasen das alte Profil, der zweite Schreibvorgang ueberschrieb den ersten.
+  const u = uid('p5');
+  const ts = Date.UTC(2023, 4, 1, 9, 0);
+  await Promise.all([
+    add(u, 'p5a', [{ role: 'user', content: 'I prefer tea over coffee.', timestamp: ts }], 's1'),
+    add(u, 'p5b', [{ role: 'user', content: 'I love hiking in the mountains.', timestamp: ts + 1000 }], 's2'),
+    add(u, 'p5c', [{ role: 'user', content: 'I really enjoy jazz music.', timestamp: ts + 2000 }], 's3'),
+  ]);
+  const db = await wurzel.hget('aml:dbmap', u);
+  const r = new Redis(REDIS_URL, { db: Number(db) });
+  const p = JSON.parse(await r.get('aml:profil'));
+  await r.quit();
+  const saetze = p.e.map((e) => e.satz).join(' | ');
+  for (const x of ['tea over coffee', 'hiking', 'jazz']) assert.ok(saetze.includes(x), `${x} fehlt: ${saetze}`);
+});
+
+test('P6 Kaputter gespeicherter Profilstand blockiert weder Add noch Persona-Suche', async () => {
+  const u = uid('p6');
+  await add(u, 'p6a', verlauf(Date.UTC(2023, 3, 11, 9, 30)));
+  const db = await wurzel.hget('aml:dbmap', u);
+  const r = new Redis(REDIS_URL, { db: Number(db) });
+  await r.set('aml:profil', '{kaputt');
+  const s = await suche(u, 'What are some exciting sporting events coming up that I could watch with friends?', 5);
+  assert.ok(s.data.length <= 5);
+  await add(u, 'p6b', [{ role: 'user', content: 'I prefer basketball over football.', timestamp: Date.UTC(2023, 3, 12, 9, 30) }], 's2');
+  const p = JSON.parse(await r.get('aml:profil'));
+  await r.quit();
+  assert.ok(Array.isArray(p.e) && p.e.some((e) => /basketball/.test(e.satz)), JSON.stringify(p));
+});

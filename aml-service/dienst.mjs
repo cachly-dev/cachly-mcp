@@ -213,6 +213,16 @@ async function cortexSuche(userId, query, k) {
   }
 }
 
+/** Fuehrt `f` je Schluessel streng nacheinander aus (Promise-Kette im Prozess); die Kette raeumt sich selbst ab. */
+const ketten = new Map();
+function nacheinander(schl, f) {
+  const p = (ketten.get(schl) ?? Promise.resolve()).then(f);
+  const ende = p.catch(() => {});
+  ketten.set(schl, ende);
+  ende.then(() => { if (ketten.get(schl) === ende) ketten.delete(schl); });
+  return p;
+}
+
 async function schreibe(req) {
   const db = await dbFuer(req.user_id, true);
   return mitDb(db, async (redis) => {
@@ -255,9 +265,13 @@ async function schreibe(req) {
     // AML_PROFIL=an: stehende Vorlieben aus den Nutzer-Nachrichten. Vor doneKey: ein wiederholter Add nach einem
     // Fehler nimmt dieselben Saetze nicht doppelt auf (nimmAuf verwirft gleiche Saetze).
     if (profilMod) {
-      const profil = profilMod.Profil.ausJson(await redis.get('aml:profil'));
-      zaehler.profil_eintraege += profil.nimmAuf(profilMod.vorliebenAus(req.messages));
-      await redis.set('aml:profil', profil.alsJson());
+      // Lesen-Aendern-Schreiben je Datenbank nacheinander: zwei gleichzeitige Adds eines Nutzers (verschiedene
+      // request_id, MAX_ADD erlaubt das) lasen sonst beide das alte Profil, der zweite ueberschrieb den ersten.
+      await nacheinander(`profil:${db}`, async () => {
+        const profil = profilMod.Profil.ausJson(await redis.get('aml:profil'));
+        zaehler.profil_eintraege += profil.nimmAuf(profilMod.vorliebenAus(req.messages));
+        await redis.set('aml:profil', profil.alsJson());
+      });
     }
     const { luecken } = await vektorenAbwarten(redis, { stillMs: STILL_MS, frist });
     if (luecken.length) throw new Fehler(503, `Vektoren noch nicht vollstaendig (${luecken.join(', ')}); bitte wiederholen`);
@@ -351,14 +365,18 @@ async function search(req) {
     treffer.forEach((t, i) => { const c = lektionsText(roh[i]); if (c && c.trim()) data.push({ id: t, content: c }); });
     // AML_ZEITLEISTE: die Zeitleiste vorn; ist der Platz (top_k, mit Profil-Karte eins weniger) voll, weicht ihr der rangschwaechste Treffer.
     if (zeitleisteFuer(ZEITLEISTE, req.query) && data.length > 1) {
+      // Erst die Leiste aus den Treffern OHNE den schwaechsten bauen, und nur wenn es eine gibt, weicht er.
+      // Vorher wich er immer: ohne zwei datierte Eintraege (baueZeitleiste -> null) fehlte dann ein echter
+      // Treffer, ohne dass eine Leiste an seiner Stelle stand (top_k=2 -> 1 Ergebnis).
+      let kandidat = data;
       if (data.length >= platzFuer) {
         let schwach = 0;
         data.forEach((d, i) => { if ((rang.get(d.id) ?? Infinity) > (rang.get(data[schwach].id) ?? Infinity)) schwach = i; });
-        data = data.filter((_, i) => i !== schwach);
+        kandidat = data.filter((_, i) => i !== schwach);
       }
-      const zeiten = await redis.zmscore('aml:index', ...data.map((d) => d.id)).catch(() => data.map(() => null));
-      const leiste = baueZeitleiste(data.map((d, i) => ({ ...d, zeitMs: Number(zeiten[i]) || 0 })), req.query);
-      if (leiste) { data = [{ id: 'aml:zeitleiste', content: leiste }, ...data]; zaehler.zeitleiste++; }
+      const zeiten = kandidat.length ? await redis.zmscore('aml:index', ...kandidat.map((d) => d.id)).catch(() => kandidat.map(() => null)) : [];
+      const leiste = baueZeitleiste(kandidat.map((d, i) => ({ ...d, zeitMs: Number(zeiten[i]) || 0 })), req.query);
+      if (leiste) { data = [{ id: 'aml:zeitleiste', content: leiste }, ...kandidat]; zaehler.zeitleiste++; }
     }
     if (profilKarte) { data.push({ id: 'aml:profil', content: profilKarte }); zaehler.profil_karten++; }
     // AML_CORTEX_ENTHALTUNG: kalibrierte Enthaltung der Engine melden (und bei 'leeren' ohne Evidenz nichts liefern).

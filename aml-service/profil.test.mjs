@@ -170,6 +170,16 @@ describe('4 Profil: Speicherung, Wiederholung, Grenzen', () => {
     assert.deepEqual(Profil.ausJson(null).eintraege, []);
   });
 
+  test('kaputter oder fremder Stand: leeres Profil statt Ausnahme (sonst 503 bei jedem Add)', () => {
+    for (const roh of ['{kaputt', '{"e":5}', 'null', '42', '"x"', '[]']) {
+      const q = Profil.ausJson(roh);
+      assert.deepEqual(q.eintraege, [], roh); assert.equal(q.nr, 0, roh);
+    }
+    // Fehlende Nummer: aus den Eintraegen, damit neue Eintraege keine alte Nummer doppelt bekommen.
+    const q = Profil.ausJson('{"e":[{"nr":4,"satz":"a","gegenstand":"x","polaritaet":1},null]}');
+    assert.equal(q.nr, 4); assert.equal(q.eintraege.length, 1);
+  });
+
   test('derselbe Add zweimal nimmt nichts doppelt auf (Wiederholung nach Fehler)', () => {
     const msgs = [nutzer('I love surfing at dawn.'), nutzer('I prefer tea over coffee.')];
     const p = new Profil();

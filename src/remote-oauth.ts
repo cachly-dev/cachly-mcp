@@ -198,6 +198,23 @@ export function brauchtAnmeldung(body: unknown): boolean {
   return nachrichten.some((n) => !!n && typeof n === 'object' && (n as { method?: unknown }).method === 'tools/call');
 }
 
+/**
+ * Die ID der Anfrage fuer ein Fehlerobjekt (JSON-RPC 2.0, Abschnitt 5).
+ *
+ * Eine einzelne Anfrage mit Text- oder Zahl-ID bekommt GENAU diese ID zurueck;
+ * nur so ordnet ein Client die 401 seinem Aufruf zu. `null` bleibt fuer das,
+ * wofuer die Spezifikation es vorsieht: keine lesbare ID (Stapel, Benachrichtigung,
+ * kaputter Rumpf). Mystery-Shopper 12/2026: `tools/call` ohne Schluessel kam mit
+ * `"id":null` zurueck, obwohl die Anfrage `"id":3` trug.
+ */
+export function anfrageIdAus(body: unknown): string | number | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const id = (body as { id?: unknown }).id;
+  if (typeof id === 'string') return id;
+  if (typeof id === 'number' && Number.isFinite(id)) return id;
+  return null;
+}
+
 // ── JWT zerlegen und Ansprueche pruefen ──────────────────────────────────────
 
 /** Drei Base64url-Teile, keiner leer. Ein Token mit alg "none" (leere Unterschrift) faellt hier schon raus. */
