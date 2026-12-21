@@ -29,7 +29,7 @@ import { fragtNachPost, istPostfachThema } from '../postfach-thema.js';
 import type { Vektorbestand } from '../bedeutung.js';
 import type { Eingangsbestand } from '../eingaenge.js';
 import { EINGANG_GEWICHT } from '../eingaenge.js';
-import type { Seltenheitsbestand } from '../seltenheitsbestand.js';
+import { type Seltenheitsbestand, bildeTopf, seltenTopfGroesse } from '../seltenheitsbestand.js';
 import {
   bewerteTopf, bewerteTopfStreng, spreizeImTopf, reichereAn, inhaltsWoerter, grobStamm, GEWICHTE,
 } from '../rangfolge.js';
@@ -69,6 +69,12 @@ export function quote(plaetze: number[], bis: number): number {
 export interface Optionen {
   /** Wie viele Kandidaten je Weg in den Topf. */
   pool?: number;
+  /**
+   * Wie viele Themen die Seltenheit selbst nominiert (brain.ts, seit
+   * 21.12.2026). Standard wie im Produkt (`seltenTopfGroesse`); 0 = der
+   * Topf von vorher, fuer den A/B-Vergleich.
+   */
+  seltenTopf?: number;
   /**
    * Was die Fehlertext-Tueren duerfen. Standard: NICHTS — das ist seit dem
    * 21.08.2026 das Produktionsverhalten (brain.ts), und die Messung ohne
@@ -220,11 +226,14 @@ export async function messe(
         .map((x) => x.t)
         .filter(keinePost);
 
-    const topf = [...new Set([...wortThemen, ...sinnThemen])];
+    const frageWoerter = inhaltsWoerter(q.query);
+    const seltenThemen = b.seltenheitsbestand
+      .nominiere(frageWoerter, o.seltenTopf ?? seltenTopfGroesse())
+      .filter(keinePost);
+    const topf = bildeTopf(wortThemen, sinnThemen, seltenThemen);
     const besteDrei = sinnThemen.slice(0, 3)
       .map((t) => b.vektorbestand.rohvektor(t)).filter(Boolean) as number[][];
     const angereichert = besteDrei.length ? reichereAn(fv, besteDrei) : fv;
-    const frageWoerter = inhaltsWoerter(q.query);
     const statistik = b.seltenheitsbestand.statistik;
 
     const bewertbar = topf.map((t) => ({

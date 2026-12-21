@@ -27,7 +27,8 @@
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { werteMitKopie, LEKTIONS_KOPIE } from './plattenkopie.js';
 import type { Redis } from 'ioredis';
-import { Seltenheit } from './rangfolge.js';
+import { Seltenheit, inhaltsWoerter, grobStamm } from './rangfolge.js';
+import { SELTEN_NOMINIER_DF_ANTEIL, SELTEN_TOPF } from './rangfolge-stellschrauben.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 
 const LEKTION_PRAEFIX = 'cachly:lesson:best:';
@@ -49,10 +50,35 @@ export function leserText(l: Record<string, unknown>, maxZeichen: number): strin
   return `${s(l.topic)}\n${s(l.what_worked)}`.slice(0, maxZeichen);
 }
 
+/**
+ * Wie viele Themen der Seltenheits-Nominierer beitraegt: SELTEN_TOPF, oder
+ * CACHLY_SELTEN_TOPF (ganze Zahl 0..50; 0 = aus). Ein unlesbarer Wert faellt
+ * auf die Stellschraube zurueck: ein Tippfehler darf den Recall nicht kippen.
+ */
+export function seltenTopfGroesse(env: Record<string, string | undefined> = process.env): number {
+  const roh = env.CACHLY_SELTEN_TOPF;
+  if (roh === undefined || roh.trim() === '') return SELTEN_TOPF;
+  const n = Number(roh);
+  return Number.isInteger(n) && n >= 0 && n <= 50 ? n : SELTEN_TOPF;
+}
+
+/**
+ * Der Topf des Sortierers: Wortsuche, dann Bedeutung, dann die Nominierten
+ * der Seltenheit — ohne Doppelte, in dieser Reihenfolge. Die Reihenfolge der
+ * bisherigen Mitglieder bleibt also gleich; Nominierte haengen hinten an.
+ */
+export function bildeTopf(wortThemen: readonly string[], sinnThemen: readonly string[], seltenThemen: readonly string[] = []): string[] {
+  return [...new Set([...wortThemen, ...sinnThemen, ...seltenThemen])];
+}
+
 export class Seltenheitsbestand {
   private seltenheit: Seltenheit | null = null;
   private texte = new Map<string, string>();
   private leserTexte = new Map<string, string>();
+  /** Stamm-Wortmenge je Thema: dieselbe Zerlegung, die der Sortierer je Kandidat baut. */
+  private wortmengen = new Map<string, Set<string>>();
+  /** Stamm -> Themen, die ihn tragen (nur fuer den Nominierer). */
+  private invers = new Map<string, string[]>();
   private geladen = 0;
 
   constructor(private readonly frischeMs = 60_000, private readonly leserMaxZeichen = 1500) {}
@@ -61,6 +87,47 @@ export class Seltenheitsbestand {
 
   /** Der Wortschatz einer Lektion, oder ein leerer Text, wenn sie fehlt. */
   textVon(topic: string): string { return this.texte.get(topic) ?? ''; }
+
+  /**
+   * Die Stamm-Wortmenge einer Lektion, beim Laden EINMAL gebaut. Gleich
+   * `new Set([...inhaltsWoerter(textVon(t))].map(grobStamm))`; fehlt das
+   * Thema, wird genau das gerechnet (leere Menge bei leerem Text).
+   */
+  wortmengeVon(topic: string): Set<string> {
+    return this.wortmengen.get(topic) ?? new Set([...inhaltsWoerter(this.textVon(topic))].map(grobStamm));
+  }
+
+  /**
+   * Die Seltenheitsdeckung als eigener Nominierer fuer den Topf.
+   *
+   * Liefert hoechstens `anzahl` Themen mit der hoechsten
+   * `Seltenheit.deckung` (> 0), bei Gleichstand nach Themenname — die
+   * Ausgabe ist fuer denselben Bestand und dieselbe Frage immer dieselbe.
+   *
+   * Kandidat wird nur, wer mindestens ein SELTENES Fragewort traegt (Stamm in
+   * hoechstens SELTEN_NOMINIER_DF_ANTEIL der Lektionen, mindestens aber in
+   * einer). So bleibt der Aufwand bei der Zahl der Lektionen mit seltenen
+   * Fragewoertern statt beim ganzen Bestand. Gerechnet wird die Deckung
+   * aber ueber ALLE Fragewoerter, genau wie im Sortierer.
+   */
+  nominiere(frageWoerter: Set<string>, anzahl: number): string[] {
+    const st = this.seltenheit;
+    if (!st || anzahl <= 0 || frageWoerter.size === 0) return [];
+    const grenze = Math.max(1, Math.floor(SELTEN_NOMINIER_DF_ANTEIL * st.bestandsGroesse));
+    const kandidaten = new Set<string>();
+    for (const w of frageWoerter) {
+      const df = st.dokumentFrequenz(w);
+      if (df === 0 || df > grenze) continue;
+      for (const t of this.invers.get(grobStamm(w)) ?? []) kandidaten.add(t);
+    }
+    const bewertet: { t: string; d: number }[] = [];
+    for (const t of kandidaten) {
+      const d = st.deckung(frageWoerter, this.wortmengeVon(t));
+      if (d > 0) bewertet.push({ t, d });
+    }
+    bewertet.sort((a, b) => (b.d - a.d) || (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+    return bewertet.slice(0, anzahl).map((x) => x.t);
+  }
 
   /** Der Text fuer den Leser (Thema + what_worked, Trainingszuschnitt). */
   leserTextVon(topic: string): string { return this.leserTexte.get(topic) ?? ''; }
@@ -136,8 +203,21 @@ export class Seltenheitsbestand {
       } catch { /* eine kaputte Zeile ist ein Thema fuer doctor, nicht fuer den Recall */ }
     }
 
+    const wortmengen = new Map<string, Set<string>>();
+    const invers = new Map<string, string[]>();
+    for (const [topic, text] of texte) {
+      const menge = new Set([...inhaltsWoerter(text)].map(grobStamm));
+      wortmengen.set(topic, menge);
+      for (const s of menge) {
+        const liste = invers.get(s);
+        if (liste) liste.push(topic); else invers.set(s, [topic]);
+      }
+    }
+
     this.texte = texte;
     this.leserTexte = leserTexte;
+    this.wortmengen = wortmengen;
+    this.invers = invers;
     this.seltenheit = new Seltenheit([...texte.values()]);
     this.geladen = jetzt + (Date.now() - start);
   }

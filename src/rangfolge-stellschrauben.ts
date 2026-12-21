@@ -45,6 +45,37 @@
 export const SINN_TOPF = 75;
 
 /**
+ * Wie viele Themen die Seltenheitsdeckung SELBST in den Topf nominiert.
+ *
+ * ── Die Luecke (Brain: sortierer:seltenheit-nominiert-nicht-obwohl-hoechstes-gewicht)
+ *
+ * `bewerteTopf` gibt der Seltenheitsdeckung das hoechste Gewicht (1,3). Bis
+ * zum 21.12.2026 durfte sie aber nur bewerten, was Wortsuche (Top 25) und
+ * Bedeutung (Top SINN_TOPF) schon in den Topf gelegt hatten. Eine Lektion,
+ * die die seltensten Fragewoerter traegt, aber in beiden Listen knapp
+ * herausfaellt (anderer Zerleger in der Wortsuche, kein Vektor, Bedeutung
+ * weit weg), konnte so nie gewinnen: ein Rauswurf aus dem Topf ist ein
+ * Totalausfall, den keine spaetere Stufe heilt (Tueren-Messung, brain.ts).
+ *
+ * Jetzt kommen die besten SELTEN_TOPF nach `Seltenheit.deckung` dazu. Sie
+ * werden danach genau wie alle anderen bewertet; sie verdraengen niemanden,
+ * der Topf wird hoechstens um SELTEN_TOPF groesser.
+ *
+ * Ehrlich: Der Wert 10 ist GESETZT, nicht gemessen. Einen OmniMemEval-Lauf
+ * gab es dafuer noch nicht. 0 schaltet den Nominierer ab (Verhalten bis
+ * 21.12.2026); zur Laufzeit ueberschreibt CACHLY_SELTEN_TOPF.
+ */
+export const SELTEN_TOPF = 10;
+
+/**
+ * 0,2: Nur Woerter, die in hoechstens diesem Anteil der Lektionen stehen, oeffnen
+ * dem Nominierer Kandidaten. Ein Alltagswort wie "the" wuerde sonst jede
+ * Lektion zum Kandidaten machen: die Kosten waeren ein voller Durchlauf je
+ * Frage, und die Deckung eines Alltagsworts ist ohnehin fast null.
+ */
+export const SELTEN_NOMINIER_DF_ANTEIL = 0.2;
+
+/**
  * Ab welcher Naehe eine Fehlertext-Tuer ueberhaupt mitzaehlt.
  *
  * Darunter meldet sie "kein Wert" (−2) statt "schlechter Wert". Der

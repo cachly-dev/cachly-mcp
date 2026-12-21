@@ -5,11 +5,14 @@
 //   AML_AUFFUELLEN (aus), AML_ADD_ZEIT_MS (1500000), AML_VEKTOR_STILL_MS (300000), AML_MAX_DB (16384), AML_INSTANZ_ID,
 //   AML_ZEITORDNUNG (an), AML_STUECKE (zeit), AML_MARKE (tag),
 //   AML_CORTEX (aus), AML_CORTEX_GEWICHT (0.5), AML_CORTEX_KETTE (0), AML_CORTEX_ZEIT_MS (300), CORTEX_RSD_BIN, AML_CORTEX_SOCKET,
+//   AML_ZEITLEISTE (aus | auto | immer), AML_MEHRSCHRITT (aus | zerlegen | auto)
 //   AML_PROFIL (aus)
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Redis, ladeBrain, keinApi, stuecke, vektorenAbwarten, lektionsText, uhrzeitMarke, mitMarke } from './kern.mjs';
 import { starteCortex, namensraum, alsErinnerungen, fusioniere, ersetzungen, enthaltung } from './cortex.mjs';
+import { baueZeitleiste, zeitleisteFuer, ZEITLEISTE_MODI } from './zeitleiste.mjs';
+import { mehrschrittSuche, MEHRSCHRITT_MODI } from './mehrschritt.mjs';
 
 // Der ganze Dienst rechnet in UTC. Die Sitzungsmarke ("[session of 11 April 2023]") liest den Zeitstempel in
 // UTC; die Ergaenzung hinter "today"/"yesterday" (zeit-normalisieren.ts) las ihn in der Ortszeit des Rechners.
@@ -48,6 +51,13 @@ const CORTEX_SCHWELLE = process.env.AML_CORTEX_SCHWELLE === undefined ? undefine
 // Latest-Valid-Wins (cortex-rs `latest_valid_auto`): bei Fragen nach dem aktuellen Stand nimmt die juengste
 // Fassung desselben Gegenstands den besten Platz. Standard an, wenn cortex an ist; AML_CORTEX_AKTUELL=aus schaltet ab.
 const CORTEX_AKTUELL = !/^(0|aus|nein|false|off)$/i.test(process.env.AML_CORTEX_AKTUELL ?? 'an');
+// Zeitleiste (zeitleiste.mjs) vor den Treffern: 'auto' nur bei Reihenfolge- und Zeitfragen (BEAM event_ordering,
+// LongMemEval temporal-reasoning), 'immer' bei jeder Frage. Ersetzt den rangschwaechsten Treffer, wenn top_k voll
+// ist: die Antwort bleibt bei hoechstens top_k Eintraegen. Standard aus. NICHT end-to-end gemessen.
+const ZEITLEISTE = (process.env.AML_ZEITLEISTE ?? 'aus').toLowerCase();
+// Mehrschritt-Suche (mehrschritt.mjs): 'zerlegen' = Frage plus Teilfragen parallel, 'auto' = dazu bei
+// Mehr-Sitzungs-Fragen genau ein Brueckensprung. Standard aus (eine smart_recall wie bisher). NICHT end-to-end gemessen.
+const MEHRSCHRITT = (process.env.AML_MEHRSCHRITT ?? 'aus').toLowerCase();
 // Stehende Vorlieben und Persona-Profil (profil.mjs). Standard aus: ohne AML_PROFIL=an wird profil.mjs nicht geladen.
 const PROFIL_AN = /^(1|an|ja|true|on)$/i.test(process.env.AML_PROFIL ?? '');
 const ADD_ZEIT_MS = Number(process.env.AML_ADD_ZEIT_MS ?? 1_500_000);
@@ -60,6 +70,8 @@ if (!KEY) { console.error('AML_MEMORY_KEY fehlt'); process.exit(2); }
 if (!['zeit', 'nachricht', 'nutzer'].includes(STUECKE)) { console.error('AML_STUECKE muss zeit, nachricht oder nutzer sein'); process.exit(2); }
 if (!['aus', 'melden', 'leeren'].includes(CORTEX_ENTHALTUNG)) { console.error('AML_CORTEX_ENTHALTUNG muss aus, melden oder leeren sein'); process.exit(2); }
 if (CORTEX_SCHWELLE !== undefined && !(CORTEX_SCHWELLE >= 0 && CORTEX_SCHWELLE <= 1)) { console.error('AML_CORTEX_SCHWELLE muss zwischen 0 und 1 liegen'); process.exit(2); }
+if (!ZEITLEISTE_MODI.includes(ZEITLEISTE)) { console.error(`AML_ZEITLEISTE muss ${ZEITLEISTE_MODI.join(', ')} sein`); process.exit(2); }
+if (!MEHRSCHRITT_MODI.includes(MEHRSCHRITT)) { console.error(`AML_MEHRSCHRITT muss ${MEHRSCHRITT_MODI.join(', ')} sein`); process.exit(2); }
 if (MARKE !== 'tag' && MARKE !== 'uhrzeit') { console.error('AML_MARKE muss tag oder uhrzeit sein'); process.exit(2); }
 if (!/^redis:\/\/(127\.0\.0\.1|localhost)[:/]/.test(REDIS_URL)) { console.error('AML_REDIS_URL muss auf 127.0.0.1 zeigen'); process.exit(2); }
 
@@ -160,7 +172,7 @@ async function platz() { if (laeuft < MAX_ADD) { laeuft++; return; } await new P
 function frei() { const n = warte.shift(); if (n) n(); else laeuft--; }
 
 const imFlug = new Map(); // user|request_id -> Promise
-const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0, enthaltung: 0, profil_eintraege: 0, profil_karten: 0 };
+const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0, enthaltung: 0, zeitleiste: 0, teilfragen: 0, bruecke: 0, profil_eintraege: 0, profil_karten: 0 };
 
 /** Stuecke eines Add zusaetzlich in den cortex-Namensraum des Nutzers. Fehler kosten nur den zweiten Kanal. */
 async function cortexIngest(redis, userId, sessionId, liste, themen) {
@@ -284,18 +296,26 @@ async function search(req) {
   if (db === null) return { data: [] };
   return mitDb(db, async (redis) => {
     // top_k reicht als limit durch; smart_recall deckelt bei 20 (recall-tiefe.ts, TIEFE_HOECHSTENS).
-    const [roh0, zweit, profilRoh] = await Promise.all([
-      brainTool('smart_recall', { instance_id: INSTANZ_ID, query: req.query, limit: req.top_k }, async () => redis, keinApi),
+    const sucheThemen = async (q) => {
+      const ausgabe = String(await brainTool('smart_recall', { instance_id: INSTANZ_ID, query: q, limit: req.top_k }, async () => redis, keinApi));
+      const schon = new Set(); const ids = [];
+      for (const m of ausgabe.matchAll(/(aml:[0-9a-f]{24})/g)) if (!schon.has(m[1])) { schon.add(m[1]); ids.push(m[1]); }
+      return ids;
+    };
+    const textVon = async (ids) => (await redis.mget(ids.map((t) => `cachly:lesson:best:${t}`))).map((r) => lektionsText(r) ?? '');
+    // AML_MEHRSCHRITT=aus: genau eine smart_recall wie bisher (mehrschrittSuche reicht sie unveraendert durch).
+    const [mehr, zweit, profilRoh] = await Promise.all([
+      mehrschrittSuche(req.query, { suche: sucheThemen, textVon, modus: MEHRSCHRITT }),
       cortexSuche(req.user_id, req.query, req.top_k),
       profilMod && req.top_k >= 3 && profilMod.istPersonaFrage(req.query) ? redis.get('aml:profil') : null,
     ]);
+    const themen = mehr.ids;
+    const gesehen = new Set(themen);
+    zaehler.teilfragen += mehr.teilfragen.length; zaehler.bruecke += mehr.bruecke.length ? 1 : 0;
     // AML_PROFIL=an: Karte der stehenden Vorlieben bei Persona-/Empfehlungsfragen. Sie zaehlt zu top_k und steht
     // am Ende (bei "ordnung": "zeit" = aktueller Stand); dafuer weicht der schwaechste Treffer.
     const profilKarte = profilRoh ? profilMod.karte(profilMod.Profil.ausJson(profilRoh), req.query) : null;
     const platzFuer = profilKarte ? req.top_k - 1 : req.top_k;
-    const ausgabe = String(roh0);
-    const gesehen = new Set(); const themen = [];
-    for (const m of ausgabe.matchAll(/(aml:[0-9a-f]{24})/g)) if (!gesehen.has(m[1])) { gesehen.add(m[1]); themen.push(m[1]); }
     // AML_CORTEX=an: RRF mit den cortex-Treffern; von Schicht 2 ueberholte Eintraege weichen ihrem Nachfolger.
     let treffer = zweit
       ? fusioniere(themen, zweit.ids, { gewicht: CORTEX_GEWICHT, k: platzFuer, ersetzt: zweit.ersetzt })
@@ -313,6 +333,7 @@ async function search(req) {
       const schon = new Set(treffer);
       for (const t of alle) { if (treffer.length >= platzFuer) break; if (!schon.has(t)) treffer.push(t); }
     }
+    const rang = new Map(treffer.map((t, i) => [t, i])); // Rang vor der Zeitordnung, fuer die Zeitleiste
     // Zeitordnung: dieselben Treffer, aelteste zuerst (Sitzungszeit, dann Einlese-Nummer, dann Rang).
     // Gemessen 13.11.2026 (BEAM, gleiche Suchergebnisse): Gesamt +1,84 gegen Kontrolle, Wissensstand +6..8.
     if (ZEITORDNUNG && treffer.length > 1) {
@@ -326,8 +347,19 @@ async function search(req) {
         .map((x) => x.t);
     }
     const roh = treffer.length ? await redis.mget(treffer.map((t) => `cachly:lesson:best:${t}`)) : [];
-    const data = [];
+    let data = [];
     treffer.forEach((t, i) => { const c = lektionsText(roh[i]); if (c && c.trim()) data.push({ id: t, content: c }); });
+    // AML_ZEITLEISTE: die Zeitleiste vorn; ist der Platz (top_k, mit Profil-Karte eins weniger) voll, weicht ihr der rangschwaechste Treffer.
+    if (zeitleisteFuer(ZEITLEISTE, req.query) && data.length > 1) {
+      if (data.length >= platzFuer) {
+        let schwach = 0;
+        data.forEach((d, i) => { if ((rang.get(d.id) ?? Infinity) > (rang.get(data[schwach].id) ?? Infinity)) schwach = i; });
+        data = data.filter((_, i) => i !== schwach);
+      }
+      const zeiten = await redis.zmscore('aml:index', ...data.map((d) => d.id)).catch(() => data.map(() => null));
+      const leiste = baueZeitleiste(data.map((d, i) => ({ ...d, zeitMs: Number(zeiten[i]) || 0 })), req.query);
+      if (leiste) { data = [{ id: 'aml:zeitleiste', content: leiste }, ...data]; zaehler.zeitleiste++; }
+    }
     if (profilKarte) { data.push({ id: 'aml:profil', content: profilKarte }); zaehler.profil_karten++; }
     // AML_CORTEX_ENTHALTUNG: kalibrierte Enthaltung der Engine melden (und bei 'leeren' ohne Evidenz nichts liefern).
     const enth = zweit?.enthaltung;
@@ -390,4 +422,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0; server.headersTimeout = 0; server.timeout = 0; server.keepAliveTimeout = 120_000;
-server.listen(PORT, HOST, () => console.log(`AML-Dienst lauscht auf ${HOST}:${PORT}, Valkey ${REDIS_URL}, max_add=${MAX_ADD}, auffuellen=${AUFFUELLEN}, stuecke=${STUECKE}, cortex=${CORTEX_AN ? `an (gewicht ${CORTEX_GEWICHT}, kette ${CORTEX_KETTE}, ${cortex.socket})` : 'aus'}, profil=${PROFIL_AN ? 'an' : 'aus'}`));
+server.listen(PORT, HOST, () => console.log(`AML-Dienst lauscht auf ${HOST}:${PORT}, Valkey ${REDIS_URL}, max_add=${MAX_ADD}, auffuellen=${AUFFUELLEN}, stuecke=${STUECKE}, zeitleiste=${ZEITLEISTE}, mehrschritt=${MEHRSCHRITT}, cortex=${CORTEX_AN ? `an (gewicht ${CORTEX_GEWICHT}, kette ${CORTEX_KETTE}, ${cortex.socket})` : 'aus'}, profil=${PROFIL_AN ? 'an' : 'aus'}`));

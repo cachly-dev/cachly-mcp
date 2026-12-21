@@ -144,6 +144,12 @@ export class Seltenheit {
   /** Lesend fuer Messwerkzeuge, die die Laengenkorrektur zurueckrechnen. */
   get mittlereStammzahl(): number { return this.mittlereWortzahl; }
 
+  /** Zahl der Texte, ueber die gezaehlt wurde (N in der IDF). */
+  get bestandsGroesse(): number { return this.anzahl; }
+
+  /** In wie vielen Texten der Stamm des Wortes steht. */
+  dokumentFrequenz(wort: string): number { return this.df.get(grobStamm(wort)) ?? 0; }
+
   /**
    * Optionale Gewichtskurve ueber df — NUR fuer Messwerkzeuge (Naturworkshop
    * K3, Zipf-Mandelbrot). Ohne Angabe gilt die ausgelieferte IDF-Kurve;

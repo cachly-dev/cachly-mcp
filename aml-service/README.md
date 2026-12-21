@@ -91,6 +91,23 @@ All `POST` routes need `Authorization: Bearer <AML_MEMORY_KEY>`.
   dev/test split: `cortex-rs/realbench/results/omnimem-ablation.md`. The fused
   end-to-end effect on the OmniMemEval columns is **not** measured yet.
 
+- `AML_ZEITLEISTE` puts a structured timeline in front of the hits (`zeitleiste.mjs`).
+  `aus` (default) changes nothing. `auto` adds it only for order questions ("in what
+  order", "which came first", BEAM `event_ordering`) and time questions ("how many days",
+  "when did", "two weeks ago", LongMemEval `temporal-reasoning`); `immer` adds it every
+  time. The timeline numbers the sessions of the hits (S1, S2, ...), gives the date and
+  the gap in days to the previous session, and quotes the one sentence of each hit that
+  best matches the question. Every quoted sentence is taken word for word from a hit.
+  If `top_k` hits are already there, the lowest-ranked hit makes room, so the response
+  never holds more than `top_k` entries. **Not measured end to end yet.**
+- `AML_MEHRSCHRITT` searches in several steps for questions whose evidence spans
+  sessions (`mehrschritt.mjs`). `aus` (default) runs one `smart_recall` as before.
+  `zerlegen` also searches up to two sub-questions split at "and", "or", "vs" and commas,
+  all at the same time, so the wait does not grow. `auto` does the same for multi-session
+  questions ("how many", "in total", "both", ...) and then makes exactly one more hop: names
+  and numbers from the best hits that are not in the question are added to it. The lists
+  are merged by reciprocal-rank fusion, main list weight 1, the others 0.5.
+  **Not measured end to end yet.**
 - `AML_PROFIL=an` adds a standing-preference profile (`profil.mjs`, no LLM, no
   dependencies). Every `add` reads the **user** messages only and keeps standing
   preferences apart from one-off work: the request itself ("Could you translate
@@ -176,9 +193,16 @@ Valkey and the embedding stub: no sentence twice, a user record found on its
 own, time and numbers in the marker, no duplicates on a repeated add.
 
 ```bash
+node --test aml-service/zeitleiste-mehrschritt.test.mjs
+node --test aml-service/zeitleiste-dienst.test.mjs
 node --test aml-service/profil.test.mjs          # profile rules, no Docker, no network
 node --test aml-service/profil-dienst.test.mjs   # the service with AML_PROFIL=an against Valkey and the embedding stub
 ```
+
+The first checks timeline and multi-step search without Valkey or network. The second
+runs the service with `AML_ZEITLEISTE=auto` and `AML_MEHRSCHRITT=auto` against Valkey
+and the embedding stub: the timeline comes first and in order, `top_k` holds, an ordinary
+question gets no timeline, and a two-session question finds both sessions.
 
 ```bash
 (cd ../../cortex-rs && cargo build --release -p cortex-engine)

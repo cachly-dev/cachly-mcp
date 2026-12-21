@@ -132,7 +132,7 @@ import {
 } from '../bedeutung.js';
 import { schreibeEingaenge, suchfragenAus, Eingangsbestand } from '../eingaenge.js';
 import { ordneNachHausordnung, rangWerte } from '../ausgabe-ordnung.js';
-import { Seltenheitsbestand } from '../seltenheitsbestand.js';
+import { Seltenheitsbestand, bildeTopf, seltenTopfGroesse } from '../seltenheitsbestand.js';
 import { spurLegen } from '../spuren.js';
 import { schlageErsetzungVor } from '../ersetzung-vorschlag.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
@@ -147,7 +147,7 @@ import { etikettenFuer, lieferJournalSchluessel, JOURNAL_DECKEL, type Lieferung,
 import { klassifiziereFehlschlag, suchProtokollSchluessel, trichterSchluessel, SUCH_DECKEL, type TrichterSuche } from '../recall-trichter.js';
 import { leiteEntscheidungAb, entscheidungsZeile } from '../entscheidung-ableiten.js';
 import {
-  bewerteTopf, spreizeImTopf, reichereAn, inhaltsWoerter, grobStamm, GEWICHTE,
+  bewerteTopf, spreizeImTopf, reichereAn, inhaltsWoerter, GEWICHTE,
   knapperSiegSatz,
 } from '../rangfolge.js';
 import { fehlendeLernfelder, hatFrage, kappeAnfrage, ungueltigerAusgang } from '../pflichtfelder.js';
@@ -3311,20 +3311,28 @@ async function handleBrainToolInner(
           // `spreizeImTopf` (in bewerteTopf) macht daraus fuer alle dieselbe
           // Null — die Sortierung faellt dann auf die uebrigen Merkmale
           // zurueck, statt falsch zu werden.
-          const topf = [...new Set([...wortThemen, ...sinnThemen])];
+          //
+          // ── Der dritte Nominierer: die Seltenheit selbst (21.12.2026) ─────
+          //
+          // Die Seltenheitsdeckung traegt das hoechste Gewicht (1,3), durfte
+          // aber bis heute nur bewerten, was Woerter und Bedeutung schon
+          // gebracht hatten. Jetzt legt sie ihre besten SELTEN_TOPF selbst
+          // in den Topf (Stellschraube und Begruendung in
+          // rangfolge-stellschrauben.ts; Probe:
+          // __tests__/seltenheit-nominiert.test.ts).
+          const frageWoerter = inhaltsWoerter(query);
+          const seltenThemen = seltenheitsbestand.nominiere(frageWoerter, seltenTopfGroesse());
+          const topf = bildeTopf(wortThemen, sinnThemen, seltenThemen);
           const besteDrei = sinnThemen.slice(0, 3)
             .map((t) => vektorbestand.rohvektor(t)).filter(Boolean) as number[][];
           const angereichert = besteDrei.length ? reichereAn(frageVektor, besteDrei) : frageVektor;
-          const frageWoerter = inhaltsWoerter(query);
           const statistik = seltenheitsbestand.statistik;
 
           const bewertbar = topf.map((t) => {
             // EINMAL je Kandidat zerlegen — Deckung und Zeuge lesen dieselbe
-            // Wortmenge. Zwei Zerlegungen waeren doppelte Arbeit und, bei der
-            // naechsten Aenderung an inhaltsWoerter, zwei Wahrheiten.
-            const textWoerter = new Set(
-              [...inhaltsWoerter(seltenheitsbestand.textVon(t))].map(grobStamm),
-            );
+            // Wortmenge. Seit 21.12.2026 beim Laden des Bestands gebaut
+            // (wortmengeVon): dieselbe Zerlegung, nicht mehr je Frage neu.
+            const textWoerter = seltenheitsbestand.wortmengeVon(t);
             return {
               naeheText: vektorbestand.naehe(frageVektor, t),
               naeheThema: namensbestand.naehe(frageVektor, t),
