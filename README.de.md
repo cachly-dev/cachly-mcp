@@ -10,10 +10,8 @@
 > KI-Werkzeug liest sie. Es funktioniert für eine Person, für ein Team und für ein ganzes
 > Unternehmen. Claude und ChatGPT merken sich deine Vorlieben. cachly behält, was dein Projekt gelernt hat.
 
-**Platz 1 auf LoCoMo im OmniMemEval-Vergleich, 90,71 Punkte**: erster von 18 reproduzierten Einträgen, Stand 2026-11-17
-([Ergebnisse](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)).
-Auf LongMemEval liegt cachly auf Platz 2 von 16, mit 89,6 Punkten
-([Ergebnisse](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)).
+**LoCoMo 90,71 %, LongMemEval 89,60 %, BEAM 100K 73,04 % auf OmniMemEval** (selbst gemessen; Stand OmniMemEval-Commit a886417, 2026-12-21):
+[LoCoMo](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results), [LongMemEval](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results), [BEAM](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/beam.md#reproduced-results).
 Der Test nutzt ein eigenes Antwortmodell und ein eigenes Prüfmodell, für jeden Eintrag dasselbe.
 Standardmäßig liest kein generatives KI-Modell deine Lektionen, und keines schreibt sie um.
 Ein kleines Ranking-Modell in der EU bewertet sie nur.

@@ -12,10 +12,8 @@
 
 > **Viewing on mobile?** Tap **Star** at the top right to bookmark this repo for your dev machine, then connect any coding AI in 30 seconds.
 
-**#1 on LoCoMo in the OmniMemEval comparison, 90.71 points**: first of 19 reproduced entries, as of 2026-12-04 (OmniMemEval commit f231d8c)
-([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)).
-On LongMemEval it ranks second of 17, 89.6 points, tied with CPersona
-([results](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)).
+**LoCoMo 90.71%, LongMemEval 89.60%, BEAM 100K 73.04% on OmniMemEval** (self-run; as of OmniMemEval commit a886417, 2026-12-21):
+[LoCoMo](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results), [LongMemEval](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results), [BEAM](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/beam.md#reproduced-results).
 The benchmark uses its own answer model and judge model, the same for every entry. By default, no generative AI model reads or rewrites your lessons.
 A small ranking model in the EU only scores them.
 

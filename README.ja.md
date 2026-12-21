@@ -10,10 +10,8 @@
 > 個人でも、チームでも、会社全体でも使えます。ClaudeやChatGPTが覚えるのはあなたの好みです。
 > cachly が覚えるのは、プロジェクトが学んだことです。
 
-**OmniMemEval の比較で LoCoMo 第1位、90.71点**: 再現された18エントリー中1位（2026-11-17 時点）
-（[結果](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)）。
-LongMemEval では16件中2位、89.6点です
-（[結果](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)）。
+**OmniMemEval: LoCoMo 90.71%、LongMemEval 89.60%、BEAM 100K 73.04%**（自己実行、OmniMemEval コミット a886417、2026-12-21 時点）：
+[LoCoMo](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)、[LongMemEval](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)、[BEAM](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/beam.md#reproduced-results)。
 このベンチマークは独自の回答モデルと判定モデルを使い、どのエントリーでも同じ条件です。
 標準設定では、生成AIモデルがあなたのレッスンを読んだり書き換えたりすることはありません。
 EU 内の小さなランキングモデルが、点数を付けるだけです。

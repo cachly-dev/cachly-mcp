@@ -10,10 +10,8 @@
 > 개인, 팀, 회사 전체가 쓸 수 있습니다. Claude와 ChatGPT는 사용자의 취향을 기억합니다.
 > cachly는 프로젝트가 배운 것을 기억합니다.
 
-**OmniMemEval 비교에서 LoCoMo 1위, 90.71점**: 재현된 18개 항목 중 1위 (2026-11-17 기준)
-([결과](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)).
-LongMemEval에서는 16개 중 2위, 89.6점입니다
-([결과](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)).
+**OmniMemEval: LoCoMo 90.71%, LongMemEval 89.60%, BEAM 100K 73.04%** (자체 실행, OmniMemEval 커밋 a886417, 2026-12-21 기준):
+[LoCoMo](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results), [LongMemEval](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results), [BEAM](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/beam.md#reproduced-results).
 이 벤치마크는 자체 답변 모델과 판정 모델을 쓰며, 모든 항목에 같은 조건이 적용됩니다.
 기본 설정에서는 생성형 AI 모델이 레슨을 읽거나 다시 쓰지 않습니다.
 EU 안의 작은 랭킹 모델이 점수만 매깁니다.

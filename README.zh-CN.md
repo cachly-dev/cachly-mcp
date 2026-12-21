@@ -10,10 +10,8 @@
 > 个人、团队、整个公司都能用。Claude 和 ChatGPT 记住的是你的偏好，
 > cachly 记住的是你的项目学到了什么。
 
-**在 OmniMemEval 对比中，LoCoMo 排名第 1，90.71 分**：18 个已复现条目中的第一名（截至 2026-11-17）
-（[结果](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)）。
-在 LongMemEval 上，16 个条目中排名第 2，89.6 分
-（[结果](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)）。
+**OmniMemEval：LoCoMo 90.71%，LongMemEval 89.60%，BEAM 100K 73.04%**（自行运行，OmniMemEval 提交 a886417，截至 2026-12-21）：
+[LoCoMo](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/locomo.md#reproduced-results)、[LongMemEval](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/longmemeval.md#reproduced-results)、[BEAM](https://github.com/MemTensor/OmniMemEval/blob/main/docs/user_memory/benchmark_results/beam.md#reproduced-results)。
 该基准使用自己的回答模型和评判模型，对每个条目都一样。
 默认情况下，没有任何生成式 AI 模型会读取或改写你的经验条目，
 只有欧盟境内的一个小型排序模型为它们打分。
