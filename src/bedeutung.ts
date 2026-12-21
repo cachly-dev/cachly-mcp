@@ -52,6 +52,7 @@ import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { schreibeKopie, werteMitKopie } from './plattenkopie.js';
 import type { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
+import { meldeEinmal, VEKTOR_DECKE } from './aussetzer.js';
 
 /** Wo ein Lektionsvektor liegt. Ein Schlüssel je Lektion, neben der Lektion. */
 export const VEKTOR_PRAEFIX = 'cachly:lesson:vec:';
@@ -202,6 +203,107 @@ export function kosinus(a: number[], b: number[]): number {
 }
 
 /**
+ * Ein Vektor, so kompakt gehalten, wie er im Speicher liegt (21.12.2026).
+ *
+ * ── Warum es das gibt ──────────────────────────────────────────────────────
+ *
+ * Am 21.12.2026 fiel `cachly-mcp-http-1` mehrfach mit "JavaScript heap out of
+ * memory" (384 MB Heap) um, sobald smart_recall am Remote-MCP gegen das
+ * Haupt-Brain lief (69.466 Schluessel, 3.022 Lektionen). Der Grund waren die
+ * Bedeutungsbestaende: je Lektion bis zu rund 13 Vektoren (vec, vecname,
+ * vec2, bis zu 8 gelernte Pfade, die Fehlertexte), jeder als `number[]` im
+ * Heap — 8 Byte je Zahl plus Kopf, gemessen 8,1 KB je 1024er-Vektor mit
+ * Rohtext. Bei 3.022 Lektionen sind das um 300 MB, je Verbindung.
+ *
+ * Gespeichert sind die Vektoren ohnehin als int8 mit einer Skala (`packe`).
+ * Hier bleiben sie genau so: ein Int8Array (bzw. Float32Array fuer das alte
+ * Format) mit eigenem Speicherblock AUSSERHALB des JS-Heaps, 1 Byte je Zahl.
+ * Gerechnet wird mit `q[i] * skala` — exakt dieselbe Zahl, die `entpacke`
+ * liefert, in derselben Reihenfolge. Die Naehen sind bitgleich zu vorher
+ * (Probe: __tests__/recall-speicher-grenze.test.ts).
+ */
+export interface Packvektor {
+  /** Die Rohbytes, genau wie vom Server gelesen (ohne base64). */
+  readonly bytes: Uint8Array;
+  /** Die Zahlen: int8 (neues Format) oder float32 (altes Format). */
+  readonly q: Int8Array | Float32Array;
+  /** Mit ihr wird jede Zahl multipliziert; beim alten Format 1. */
+  readonly skala: number;
+}
+
+/** Wie `entpacke`, aber ohne die Zahlen in ein `number[]` zu kopieren. */
+export function entpackeKompakt(s: string): Packvektor | null {
+  try {
+    const b = Buffer.from(s, 'base64');
+    if (b.byteLength === 0) return null;
+    // Eigener Speicherblock: Buffer.from legt kleine Werte in einen geteilten
+    // 8-KB-Block; eine Sicht darauf hielte den ganzen Block fest.
+    const bytes = new Uint8Array(b.byteLength);
+    bytes.set(b);
+    if (bytes[0] === KENNUNG_INT8 && bytes.byteLength % 4 === 1 && bytes.byteLength > KOPF_BYTES) {
+      const anzahl = b.readUInt16LE(1);
+      if (anzahl === 0 || KOPF_BYTES + anzahl > bytes.byteLength) return null;
+      const skala = b.readFloatLE(3);
+      if (!Number.isFinite(skala)) return null;
+      return { bytes, q: new Int8Array(bytes.buffer, KOPF_BYTES, anzahl), skala };
+    }
+    if (bytes.byteLength % 4 !== 0) return null;
+    return { bytes, q: new Float32Array(bytes.buffer, 0, bytes.byteLength / 4), skala: 1 };
+  } catch {
+    return null;
+  }
+}
+
+/** Die Zahlen als `number[]` — genau das, was `entpacke` liefern wuerde. */
+export function auspacken(v: Packvektor): number[] {
+  const aus = new Array<number>(v.q.length);
+  if (v.q instanceof Float32Array) { for (let i = 0; i < v.q.length; i++) aus[i] = v.q[i]; return aus; }
+  for (let i = 0; i < v.q.length; i++) aus[i] = v.q[i] * v.skala;
+  return aus;
+}
+
+/** Der Rohwert als base64 — fuer die Plattenkopie. */
+export function rohtextVon(v: Packvektor): string {
+  return Buffer.from(v.bytes.buffer, v.bytes.byteOffset, v.bytes.byteLength).toString('base64');
+}
+
+/**
+ * `kosinus(frage, entpacke(roh))`, ohne das `number[]` zu bauen. Dieselben
+ * Rechenschritte in derselben Reihenfolge: das Ergebnis ist bitgleich.
+ */
+export function kosinusKompakt(a: number[], v: Packvektor): number {
+  const q = v.q;
+  if (a.length !== q.length) return -1;
+  let p = 0; let qa = 0; let qb = 0;
+  if (q instanceof Float32Array) {
+    for (let i = 0; i < a.length; i++) { const bi = q[i]; p += a[i] * bi; qa += a[i] * a[i]; qb += bi * bi; }
+  } else {
+    const s = v.skala;
+    for (let i = 0; i < a.length; i++) { const bi = q[i] * s; p += a[i] * bi; qa += a[i] * a[i]; qb += bi * bi; }
+  }
+  return qa && qb ? p / Math.sqrt(qa * qb) : 0;
+}
+
+/** Sind zwei Rohwerte dieselben Bytes? (Ersetzt den Textvergleich des Bestands.) */
+function gleicheBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Hoechstzahl Vektoren je Bestand (eine Sicht, eine Verbindung). Eine harte
+ * Decke gegen ein Brain, das weit groesser ist als alles Gemessene: bei
+ * 1 Byte je Zahl sind 60.000 Vektoren zu 1024 Zahlen rund 60 MB ausserhalb
+ * des Heaps. Was darueber liegt, bleibt fuer die Bedeutung unsichtbar — die
+ * Wortsuche findet es weiter. CACHLY_VEKTOR_MAX setzt sie anders (>= 100).
+ */
+export function vektorDecke(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.CACHLY_VEKTOR_MAX);
+  return Number.isInteger(n) && n >= 100 ? n : 60_000;
+}
+
+/**
  * Der Text, aus dem der Vektor einer Lektion gebildet wird.
  *
  * Bewusst NICHT das rohe JSON: Feldnamen, Zeitstempel und Prüfspuren tragen
@@ -229,9 +331,8 @@ export function textFuerVektor(lektion: Record<string, unknown>): string {
  * beim nächsten Nachladen.
  */
 export class Vektorbestand {
-  private vektoren = new Map<string, number[]>();
-  /** Die Rohwerte zu `vektoren`, genau wie vom Server gelesen — fuer die Plattenkopie. */
-  private roh = new Map<string, string>();
+  /** Kompakt, ausserhalb des Heaps (siehe Packvektor); die Rohbytes fuer die Plattenkopie stecken darin. */
+  private vektoren = new Map<string, Packvektor>();
   private geladen = 0;
   /** Dieser Prozess hat sich schon einmal aus der Plattenkopie gefuellt (oder es versucht). */
   private kopieVersucht = false;
@@ -257,7 +358,7 @@ export class Vektorbestand {
   /** Die Nähe einer Frage zu EINER Lektion. -2, wenn sie keinen Vektor hat. */
   naehe(frage: number[], topic: string): number {
     const v = this.vektoren.get(`${this.praefix}${topic}`);
-    return v ? kosinus(frage, v) : -2;
+    return v ? kosinusKompakt(frage, v) : -2;
   }
 
   /**
@@ -266,7 +367,8 @@ export class Vektorbestand {
    * Lektion keinen hat; der Aufrufer filtert das weg.
    */
   rohvektor(topic: string): number[] | null {
-    return this.vektoren.get(`${this.praefix}${topic}`) ?? null;
+    const v = this.vektoren.get(`${this.praefix}${topic}`);
+    return v ? auspacken(v) : null;
   }
 
   get groesse(): number { return this.vektoren.size; }
@@ -338,13 +440,23 @@ export class Vektorbestand {
       );
     if (!erstesLaden) this.ungeprueft.clear();
     let geaendert = 0;
+    const decke = vektorDecke();
+    let ueberDecke = 0;
     for (const [k, roh] of ergebnis.werte) {
-      if (this.roh.get(k) === roh) continue;
-      const v = entpacke(roh);
+      const v = entpackeKompakt(roh);
       if (!v) continue;
+      const alt = this.vektoren.get(k);
+      if (alt && gleicheBytes(alt.bytes, v.bytes)) continue;
+      // Harte Decke (vektorDecke): ein neuer Schluessel ueber ihr wird nicht
+      // mehr aufgenommen. Ein bekannter darf sich weiter aendern.
+      if (!alt && this.vektoren.size >= decke) { ueberDecke++; continue; }
       this.vektoren.set(k, v);
-      this.roh.set(k, roh);
       geaendert++;
+    }
+    if (ueberDecke > 0) {
+      meldeEinmal(VEKTOR_DECKE,
+        `meaning index capped at ${decke} vectors per view (${ueberDecke} more not loaded); `
+        + 'search still finds them by words. Set CACHLY_VEKTOR_MAX to change the cap');
     }
     for (const k of ergebnis.ausKopie) this.ungeprueft.add(k);
 
@@ -352,7 +464,7 @@ export class Vektorbestand {
     if (schluessel.length < this.vektoren.size) {
       const da = new Set(schluessel);
       for (const k of [...this.vektoren.keys()]) {
-        if (!da.has(k)) { this.vektoren.delete(k); this.roh.delete(k); this.ungeprueft.delete(k); geaendert++; }
+        if (!da.has(k)) { this.vektoren.delete(k); this.ungeprueft.delete(k); geaendert++; }
       }
     }
     // `jetzt` plus die Ladedauer: das Ende des Ladens, auch unter einer Test-Uhr.
@@ -363,7 +475,9 @@ export class Vektorbestand {
     // Nur aus vollstaendig vom Server bestaetigten Werten.
     if (geaendert > 0) this.kopieVeraltet = true;
     if (this.kopieVeraltet && ergebnis.vollstaendig && this.ungeprueft.size === 0) {
-      void schreibeKopie(redis, this.kopieName, this.roh, { sofort: erstesLaden })
+      const roh = new Map<string, string>();
+      for (const [k, v] of this.vektoren) roh.set(k, rohtextVon(v));
+      void schreibeKopie(redis, this.kopieName, roh, { sofort: erstesLaden })
         .then((geschrieben) => { if (geschrieben) this.kopieVeraltet = false; });
     }
   }
@@ -382,7 +496,7 @@ export class Vektorbestand {
   aehnlichste(frage: number[], anzahl: number): Array<{ topic: string; naehe: number }> {
     const aus: Array<{ topic: string; naehe: number }> = [];
     for (const [k, v] of this.vektoren) {
-      aus.push({ topic: k.slice(this.praefix.length), naehe: kosinus(frage, v) });
+      aus.push({ topic: k.slice(this.praefix.length), naehe: kosinusKompakt(frage, v) });
     }
     aus.sort((a, b) => (b.naehe - a.naehe) || (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : 0));
     return aus.slice(0, anzahl);

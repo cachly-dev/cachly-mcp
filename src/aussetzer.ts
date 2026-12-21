@@ -165,6 +165,12 @@ export const OHNE_SCHREIBVEKTOR = 'einbettung-beim-schreiben';
 /** Der Versuch ist eingeschaltet, laeuft aber ohne Wirkung (siehe versuch.ts). */
 export const VERSUCH_LEER = 'versuch-laeuft-leer';
 
+/** Ein Bedeutungsbestand stiess an seine harte Decke (bedeutung.ts, vektorDecke). */
+export const VEKTOR_DECKE = 'bedeutung-decke';
+
+/** Der Heap war knapp; smart_recall suchte nur mit Woertern (speicher-wache.ts). */
+export const SPEICHER_DRUCK = 'speicher-druck';
+
 // ── Der Vermerk, der einen Neustart ueberlebt ───────────────────────────────
 //
 // meldeEinmal schreibt nach stderr und merkt sich den Grund im
@@ -199,6 +205,8 @@ export function aussetzerErklaerung(grund: string): string {
     case SINNPFAD_ABBRUCH: return 'search by meaning failed unexpectedly, so that search used words only';
     case OHNE_SCHREIBVEKTOR: return 'embedding failed while saving a lesson; the lesson is saved but not findable by meaning';
     case VERSUCH_LEER: return 'an experiment is switched on but has no effect';
+    case VEKTOR_DECKE: return 'the meaning index reached its size cap; lessons beyond it are found by words only';
+    case SPEICHER_DRUCK: return 'the server was short on memory, so that search used words only';
     default: return grund;
   }
 }

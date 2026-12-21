@@ -58,6 +58,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { normalisiereAccept, setzeAccept } from './http-accept.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { mitFrist, recallFrist, fristText } from './speicher-wache.js';
 import {
   CallToolRequestSchema,
   ErrorCode,
@@ -1003,6 +1004,21 @@ async function ueberHttps(
   const istJson = /^\s*[[{]/.test(text);
   if (!erg.isError && !istJson) text += httpsHinweisEinmal(erg.kanal);
   return { content: [{ type: 'text', text }], ...(erg.isError ? { isError: true } : {}) };
+}
+
+/**
+ * handleBrainTool, im HTTP-Modus fuer smart_recall mit harter Frist
+ * (speicher-wache.ts, Vorfall 21.12.2026): ein Prozess bedient dort alle
+ * Nutzer, und ein einzelnes grosses Brain darf keine Verbindung minutenlang
+ * festhalten. Lokal (stdio) unveraendert.
+ */
+function handleBrainToolMitFrist(
+  ...a: Parameters<typeof handleBrainTool>
+): ReturnType<typeof handleBrainTool> {
+  const arbeit = handleBrainTool(...a);
+  if (a[0] !== 'smart_recall' || !istMehrmandant()) return arbeit;
+  const ms = recallFrist();
+  return mitFrist<string | null>(arbeit, ms, () => fristText(ms));
 }
 
 async function getConnection(instance_id: string): Promise<Redis> {
@@ -1955,7 +1971,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
 
   // Delegate brain tools (learn, recall, session, etc.)
   zeitpunkt(`werkzeug ${name}: Zugang und Tarif geklaert`);
-  const brainResult = await handleBrainTool(name, args, getConnection, apiFetch);
+  const brainResult = await handleBrainToolMitFrist(name, args, getConnection, apiFetch);
   zeitpunkt(`werkzeug ${name}: Brain-Werkzeug fertig`);
   if (name === 'session_start') planeVorwaermen(args.instance_id);
   if (brainResult !== null) {

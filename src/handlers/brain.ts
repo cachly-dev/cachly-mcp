@@ -37,7 +37,8 @@ import { filtereRecallRauschen, rauschFuss } from '../recall-rauschen.js';
 import { quittungsZeile } from '../quittung.js';
 import { normalisiereZeit, zaehleZeitangaben } from '../zeit-normalisieren.js';
 import { abstentionSatz, alterssatzFuerBelegte, beurteileTreffer, istBelegt } from '../abstention.js';
-import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR } from '../aussetzer.js';
+import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR, SPEICHER_DRUCK } from '../aussetzer.js';
+import { speicherKnapp } from '../speicher-wache.js';
 import { versuchStart, neueKennung, wendeZuteilungAn, schliesseVersuchAb,
          type VersuchProtokollTeil } from '../versuch.js';
 
@@ -241,6 +242,8 @@ export function recallSuchMuster(redis: Redis): string[] {
  * das erste smart_recall versucht es dann selbst.
  */
 export async function waermeRecallVor(redis: Redis): Promise<void> {
+  // Knapper Heap: nichts vorbauen (speicher-wache.ts). Die Frage baut dann selbst.
+  if (speicherKnapp()) return;
   if (hasEmbedProvider()) {
     const b = bestaendeFuer(redis);
     void Promise.allSettled([
@@ -3027,7 +3030,10 @@ async function handleBrainToolInner(
       // warten nur noch auf das schon laufende Laden (aktualisiere teilt es).
       // allSettled: ein Fehler hier faellt unten im try/catch auf, nicht als
       // unbehandelte Ablehnung.
-      if (hasEmbedProvider()) {
+      // Nicht bei knappem Heap (speicher-wache.ts): dann sucht dieser Abruf
+      // nur mit Woertern, siehe kwGemischt unten.
+      const speicherDruck = speicherKnapp();
+      if (hasEmbedProvider() && !speicherDruck) {
         void Promise.allSettled([
           vektorbestand.aktualisiere(redis),
           namensbestand.aktualisiere(redis),
@@ -3183,6 +3189,14 @@ async function handleBrainToolInner(
           // bedeutung-ohne-vektoren" auf Deutsch). Die Schluessel bleiben.
           meldeEinmal(OHNE_DIENST,
             'no embedding service configured, so search uses words only');
+          return kwMatches;
+        }
+        // Knapper Heap (Vorfall 21.12.2026, speicher-wache.ts): die
+        // Bedeutungsbestaende NICHT laden. Ein Abruf nur mit Woertern ist
+        // besser als ein Absturz, der den Server fuer alle Nutzer mitnimmt.
+        if (speicherDruck || speicherKnapp()) {
+          meldeEinmal(SPEICHER_DRUCK,
+            'heap above its safety threshold, so this search used words only');
           return kwMatches;
         }
         try {
@@ -4002,7 +4016,9 @@ async function handleBrainToolInner(
         // im Normalfall ist das ein No-op, im Nur-Wort-Pfad (kein
         // Einbettungsdienst fuer die FRAGE, aber Vektoren im Bestand) laedt
         // es die Vektoren, ohne die der Vergleich stumm bliebe.
-        await vektorbestand.aktualisiere(redis).catch(() => {});
+        // Nicht bei knappem Heap (speicher-wache.ts): dann bleibt der
+        // Vergleich mit dem, was schon geladen ist — oder stumm.
+        if (!speicherKnapp()) await vektorbestand.aktualisiere(redis).catch(() => {});
         const fenster = hybridResults.slice(0, 8).filter((r) => r.key.startsWith('cachly:lesson:best:'));
         for (let i = 0; i < fenster.length; i++) {
           for (let j = i + 1; j < fenster.length; j++) {

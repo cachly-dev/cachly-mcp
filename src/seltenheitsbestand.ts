@@ -30,6 +30,7 @@ import type { Redis } from 'ioredis';
 import { Seltenheit, inhaltsWoerter, grobStamm } from './rangfolge.js';
 import { SELTEN_NOMINIER_DF_ANTEIL, SELTEN_TOPF } from './rangfolge-stellschrauben.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
+import { wortbestandDecke } from './speicher-wache.js';
 
 const LEKTION_PRAEFIX = 'cachly:lesson:best:';
 
@@ -176,6 +177,10 @@ export class Seltenheitsbestand {
     } while (cursor !== '0');
 
     if (schluessel.length === 0) return; // Lieber die alte Statistik als gar keine.
+    // Harte Decke (speicher-wache.ts, Vorfall 21.12.2026): Texte, Wortmengen
+    // und Invers-Index liegen je Lektion im Heap.
+    const decke = wortbestandDecke();
+    if (schluessel.length > decke) schluessel.length = decke;
 
     // Erstes Laden in diesem Prozess: aus der Plattenkopie, was sie hat
     // (plattenkopie.ts). Dieselbe Kopie wie session_start: gleiche Schluessel,

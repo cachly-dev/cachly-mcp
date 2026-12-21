@@ -29,6 +29,7 @@
  *   - im Messmodus (CACHLY_RECALL_NUR_LESEN=1): dort muss jede Frage dieselben
  *     Treffer geben, unabhaengig vom Stand einer Datei;
  *   - mit CACHLY_PLATTENKOPIE=0;
+ *   - im Remote-MCP (MCP_HTTP_PORT gesetzt), ausser mit CACHLY_PLATTENKOPIE=1;
  *   - fuer Verbindungen ohne bekannten Zugang (Testdoppel, alte Wege).
  */
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
@@ -68,6 +69,12 @@ export interface Kopie {
 export function kopieAn(): boolean {
   if (process.env.CACHLY_RECALL_NUR_LESEN === '1') return false;
   if (process.env.CACHLY_PLATTENKOPIE === '0') return false;
+  // Remote-MCP (MCP_HTTP_PORT): ein langlebiger Prozess fuer alle Nutzer. Die
+  // Kopie spart dort keinen Kaltstart, kostet aber je Bestand einen
+  // JSON-Text des GANZEN Bestands im Heap (Lesen und Schreiben) — genau die
+  // Spitzen, die am 21.12.2026 zum Heap-Absturz beitrugen. Ausdruecklich
+  // CACHLY_PLATTENKOPIE=1 schaltet sie dort wieder an.
+  if (process.env.MCP_HTTP_PORT && process.env.CACHLY_PLATTENKOPIE !== '1') return false;
   return true;
 }
 

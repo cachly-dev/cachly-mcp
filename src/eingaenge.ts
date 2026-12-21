@@ -50,7 +50,7 @@
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { werteMitKopie } from './plattenkopie.js';
 import type { Redis } from 'ioredis';
-import { kosinus, packe, entpacke } from './bedeutung.js';
+import { packe, entpackeKompakt, kosinusKompakt, vektorDecke, type Packvektor } from './bedeutung.js';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 
 /** Wo die Eingänge einer Lektion liegen: EIN Hash je Lektion, neben ihr. */
@@ -192,8 +192,17 @@ export async function schreibeEingaenge(
  * den wir gerade ersetzen. Der MCP-Server läuft lange, also wird einmal geladen
  * und danach nur nachgetragen.
  */
+/**
+ * Hoechstens so viele Eingaenge je Lektion im Speicher. Geschrieben werden
+ * hoechstens 8 gelernte Pfade (spuren.ts, PFAD_KAPPE) plus die Fehlertexte;
+ * die Kappe greift erst weit darueber und haelt eine einzelne entgleiste
+ * Lektion davon ab, den Heap zu fuellen (Vorfall 21.12.2026).
+ */
+export const EINGANG_KAPPE_JE_LEKTION = 32;
+
 export class Eingangsbestand {
-  private eingaenge = new Map<string, number[][]>();
+  /** Kompakt, ausserhalb des Heaps (Packvektor, bedeutung.ts). */
+  private eingaenge = new Map<string, Packvektor[]>();
   private geladen = 0;
 
   constructor(private readonly frischeMs = 60_000) {}
@@ -246,7 +255,11 @@ export class Eingangsbestand {
     const start = Date.now();
     const erstesLaden = !this.kopieVersucht;
     this.kopieVersucht = true;
-    const frisch = new Map<string, number[][]>();
+    const frisch = new Map<string, Packvektor[]>();
+    // Harte Decke ueber ALLE Eingaenge dieses Bestands (vektorDecke): ein
+    // Brain weit ueber allem Gemessenen darf den Heap nicht mehr fuellen.
+    const decke = vektorDecke();
+    let gesamt = 0;
     for (const praefix of praefixe) {
       const schluessel: string[] = [];
       let cursor = '0';
@@ -273,8 +286,9 @@ export class Eingangsbestand {
         const vs = frisch.get(topic) ?? [];
         for (const roh of Object.values(hash ?? {})) {
           if (typeof roh !== 'string') continue;
-          const v = entpacke(roh);
-          if (v) vs.push(v);
+          if (vs.length >= EINGANG_KAPPE_JE_LEKTION || gesamt >= decke) break;
+          const v = entpackeKompakt(roh);
+          if (v) { vs.push(v); gesamt++; }
         }
         if (vs.length) frisch.set(topic, vs);
       }
@@ -295,7 +309,7 @@ export class Eingangsbestand {
     if (!vs?.length) return -2;
     let best = -2;
     for (const v of vs) {
-      const k = kosinus(frage, v);
+      const k = kosinusKompakt(frage, v);
       if (k > best) best = k;
     }
     return best;
@@ -328,7 +342,7 @@ export class Eingangsbestand {
     const vs = this.eingaenge.get(topic);
     if (!vs?.length) return -2;
     let summe = 0;
-    for (const v of vs) summe += kosinus(frage, v);
+    for (const v of vs) summe += kosinusKompakt(frage, v);
     return summe / vs.length;
   }
 

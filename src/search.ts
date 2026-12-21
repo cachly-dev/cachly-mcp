@@ -1,3 +1,4 @@
+import { wortbestandDecke } from './speicher-wache.js';
 import { BESTAND_SCAN_SCHRITT } from './scan-schritt.js';
 import { wortGewichtBerechnen, STANDARD_SCHWELLEN, type WortGewichtSchwellen } from './wort-gewicht.js';
 import { createHash } from 'node:crypto';
@@ -1993,6 +1994,33 @@ async function bestandHolen(
   return fertig;
 }
 
+/**
+ * Harte Decken des Wortbestands (Vorfall 21.12.2026: Heap-Absturz des
+ * Remote-MCP bei einem Brain mit 69.466 Schluesseln).
+ *
+ * Der Wortbestand haelt je Eintrag Inhalt, Woerter und Haeufigkeiten im Heap.
+ * Das Haupt-Brain hatte 3.344 Eintraege; die Decke liegt weit darueber und
+ * greift nur, wenn ein Brain sonst den Prozess fuellen wuerde — dann zuerst
+ * die Lektionen, dann der Kontext, zuletzt der Dateiindex.
+ * CACHLY_WORTBESTAND_MAX setzt sie anders (>= 100).
+ */
+export const WORTBESTAND_MAX_ZEICHEN = 64_000;
+
+
+/** Hoechstens `wortbestandDecke()` Schluessel: Lektionen vor Kontext vor Index. */
+export function begrenzeWortbestand(keys: string[], decke = wortbestandDecke()): string[] {
+  if (keys.length <= decke) return keys;
+  const rang = (k: string): number => k.includes('cachly:lesson:best:') ? 0 : k.includes('cachly:idx:') ? 2 : 1;
+  const behalten = keys
+    .map((k, i) => ({ k, i, r: rang(k) }))
+    .sort((a, b) => (a.r - b.r) || (a.i - b.i))
+    .slice(0, decke)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.k);
+  process.stderr.write(`[aussetzer] wortbestand-decke: ${keys.length} keys, ${decke} indexed (lessons first); set CACHLY_WORTBESTAND_MAX to change\n`);
+  return behalten;
+}
+
 /** Laufende Neubauten je Verbindung und Muster — ein zweiter Aufruf wartet auf denselben. */
 const _wortbestandLaufend = new WeakMap<object, Map<string, { stand: number; fertig: Promise<Wortbestand | null> }>>();
 
@@ -2042,7 +2070,7 @@ async function bestandNeuBauen(
     });
   }));
   // Deduplicate across patterns (a key may match multiple globs)
-  const allKeys = [...new Set(keyBatches.flat())];
+  const allKeys = begrenzeWortbestand([...new Set(keyBatches.flat())]);
   zeitpunkt(`wortbestand: Schluessel gesucht (${allKeys.length})`);
 
   if (allKeys.length === 0) return null;
@@ -2066,7 +2094,9 @@ async function bestandNeuBauen(
   const paare: Array<{ key: string; content: string }> = [];
   for (const key of allKeys) {
     const content = werte.get(key);
-    if (content) paare.push({ key, content });
+    // Ein einzelner Riesenwert (z. B. eine indizierte Datei) wird gekappt:
+    // seine Zerlegung laege sonst ganz im Heap (Vorfall 21.12.2026).
+    if (content) paare.push({ key, content: content.length > WORTBESTAND_MAX_ZEICHEN ? content.slice(0, WORTBESTAND_MAX_ZEICHEN) : content });
   }
   const gebauter = bestandAusDokumenten(paare);
   zeitpunkt('wortbestand: zerlegt');
