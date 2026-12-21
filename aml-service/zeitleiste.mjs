@@ -118,6 +118,38 @@ export function baueZeitleiste(eintraege, frage, { max = 30, zeichen = 180 } = {
     + `each line quotes the sentence of one memory that best matches the question):\n${zeilen.join('\n')}`;
 }
 
+/**
+ * Sitzungsstreuung fuer Reihenfolge-Fragen (BEAM event_ordering, 21.12.2026).
+ *
+ * Eine Reihenfolge-Frage nennt mehrere Ereignisse, die Relevanz-Spitze haeuft aber oft mehrere Stuecke
+ * DERSELBEN Sitzung (dasselbe Ereignis, mehrfach getroffen) und laesst spaetere oder fruehere Ereignisse
+ * hinter Platz k fallen. Die Fehleranalyse zeigt: der einzige echte Gewinn der Listen-Betrachtung kam
+ * genau hier. Diese Auswahl schaut deshalb auf die LISTE der Kandidaten statt auf jeden einzeln:
+ *
+ *  1. Runde: aus jeder Sitzung (Kalendertag UTC; ohne Zeit: der Eintrag selbst) zuerst ihr bester
+ *     Kandidat, in Relevanzreihenfolge, solange Platz ist.
+ *  2. Runde: die restlichen Plaetze nach Relevanz auffuellen.
+ *
+ * Betrachtet werden nur die ersten `tiefe` Kandidaten (Standard 2*k): ein schwacher Treffer weit hinten
+ * kommt nicht nur deshalb hinein, weil seine Sitzung sonst fehlt. Die Ausgabe behaelt die
+ * Relevanzreihenfolge der Ausgewaehlten; nach Zeit sortiert der Aufrufer selbst (Zeitordnung).
+ *
+ * `kandidaten`: [{id, zeitMs}] in Relevanzreihenfolge. Gibt die Indizes der Auswahl zurueck.
+ */
+export function streueNachSitzung(kandidaten, k, { tiefe = 2 * k } = {}) {
+  if (!(Number.isInteger(k) && k >= 1)) throw new Error('k muss eine ganze Zahl >= 1 sein');
+  const n = Math.min(kandidaten.length, Math.max(k, tiefe));
+  const sitzung = (e, i) => (Number(e?.zeitMs) > 0 ? `t${Math.floor(Number(e.zeitMs) / TAG_MS)}` : `i${i}`);
+  const gewaehlt = new Set(); const gesehen = new Set();
+  for (let i = 0; i < n && gewaehlt.size < k; i++) {
+    const s = sitzung(kandidaten[i], i);
+    if (gesehen.has(s)) continue;
+    gesehen.add(s); gewaehlt.add(i);
+  }
+  for (let i = 0; i < n && gewaehlt.size < k; i++) gewaehlt.add(i);
+  return [...gewaehlt].sort((a, b) => a - b);
+}
+
 export const ZEITLEISTE_MODI = ['aus', 'auto', 'immer'];
 /** Soll fuer diese Frage eine Zeitleiste vorne stehen? */
 export function zeitleisteFuer(modus, frage) {
