@@ -907,7 +907,7 @@ import {
 } from './https-fallback.js';
 import {
   leseOAuthEinstellungen, schutzMetadaten, wwwAuthenticate, baueJwtPruefer, TokenAbgelehnt,
-  tokenFehlerText, KEIN_BRAIN_TEXT, brauchtAnmeldung, anfrageIdAus, WERKZEUG_BRAUCHT_ANMELDUNG, MAX_RUMPF_OHNE_ANMELDUNG,
+  tokenFehlerText, KEIN_BRAIN_TEXT, ANMELDUNG_ERFORDERLICH, anfrageIdAus, MAX_RUMPF_OHNE_ANMELDUNG,
 } from './remote-oauth.js';
 import { serverInfo, beantworteLogo } from './remote-logo.js';
 import { leseErlaubteHerkuenfte, pruefeHerkunft } from './origin-pruefung.js';
@@ -2713,8 +2713,8 @@ export const callToolHandler = async (request: { params: { name: string; argumen
 
   // ── HTTP-Modus (Remote-MCP): Zugang, Freigabe, Argumente ───────────────
   //
-  // Ohne Kopf kommt seit 20.11.2026 kein Werkzeugaufruf mehr hierher (401 im
-  // HTTP-Teil, Lazy Authentication); die Zeile unten bleibt als Netz.
+  // Ohne Kopf kommt seit 20.11.2026 kein Werkzeugaufruf mehr hierher, seit
+  // 21.12.2026 gar keine Anfrage (401 im HTTP-Teil); die Zeile unten bleibt als Netz.
   // OAuth-Anmeldung ohne laufendes Brain: Auskunft statt Werkzeug. Mit Kopf: nur
   // Kernwerkzeuge ohne Dateizugriff, Pfad-Argumente raus, instance_id immer die freigegebene.
   if (istMehrmandant()) {
@@ -7080,31 +7080,34 @@ if (httpPort) {
             : 'That is not a cachly API key (keys start with cky_). Get a new one: ' + cachlyUrl('/setup-ai', 'setup');
           return abweisen(res, 401, grund);
         }
-        // ── Ohne Kopf: Lazy Authentication (seit 20.11.2026). ──
-        // initialize, tools/list & Co. laufen wie bisher ohne Anmeldung: Glama,
-        // Smithery und mcptry lesen so die Werkzeugliste. Erst ein Werkzeugaufruf
-        // bekommt 401 mit WWW-Authenticate — Claude startet die Anmeldung NUR darauf
-        // (eine 200 mit isError zeigt keinen "Connect"-Knopf). Die Anleitung fuer
-        // Clients mit festem Kopf steht im Rumpf der 401. Dafuer liest der Server
-        // den Rumpf hier selbst und reicht ihn dem SDK fertig weiter.
-        let vorgelesen: unknown;
-        if (bearer.art === 'fehlt' && req.method === 'POST' && String(req.headers['content-type'] ?? '').includes('application/json')) {
-          const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
-          if (roh === undefined) {
-            res.writeHead(413, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null }));
-            return;
+        // ── Ohne Kopf: 401 fuer JEDE MCP-Anfrage (seit 21.12.2026). ──
+        // Vorher (Lazy Authentication, 20.11.2026) liefen initialize und
+        // tools/list ohne Anmeldung mit 200, erst tools/call bekam 401. Belegt
+        // am 21.12.2026 mit OpenClaw 2026.12.17: `openclaw mcp doctor --probe`
+        // und OpenBot meldeten "ok"/"On" OHNE Schluessel und fragten nie nach
+        // einer Anmeldung — ihr Pruefschritt ist initialize + tools/list. Jetzt
+        // bekommt jede Anfrage ohne Kopf 401 mit WWW-Authenticate (RFC 9728,
+        // MCP-Spezifikation "Authorization"); Claude.ai und ChatGPT starten
+        // genau darauf die OAuth-Anmeldung. Offen bleiben nur /health, das Logo
+        // und die Metadaten unter /.well-known/oauth-protected-resource (oben)
+        // sowie OPTIONS (CORS-Vorabfrage ohne Kopf, wie der Browser sie schickt).
+        // Die 401 traegt die ID der Anfrage (JSON-RPC 2.0, Abschnitt 5): nur so
+        // ordnet ein Client sie seinem Aufruf zu (Mystery-Shopper 12/2026: "id":null
+        // statt "id":3). Dafuer wird der Rumpf hoechstens MAX_RUMPF_OHNE_ANMELDUNG
+        // gross gelesen; ist er zu gross oder kaputt, bleibt es bei 401 mit id null.
+        if (bearer.art === 'fehlt' && req.method !== 'OPTIONS') {
+          let anfrageId: string | number | null = null;
+          if (req.method === 'POST' && String(req.headers['content-type'] ?? '').includes('application/json')) {
+            const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
+            if (roh !== undefined) {
+              try {
+                anfrageId = anfrageIdAus(JSON.parse(roh));
+              } catch {
+                // Kaputter Rumpf: 401 bleibt 401, die ID bleibt null.
+              }
+            }
           }
-          try {
-            vorgelesen = JSON.parse(roh);
-          } catch {
-            res.writeHead(400, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error: Invalid JSON' }, id: null }));
-            return;
-          }
-          if (brauchtAnmeldung(vorgelesen)) {
-            return abweisen(res, 401, ANLEITUNG_OHNE_KOPF, undefined, WERKZEUG_BRAUCHT_ANMELDUNG, anfrageIdAus(vorgelesen));
-          }
+          return abweisen(res, 401, ANLEITUNG_OHNE_KOPF, undefined, ANMELDUNG_ERFORDERLICH, anfrageId);
         }
         const instanzKopf = leseInstanzKopf(req.headers['x-cachly-instance']);
         if (instanzKopf.art === 'abgelehnt') {
@@ -7145,21 +7148,19 @@ if (httpPort) {
           //    den jeder neue Client bei JEDEM POST setzt. Ohne diesen Kopf laeuft
           //    alles wie bisher ueber das SDK. Die Anmeldung oben gilt fuer beide.
           if (istNeueHttpAnfrage(req.method, req.headers['mcp-protocol-version'])) {
-            let rumpf = vorgelesen;
-            if (rumpf === undefined) {
-              const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
-              if (roh === undefined) {
-                res.writeHead(413, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null }));
-                return;
-              }
-              try {
-                rumpf = JSON.parse(roh);
-              } catch {
-                res.writeHead(400, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error: Invalid JSON' }, id: null }));
-                return;
-              }
+            let rumpf: unknown;
+            const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
+            if (roh === undefined) {
+              res.writeHead(413, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null }));
+              return;
+            }
+            try {
+              rumpf = JSON.parse(roh);
+            } catch {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error: Invalid JSON' }, id: null }));
+              return;
             }
             // Schliesst der Client die Verbindung vor der Antwort, ist das der Abbruch.
             const abbruch = new AbortController();
@@ -7208,8 +7209,7 @@ if (httpPort) {
           });
           try {
             await s.connect(t);
-            // Ohne Kopf ist der Rumpf schon gelesen (Lazy Authentication oben).
-            await t.handleRequest(req, res, vorgelesen);
+            await t.handleRequest(req, res);
           } catch (err) {
             // Ein Fehler ohne Text war genau das Problem, das hier behoben wird.
             // Nur die Meldung, nie die Anfrage: in ihr steht der Schluessel.

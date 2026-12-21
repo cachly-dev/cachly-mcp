@@ -7,15 +7,18 @@
 // eigenen Kopf `Authorization: Bearer cky_...` koennen sie nicht setzen. Bis
 // heute kam dort also niemand an sein Brain.
 //
-// Ablauf nach der MCP-Spezifikation 2025-06-18 (Abschnitt Authorization), als
-// "Lazy Authentication" nach claude.com/docs/connectors/building/lazy-authentication:
-//   0. initialize, notifications/*, tools/list, prompts/list, resources/list
-//      laufen OHNE Anmeldung wie bisher — Verzeichnisse wie Glama, Smithery und
-//      mcptry lesen so die Werkzeugliste.
-//   1. Erst ein Werkzeugaufruf (tools/call) ohne Authorization → 401 mit
+// Ablauf nach der MCP-Spezifikation 2025-06-18 (Abschnitt Authorization):
+//   1. JEDE Anfrage an /mcp ohne Authorization — auch initialize und
+//      tools/list — bekommt 401 mit
 //      `WWW-Authenticate: Bearer error="invalid_token", ..., resource_metadata="<url>"`.
-//      Claude zeigt dann im Gespraech "Connect" und wiederholt den Aufruf nach
-//      der Anmeldung. Eine 200 mit isError startet KEINE Anmeldung.
+//      Claude.ai und ChatGPT starten darauf die Anmeldung. Eine 200 mit isError
+//      startet KEINE Anmeldung.
+//      GEAENDERT am 21.12.2026: Bis dahin ("Lazy Authentication", 20.11.2026)
+//      liefen initialize und tools/list ohne Anmeldung, nur tools/call bekam
+//      401. OpenClaw 2026.12.17 (`openclaw mcp doctor --probe`) und OpenBot
+//      prueften genau initialize + tools/list, meldeten "ok" ohne Schluessel und
+//      fragten nie nach einer Anmeldung. Offen bleiben nur /health, das Logo
+//      und die Metadaten unter /.well-known/oauth-protected-resource.
 //   2. Der Client liest unter <url> die Metadaten dieses Servers (RFC 9728).
 //      Darin steht der Anmeldedienst: der Keycloak-Realm cachly.
 //   3. Der Client registriert sich dort selbst (Dynamic Client Registration),
@@ -173,30 +176,24 @@ export function wwwAuthenticate(e: OAuthEinstellungen, fehler?: 'invalid_token',
   return teile.join(', ');
 }
 
-// ── Lazy Authentication: nur der Werkzeugaufruf braucht eine Anmeldung ───────
-
-/** error_description der 401 auf einen Werkzeugaufruf ohne Anmeldung (wie im Beispiel der Claude-Doku). */
-export const WERKZEUG_BRAUCHT_ANMELDUNG = 'Authentication required for this tool';
+// ── Ohne Anmeldung: 401 fuer jede MCP-Anfrage ────────────────────────────────
 
 /**
- * Hoechstens so gross darf der Rumpf einer Anfrage OHNE Anmeldung sein, die der
- * Server vorab liest (4 MB wie MAXIMUM_MESSAGE_SIZE frueherer SDK-Fassungen).
+ * error_description der 401 auf eine MCP-Anfrage ohne Kopf.
+ *
+ * Bis 21.12.2026 bekam nur `tools/call` diese 401 ("Lazy Authentication");
+ * initialize und tools/list liefen ohne Anmeldung mit 200. Clients, die einen
+ * Server mit genau diesen beiden Aufrufen pruefen (OpenClaw `mcp doctor
+ * --probe`, OpenBot), meldeten ihn dadurch als "ok" und fragten nie nach einem
+ * Schluessel. Jetzt gilt die 401 fuer jede Anfrage an /mcp ohne Kopf.
+ */
+export const ANMELDUNG_ERFORDERLICH = 'Authentication required';
+
+/**
+ * Hoechstens so gross darf der Rumpf sein, den der Server fuer die Epoche
+ * 2026-07-28 selbst liest (4 MB wie MAXIMUM_MESSAGE_SIZE frueherer SDK-Fassungen).
  */
 export const MAX_RUMPF_OHNE_ANMELDUNG = 4 * 1024 * 1024;
-
-/**
- * Braucht diese JSON-RPC-Nachricht (oder ein Stapel davon) eine Anmeldung?
- *
- * REGEL: nur `tools/call`. Alles andere — initialize, notifications/*,
- * tools/list, prompts/list, resources/list, ping — laeuft ohne Anmeldung wie vor
- * dem 20.11.2026. Ein Stapel braucht eine Anmeldung, sobald EINE Nachricht darin
- * ein Werkzeugaufruf ist. Werkzeuge mit Wirkung ohne Anmeldung gibt es nicht:
- * auch "harmlose" Werkzeuge lesen oder schreiben das Brain des Aufrufers.
- */
-export function brauchtAnmeldung(body: unknown): boolean {
-  const nachrichten = Array.isArray(body) ? body : [body];
-  return nachrichten.some((n) => !!n && typeof n === 'object' && (n as { method?: unknown }).method === 'tools/call');
-}
 
 /**
  * Die ID der Anfrage fuer ein Fehlerobjekt (JSON-RPC 2.0, Abschnitt 5).

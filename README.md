@@ -174,8 +174,8 @@ This adds the tools only. For lessons before each prompt in Claude Code, use the
   connection (at least every 10 minutes). A revoked key stops working within 10 minutes.
 - Only the core tools run remotely: the remote address lists 24 entries, not the 28 of the local package. `index_project`, `brain_from_git` and `autopilot` read files on
   your machine and run only in the local package (`npx @cachly-dev/mcp-server@latest autopilot`).
-- Without the header the server lists the tools (for directory checks) and answers tool calls with
-  these steps.
+- Without the header every request to `/mcp` (also `initialize` and `tools/list`) gets HTTP 401
+  with `WWW-Authenticate`, so clients ask you to sign in or add a key. The body lists these steps.
 
 ## What it looks like
 

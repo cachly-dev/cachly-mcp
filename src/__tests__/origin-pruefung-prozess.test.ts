@@ -88,10 +88,12 @@ describe('HTTP: Origin-Pruefung', () => {
   const altInit = (origin?: string | string[], extra: Record<string, string> = {}) =>
     roh('POST', '/mcp', { ...ANNAHME, ...(origin === undefined ? {} : { Origin: origin }), ...extra }, ALT_INIT);
 
-  it('ohne Origin: alter Handschlag wie bisher (200, 2025-06-18)', async () => {
+  // Seit 21.12.2026 bekommt jede Anfrage ohne Kopf 401 (auch initialize). Eine
+  // erlaubte Herkunft erkennt man darum an 401 (Pruefung bestanden, Anmeldung
+  // fehlt), eine abgelehnte an 403 (Pruefung kommt vor der Anmeldung).
+  it('ohne Origin: an der Herkunft vorbei bis zur Anmeldung (401, nicht 403)', async () => {
     const r = await altInit();
-    expect(r.status).toBe(200);
-    expect(r.text).toContain('"protocolVersion":"2025-06-18"');
+    expect(r.status).toBe(401);
   });
 
   it('fremder Origin wie bei DNS-Rebinding: 403 mit JSON-RPC-Fehler ohne id', async () => {
@@ -130,13 +132,13 @@ describe('HTTP: Origin-Pruefung', () => {
 
   it('localhost auf jedem Port: erlaubt (eigener Rechner, z. B. MCP Inspector)', async () => {
     for (const o of ['http://localhost:6274', 'http://127.0.0.1:3000', 'http://[::1]:8080']) {
-      expect((await altInit(o)).status, o).toBe(200);
+      expect((await altInit(o)).status, o).toBe(401);
     }
   });
 
   it('claude.ai und eine per MCP_ALLOWED_ORIGINS eingestellte Herkunft: erlaubt', async () => {
-    expect((await altInit('https://claude.ai')).status).toBe(200);
-    expect((await altInit(EINGESTELLT)).status).toBe(200);
+    expect((await altInit('https://claude.ai')).status).toBe(401);
+    expect((await altInit(EINGESTELLT)).status).toBe(401);
   });
 
   it('oeffentliche Metadaten und /health bleiben ohne Origin-Pruefung', async () => {

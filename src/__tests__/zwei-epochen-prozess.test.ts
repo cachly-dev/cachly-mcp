@@ -223,11 +223,14 @@ describe('HTTP: beide Epochen auf einem Endpunkt', () => {
 
   const ANNAHME = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
 
-  /** Ein POST der neuen Epoche mit allen Pflichtkoepfen (die sich einzeln ueberschreiben lassen). */
+  /**
+   * Ein POST der neuen Epoche mit allen Pflichtkoepfen (die sich einzeln ueberschreiben lassen).
+   * Seit 21.12.2026 mit Schluessel: ohne Kopf bekommt jede Anfrage 401.
+   */
   async function neu(methode: string, params: Record<string, unknown>, koepfe: Record<string, string | undefined> = {}, id: number | 'ohne' = 1) {
     const name = typeof params.name === 'string' ? params.name : undefined;
     const alle: Record<string, string | undefined> = {
-      ...ANNAHME, 'MCP-Protocol-Version': NEU, 'Mcp-Method': methode, ...(name ? { 'Mcp-Name': name } : {}), ...koepfe,
+      ...ANNAHME, Authorization: `Bearer ${KEY_A}`, 'MCP-Protocol-Version': NEU, 'Mcp-Method': methode, ...(name ? { 'Mcp-Name': name } : {}), ...koepfe,
     };
     const r = await fetch(`${base}/mcp`, {
       method: 'POST',
@@ -241,7 +244,7 @@ describe('HTTP: beide Epochen auf einem Endpunkt', () => {
   /** Ein POST der alten Epoche, wie ihn das SDK v1 kennt. */
   async function alt(methode: string, params: unknown, koepfe: Record<string, string> = {}) {
     const r = await fetch(`${base}/mcp`, {
-      method: 'POST', headers: { ...ANNAHME, ...koepfe }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: methode, params }),
+      method: 'POST', headers: { ...ANNAHME, Authorization: `Bearer ${KEY_A}`, ...koepfe }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: methode, params }),
     });
     const text = await r.text();
     const zeile = text.split('\n').find((l) => l.startsWith('data:'));
@@ -258,7 +261,7 @@ describe('HTTP: beide Epochen auf einem Endpunkt', () => {
     expect(liste.json.result).not.toHaveProperty('resultType');
   });
 
-  it('neu: server/discover ohne Anmeldung, 200, JSON, 2026-07-28', async () => {
+  it('neu: server/discover, 200, JSON, 2026-07-28', async () => {
     const r = await neu('server/discover', {});
     expect(r.status).toBe(200);
     expect(r.typ).toContain('application/json');
@@ -267,7 +270,7 @@ describe('HTTP: beide Epochen auf einem Endpunkt', () => {
     expect(r.json?.result?._meta?.[SERVER_INFO]?.name).toBe('cachly-mcp');
   });
 
-  it('neu: tools/list ohne Anmeldung, mit resultType, ttlMs, cacheScope', async () => {
+  it('neu: tools/list mit resultType, ttlMs, cacheScope', async () => {
     const r = await neu('tools/list', {});
     expect(r.status).toBe(200);
     expect(r.json?.result?.tools?.length).toBeGreaterThan(5);
@@ -276,9 +279,11 @@ describe('HTTP: beide Epochen auf einem Endpunkt', () => {
     expect(['public', 'private']).toContain(r.json?.result?.cacheScope);
   });
 
-  it('neu: tools/call ohne Anmeldung bekommt weiter 401 (Lazy Authentication bleibt)', async () => {
-    const r = await neu('tools/call', { name: 'smart_recall', arguments: { query: 'x' } });
-    expect(r.status).toBe(401);
+  it('neu: ohne Anmeldung bekommt jede Anfrage 401, auch server/discover und tools/list', async () => {
+    for (const [m, p] of [['tools/call', { name: 'smart_recall', arguments: { query: 'x' } }], ['tools/list', {}], ['server/discover', {}]] as Array<[string, Record<string, unknown>]>) {
+      const r = await neu(m, p, { Authorization: undefined });
+      expect(r.status).toBe(401);
+    }
   });
 
   it('neu: tools/call mit Schluessel: 200 und resultType', async () => {
@@ -310,7 +315,7 @@ describe('HTTP: beide Epochen auf einem Endpunkt', () => {
   it('neu: unbekannte Version → 400 mit -32022 und der Liste', async () => {
     const r = await fetch(`${base}/mcp`, {
       method: 'POST',
-      headers: { ...ANNAHME, 'MCP-Protocol-Version': '2099-01-01', 'Mcp-Method': 'tools/list' },
+      headers: { ...ANNAHME, Authorization: `Bearer ${KEY_A}`, 'MCP-Protocol-Version': '2099-01-01', 'Mcp-Method': 'tools/list' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: { ...META, 'io.modelcontextprotocol/protocolVersion': '2099-01-01' } } }),
     });
     expect(r.status).toBe(400);

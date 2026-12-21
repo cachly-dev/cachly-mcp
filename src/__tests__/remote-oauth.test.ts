@@ -13,8 +13,7 @@ import {
   JWKS_TTL_MS,
   KEIN_BRAIN_TEXT,
   MAX_RUMPF_OHNE_ANMELDUNG,
-  WERKZEUG_BRAUCHT_ANMELDUNG,
-  brauchtAnmeldung,
+  ANMELDUNG_ERFORDERLICH,
   anfrageIdAus,
   OAUTH_VORGABE_ISSUER,
   OAUTH_VORGABE_RESOURCE,
@@ -105,7 +104,7 @@ describe('Metadaten (RFC 9728) und der 401-Kopf', () => {
   it('Vorgabe enthaelt kein openid (Keycloak-DCR lehnt es mit 403 ab), weder in Metadaten noch im Kopf', () => {
     expect(schutzMetadaten(e).scopes_supported).not.toContain('openid');
     expect(wwwAuthenticate(e)).not.toMatch(/\bopenid\b/);
-    expect(wwwAuthenticate(e, 'invalid_token', WERKZEUG_BRAUCHT_ANMELDUNG)).not.toMatch(/\bopenid\b/);
+    expect(wwwAuthenticate(e, 'invalid_token', ANMELDUNG_ERFORDERLICH)).not.toMatch(/\bopenid\b/);
   });
 
   it('Vorgabe enthaelt cachly-mcp: nur dieser Scope setzt aud, ohne ihn endet jeder Werkzeugaufruf in 401', () => {
@@ -127,10 +126,10 @@ describe('Metadaten (RFC 9728) und der 401-Kopf', () => {
     expect(wwwAuthenticate(e, 'invalid_token')).toContain('error="invalid_token"');
   });
 
-  it('Werkzeugaufruf ohne Anmeldung: die Form aus der Claude-Doku (error, error_description, resource_metadata, scope)', () => {
-    const k = wwwAuthenticate(e, 'invalid_token', WERKZEUG_BRAUCHT_ANMELDUNG);
+  it('Anfrage ohne Anmeldung: die Form aus der Claude-Doku (error, error_description, resource_metadata, scope)', () => {
+    const k = wwwAuthenticate(e, 'invalid_token', ANMELDUNG_ERFORDERLICH);
     expect(k).toBe(
-      'Bearer realm="cachly", error="invalid_token", error_description="Authentication required for this tool", ' +
+      'Bearer realm="cachly", error="invalid_token", error_description="Authentication required", ' +
       'resource_metadata="https://mcp.cachly.dev/.well-known/oauth-protected-resource/mcp", scope="profile email cachly-mcp"',
     );
     // Anfuehrungszeichen und Nicht-ASCII koennen den Kopf nicht aufbrechen.
@@ -138,24 +137,7 @@ describe('Metadaten (RFC 9728) und der 401-Kopf', () => {
   });
 });
 
-describe('Lazy Authentication: nur der Werkzeugaufruf braucht eine Anmeldung', () => {
-  const n = (method: string) => ({ jsonrpc: '2.0', id: 1, method, params: {} });
-
-  it('initialize, Benachrichtigungen, Listen und ping laufen ohne Anmeldung', () => {
-    for (const m of ['initialize', 'notifications/initialized', 'notifications/cancelled', 'tools/list', 'prompts/list',
-      'resources/list', 'resources/templates/list', 'ping']) {
-      expect(brauchtAnmeldung(n(m))).toBe(false);
-    }
-    expect(brauchtAnmeldung({ jsonrpc: '2.0', id: 1, result: {} })).toBe(false); // Antwort des Clients
-    expect(brauchtAnmeldung(null)).toBe(false);
-  });
-
-  it('tools/call braucht sie, auch versteckt in einem Stapel', () => {
-    expect(brauchtAnmeldung(n('tools/call'))).toBe(true);
-    expect(brauchtAnmeldung([n('tools/list'), n('tools/call')])).toBe(true);
-    expect(brauchtAnmeldung([n('tools/list'), n('ping')])).toBe(false);
-  });
-
+describe('Ohne Anmeldung', () => {
   it('Grenze fuer den vorab gelesenen Rumpf: 4 MB', () => {
     expect(MAX_RUMPF_OHNE_ANMELDUNG).toBe(4 * 1024 * 1024);
   });

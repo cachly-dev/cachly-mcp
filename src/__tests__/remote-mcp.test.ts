@@ -534,7 +534,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
   it('POST initialize mit nur "Accept: application/json": 200 und einfaches JSON statt 406', async () => {
     const r = await fetch(`${base}/mcp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${KEY_A}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'nur-json', version: '0' } } }),
     });
     expect(r.status).toBe(200);
@@ -545,7 +545,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
   it('POST initialize ganz ohne Accept-Kopf: 200', async () => {
     const r = await fetch(`${base}/mcp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: '' },
+      headers: { 'Content-Type': 'application/json', Accept: '', Authorization: `Bearer ${KEY_A}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ohne-accept', version: '0' } } }),
     });
     expect(r.status).toBe(200);
@@ -564,26 +564,65 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     expect(JSON.stringify(h)).not.toContain('zeroResults');
   });
 
-  // Bewusst (seit #1120): Verzeichnisse wie Glama, Smithery und mcptry lesen die
-  // Werkzeugliste OHNE Kopf. Mit OAuth bleibt das so (Lazy Authentication).
-  it('ohne Kopf: die Werkzeugliste bleibt sichtbar', async () => {
-    const r = await rpc(`${base}/mcp`, 'tools/list', {});
-    expect(r.status).toBe(200);
-    expect(sseOderJson(r.text).result!.tools!.length).toBeGreaterThan(5);
-  });
-
-  it('ohne Kopf: initialize, Benachrichtigung, prompts/list und resources/list laufen wie bisher', async () => {
+  // GEAENDERT am 21.12.2026 (openclaw:doctor-meldet-ok-ohne-api-key-200-statt-401-21-12):
+  // Bis dahin liefen initialize und tools/list ohne Kopf mit 200 ("Lazy
+  // Authentication"). OpenClaw 2026.12.17 prueft mit `openclaw mcp doctor
+  // --probe` genau diese beiden Aufrufe, OpenBot ebenso: beide meldeten "ok"/"On"
+  // OHNE Schluessel und fragten nie nach einer Anmeldung. Diese Probe spielt den
+  // Pruefschritt nach — jeder Aufruf muss 401 mit WWW-Authenticate bekommen.
+  it('OpenClaw/OpenBot-Probe ohne Kopf: initialize, Benachrichtigung, tools/list, prompts/list, resources/list, ping -> 401', async () => {
     const init = await rpc(`${base}/mcp`, 'initialize', {
-      protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'verzeichnis', version: '0' },
+      protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openclaw', version: '2026.12.17' },
     });
-    expect(init.status).toBe(200);
-    expect(JSON.stringify(sseOderJson(init.text))).toContain('serverInfo');
     const note = await fetch(`${base}/mcp`, {
       method: 'POST', headers: KOPF, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
     });
-    expect(note.status).toBe(202);
-    expect((await rpc(`${base}/mcp`, 'prompts/list', {})).status).toBe(200);
-    expect((await rpc(`${base}/mcp`, 'resources/list', {})).status).toBe(200);
+    const weitere = await Promise.all(['tools/list', 'prompts/list', 'resources/list', 'ping'].map((m) => rpc(`${base}/mcp`, m, {})));
+    for (const r of [init, note, ...weitere]) {
+      expect(r.status).toBe(401);
+      const kopf = r.headers.get('www-authenticate') ?? '';
+      expect(kopf).toMatch(/^Bearer /);
+      expect(kopf).toContain('resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"');
+      expect(kopf).toContain('scope="profile email cachly-mcp"');
+    }
+    expect(init.headers.get('www-authenticate')).toContain('error_description="Authentication required"');
+    // Keine Werkzeugliste im Rumpf, aber die Anleitung mit beiden Wegen.
+    expect(init.text).not.toContain('serverInfo');
+    expect(weitere[0].text).not.toContain('"tools"');
+    const text = (JSON.parse(init.text) as { error: { message: string } }).error.message;
+    expect(text).toContain('https://cachly.dev/setup-ai');
+    expect(text).toContain('OAuth');
+  });
+
+  it('ohne Kopf: GET (SSE-Strom) und DELETE bekommen ebenfalls 401, OPTIONS nicht', async () => {
+    const get = await fetch(`${base}/mcp`, { headers: { Accept: 'text/event-stream' } });
+    expect(get.status).toBe(401);
+    expect(get.headers.get('www-authenticate') ?? '').toMatch(/^Bearer /);
+    const del = await fetch(`${base}/mcp`, { method: 'DELETE' });
+    expect(del.status).toBe(401);
+    const opt = await fetch(`${base}/mcp`, { method: 'OPTIONS' });
+    expect(opt.status).not.toBe(401);
+  });
+
+  it('ohne Kopf: auch die Epoche 2026-07-28 (MCP-Protocol-Version) bekommt 401', async () => {
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { ...KOPF, 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    expect(r.status).toBe(401);
+  });
+
+  it('mit Schluessel: initialize und tools/list laufen wie bisher (200)', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_A}` };
+    const init = await rpc(`${base}/mcp`, 'initialize', {
+      protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openclaw', version: '2026.12.17' },
+    }, kopf);
+    expect(init.status).toBe(200);
+    expect(JSON.stringify(sseOderJson(init.text))).toContain('serverInfo');
+    const liste = await rpc(`${base}/mcp`, 'tools/list', {}, kopf);
+    expect(liste.status).toBe(200);
+    expect(sseOderJson(liste.text).result!.tools!.length).toBeGreaterThan(5);
   });
 
   // GEAENDERT am 20.11.2026: Die Anleitung kam frueher als Werkzeugantwort (200,
@@ -598,7 +637,7 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     const kopf = r.headers.get('www-authenticate') ?? '';
     expect(kopf).toMatch(/^Bearer /);
     expect(kopf).toContain('error="invalid_token"');
-    expect(kopf).toContain('error_description="Authentication required for this tool"');
+    expect(kopf).toContain('error_description="Authentication required"');
     expect(kopf).toContain('resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"');
     expect(kopf).toContain('scope="profile email cachly-mcp"');
     const text = (JSON.parse(r.text) as { error: { message: string } }).error.message;
@@ -622,8 +661,13 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     expect(verteiler.status).toBe(401);
   });
 
-  it('ohne Kopf: kaputtes JSON bekommt 400 (Parse error), wie vom SDK gewohnt', async () => {
+  it('ohne Kopf: auch kaputtes JSON bekommt 401 (die Anmeldung kommt vor dem Rumpf)', async () => {
     const r = await fetch(`${base}/mcp`, { method: 'POST', headers: KOPF, body: '{"jsonrpc":"2.0",' });
+    expect(r.status).toBe(401);
+  });
+
+  it('mit Schluessel: kaputtes JSON bekommt 400 (Parse error), wie vom SDK gewohnt', async () => {
+    const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { ...KOPF, Authorization: `Bearer ${KEY_A}` }, body: '{"jsonrpc":"2.0",' });
     expect(r.status).toBe(400);
     expect(await r.text()).toContain('-32700');
   });

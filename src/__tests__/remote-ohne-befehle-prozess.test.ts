@@ -25,19 +25,24 @@ const ruhig = {
   USERPROFILE: process.env.TEMP ?? process.env.TMPDIR ?? '/tmp',
 };
 
+// Seit 21.12.2026 braucht jede Anfrage einen Kopf (sonst 401), auch tools/list.
+const KEY_A = 'cky_live_AAAAAAAAAAAAAAAAAAAAAAAA';
+const INST_1 = '11111111-1111-4111-8111-111111111111';
+
 type Roh = { result?: { tools?: { name: string; description: string }[]; instructions?: string } };
 
 describe('Remote-Server: Beschreibungen ohne Befehle', () => {
   let kind: ChildProcess;
   let port = 0;
   let stderr = '';
+  let api: ReturnType<typeof createServer>;
 
   function post(rumpf: unknown): Promise<Roh> {
     return new Promise((ok, fehler) => {
       const body = JSON.stringify(rumpf);
       const r = request({
         host: '127.0.0.1', port, method: 'POST', path: '/mcp',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18', 'Content-Length': Buffer.byteLength(body) },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18', Authorization: `Bearer ${KEY_A}`, 'Content-Length': Buffer.byteLength(body) },
       }, (res) => {
         let text = '';
         res.on('data', (c: Buffer) => { text += c.toString(); });
@@ -52,6 +57,16 @@ describe('Remote-Server: Beschreibungen ohne Befehle', () => {
   }
 
   beforeAll(async () => {
+    // Attrappe der cachly-API: KEY_A darf INST_1 oeffnen.
+    api = createServer((req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.headers.authorization !== `Bearer ${KEY_A}`) { res.writeHead(401); res.end('{"error":"unauthorized"}'); return; }
+      if (req.url === '/api/v1/instances') { res.end(JSON.stringify({ data: [{ id: INST_1, status: 'running' }] })); return; }
+      if (req.url === `/api/v1/instances/${INST_1}`) { res.end(JSON.stringify({ id: INST_1, status: 'running' })); return; }
+      res.writeHead(403); res.end('{"error":"forbidden"}');
+    });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    const apiPort = (api.address() as AddressInfo).port;
     const frei = createServer();
     await new Promise<void>((r) => frei.listen(0, '127.0.0.1', r));
     port = (frei.address() as AddressInfo).port;
@@ -60,7 +75,7 @@ describe('Remote-Server: Beschreibungen ohne Befehle', () => {
       env: {
         ...process.env, ...ruhig,
         PORT: String(port),
-        CACHLY_API_URL: 'http://127.0.0.1:9',
+        CACHLY_API_URL: `http://127.0.0.1:${apiPort}`,
         CACHLY_JWT: '', CACHLY_BRAIN_INSTANCE_ID: '', CACHLY_PROFILE: '', CACHLY_ALLE_WERKZEUGE: '',
         MCP_OAUTH_RESOURCE: 'https://mcp.example.test/mcp',
         MCP_OAUTH_ISSUER: 'http://127.0.0.1:9/realms/test',
@@ -82,7 +97,10 @@ describe('Remote-Server: Beschreibungen ohne Befehle', () => {
     }
   }, 60_000);
 
-  afterAll(() => { kind?.kill(); });
+  afterAll(async () => {
+    kind?.kill();
+    await new Promise<void>((r) => api.close(() => r()));
+  });
 
   it('kein Werkzeug der Liste enthaelt einen Befehl an das Modell', async () => {
     const tools = (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })).result?.tools ?? [];
