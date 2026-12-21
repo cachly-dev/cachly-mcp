@@ -21,10 +21,16 @@ export interface UpgradeNudgeInput {
 export function upgradeNudge({ used, limit }: UpgradeNudgeInput): string | null {
   if (!Number.isFinite(limit) || limit <= 0) return null;
   if (!Number.isFinite(used)) return null;
+  // Nie vor dem ersten Recall: wer noch nichts abgerufen hat, hat noch keinen
+  // Nutzen erlebt, und ein Hinweis waere nur Druck.
+  if (used <= 1) return null;
   const ratio = used / limit;
   if (ratio < 0.8) return null;
 
   const remaining = Math.max(0, limit - used);
+  if (remaining === 0) {
+    return `🛑 All ${limit} recalls of this month on the free plan are used. Your lessons stay safe and readable; recalls reset next month, or Solo lifts the limit now: ${cachlyUrl('/pricing', 'upgrade')}`;
+  }
   const unit = remaining === 1 ? 'recall' : 'recalls';
   return `📈 ${remaining} ${unit} left this month on the free plan. See ${cachlyUrl('/pricing', 'upgrade')} to keep going.`;
 }

@@ -4,7 +4,7 @@ import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { erkenneProjektStack, istTrialSchluessel, stackVaccineBlock, trialClaimBlock } from '../stack-erkennung.js';
 import { uebernahmeNotiz } from '../konto-bruecke.js';
-import { grenzeErreicht, grenzeText, istBegrenzterTarif, sicherungsHinweis, zaehleAktiveLektionen, type ZaehlRedis } from '../gratis-grenze.js';
+import { grenzeErreicht, grenzeText, gratisInfoHinweis, istBegrenzterTarif, sicherungsHinweis, zaehleAktiveLektionen, type ZaehlRedis } from '../gratis-grenze.js';
 import { resolveApiKey } from '../credentials.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
@@ -1589,10 +1589,12 @@ async function handleBrainToolInner(
       // legt nichts an. Unbekannter Tarif (API nicht erreichbar) = nicht begrenzen.
       // Nichts wird geloescht, der Bestand bleibt les- und durchsuchbar.
       let aktiveVorher: number | null = null;
+      let freeTarif = false;
       if (!existingRaw) {
         try {
           const tarif = await gemerkterTarif(instance_id, () => apiFetch<Instance | null>(`/api/v1/instances/${instance_id}`));
-          if (istBegrenzterTarif(tarif?.tier) || istTrialSchluessel(resolveApiKey())) {
+          freeTarif = istBegrenzterTarif(tarif?.tier);
+          if (freeTarif || istTrialSchluessel(resolveApiKey())) {
             aktiveVorher = await zaehleAktiveLektionen(redis as unknown as ZaehlRedis);
             if (grenzeErreicht(tarif?.tier, aktiveVorher, true)) {
               return grenzeText(topic, aktiveVorher);
@@ -2430,6 +2432,8 @@ async function handleBrainToolInner(
         // Ganz am Ende: Solange der Test-Schluessel gilt, haengt das Brain an keinem Konto.
         // Bei 10, 25 und 45 aktiven Lektionen: ein Satz zur Sicherung (gratis-grenze.ts).
         aktiveVorher !== null ? sicherungsHinweis(resolveApiKey(), aktiveVorher + 1) : '',
+        // Bei 80 % der Free-Grenze: transparente Info, kein Druck (gratis-grenze.ts).
+        aktiveVorher !== null && freeTarif ? gratisInfoHinweis(aktiveVorher + 1) : '',
         uebernahmeNotiz(resolveApiKey()),
       ].filter(l => l !== '').join('\n');
     }

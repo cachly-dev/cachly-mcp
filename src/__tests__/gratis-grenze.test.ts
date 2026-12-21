@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import {
-  FREE_LEKTIONEN_GRENZE, SICHERUNGS_STAENDE, grenzeErreicht, grenzeText, istBegrenzterTarif,
+  EINWAND_SATZ, FREE_LEKTIONEN_GRENZE, INFO_AB_LEKTIONEN, SICHERUNGS_STAENDE, gratisInfoHinweis, grenzeErreicht, grenzeText, istBegrenzterTarif,
   sicherungsHinweis, zaehleAktiveLektionen, type ZaehlRedis,
 } from '../gratis-grenze.js';
 import { rettungsZeilen, NEU_VERBINDEN_BEFEHL } from '../konto-bruecke.js';
@@ -105,5 +105,23 @@ describe('unknown_key: hilfreiche Meldung im Client', () => {
   it('nennt den Ein-Befehl-Reconnect', () => {
     expect(NEU_VERBINDEN_BEFEHL).toBe('npx @cachly-dev/mcp-server@latest login');
     expect(rettungsZeilen('unknown_key')).toContain('npx @cachly-dev/mcp-server@latest login');
+  });
+});
+
+describe('Upgrade-Momente der Free-Stufe (Sprint 2B)', () => {
+  it('die Info kommt genau bei 80 Prozent (40 von 50) und sonst nie', () => {
+    expect(INFO_AB_LEKTIONEN).toBe(40);
+    const t = gratisInfoHinweis(40);
+    expect(t).toContain('40 of 50');
+    expect(t).toMatch(/nothing is blocked/i);
+    for (const n of [1, 10, 39, 41, 50]) expect(gratisInfoHinweis(n)).toBe('');
+  });
+
+  it('die Grenzmeldung nennt Solo (3 Projekte, Lektionen bleiben), Team ab 45 und den Einwand-Satz', () => {
+    const t = grenzeText('deploy:x', 50);
+    expect(t).toContain('3 projects');
+    expect(t).toContain('all existing lessons stay');
+    expect(t).toMatch(/Team \(from €45\/month, 3 seats, 10 projects\)/);
+    expect(t).toContain(EINWAND_SATZ);
   });
 });

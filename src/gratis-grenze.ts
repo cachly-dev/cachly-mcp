@@ -69,13 +69,36 @@ export function grenzeErreicht(tier: string | undefined | null, aktiv: number, i
   return istNeu && istBegrenzterTarif(tier) && aktiv >= FREE_LEKTIONEN_GRENZE;
 }
 
+/**
+ * Der Ein-Satz-Einwandkiller (EN). Die deutsche Fassung steht im Dashboard
+ * (web/lib/upgrade-momente.ts); beide muessen dieselbe Aussage tragen.
+ */
+export const EINWAND_SATZ =
+  'Your agent remembers its own session. Cachly makes sure your entire project knowledge reaches every agent and every teammate.';
+
+/** Ab hier (80 % von FREE_LEKTIONEN_GRENZE) sagt ein Free-Brain offen, wie nah die Grenze ist. */
+export const INFO_AB_LEKTIONEN = Math.ceil(FREE_LEKTIONEN_GRENZE * 0.8);
+
+/**
+ * Transparente Info bei genau 40 aktiven Lektionen (nur Free). Der Stand selbst
+ * ist der Ausloeser: jede Lektion erreicht ihn einmal. Nichts wird blockiert,
+ * und es steht kein Zwang darin, nur was kommt und was erhalten bleibt.
+ */
+export function gratisInfoHinweis(aktivNachSchreiben: number): string {
+  if (aktivNachSchreiben !== INFO_AB_LEKTIONEN) return '';
+  const rest = FREE_LEKTIONEN_GRENZE - aktivNachSchreiben;
+  return `ℹ️ ${aktivNachSchreiben} of ${FREE_LEKTIONEN_GRENZE} active lessons on the free plan, ${rest} left. Nothing is blocked and nothing gets deleted. Solo (€9.90/month) lifts the limit: ${cachlyUrl('/pricing', 'upgrade')}`;
+}
+
 /** Die Antwort auf Lektion #51: sagt, was los ist, was erhalten bleibt und zwei Auswege. */
 export function grenzeText(topic: string, aktiv: number): string {
   return [
     `🛑 **Free limit reached: ${aktiv} of ${FREE_LEKTIONEN_GRENZE} active lessons.** \`${topic}\` was NOT stored.`,
     `Nothing is lost: every lesson you have stays readable and searchable, and nothing was deleted.`,
-    `→ Keep growing the Brain with **Solo (€9.90/month)**, no limit on lessons: ${cachlyUrl('/pricing', 'upgrade')}`,
+    `→ Keep growing the Brain with **Solo (€9.90/month)**: no lesson limit, 3 projects, all existing lessons stay: ${cachlyUrl('/pricing', 'upgrade')}`,
+    `→ Working with others? **Team (from €45/month, 3 seats, 10 projects)** gives every teammate the same shared team memory: ${cachlyUrl('/pricing', 'upgrade')}`,
     `→ Or free up room: archive lessons you no longer need (archived ones do not count), then store this one again.`,
+    EINWAND_SATZ,
   ].join('\n');
 }
 

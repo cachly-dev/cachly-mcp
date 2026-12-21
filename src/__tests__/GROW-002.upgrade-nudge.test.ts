@@ -138,4 +138,16 @@ describe('GROW-002: die Nahtstelle — der Hinweis haengt wirklich im Briefing',
     const src = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
     expect(src).toMatch(/cachlyUrl\([^\n]*preview[^\n]*['"]demo['"]/);
   });
+
+  it('schweigt beim allerersten Recall, auch wenn die Grenze winzig ist', () => {
+    expect(upgradeNudge({ used: 0, limit: 1 })).toBeNull();
+    expect(upgradeNudge({ used: 1, limit: 1 })).toBeNull();
+  });
+
+  it('bei 100 Prozent steht ein konkreter Grund, kein kalter Fehler', () => {
+    const text = upgradeNudge({ used: FREI, limit: FREI }) as string;
+    expect(text).toMatch(/All \d+ recalls/);
+    expect(text).toMatch(/lessons stay safe/);
+    expect(text).toContain('cachly.dev/pricing');
+  });
 });
