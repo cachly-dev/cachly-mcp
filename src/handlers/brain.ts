@@ -34,6 +34,7 @@ import { ersparteMinuten, istStarterLektion, zaehltAlsErsparnis } from '../wertb
 import { lessonPreviewLines, trimTo, type PreviewLesson } from '../lesson-preview.js';
 import { aktiveRegelnZeilen, istKritischeRegel, markiereRegelBlock } from '../aktive-regeln.js';
 import { filtereRecallRauschen, rauschFuss } from '../recall-rauschen.js';
+import { quittungsZeile } from '../quittung.js';
 import { normalisiereZeit, zaehleZeitangaben } from '../zeit-normalisieren.js';
 import { abstentionSatz, alterssatzFuerBelegte, beurteileTreffer, istBelegt } from '../abstention.js';
 import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR } from '../aussetzer.js';
@@ -4262,6 +4263,19 @@ async function handleBrainToolInner(
             })
           : { sichtbar: hybridResults.slice(0, visibleCount), uebersprungenOhneBeleg: 0 };
         const angezeigteTreffer = anzeigeAuswahl.sichtbar;
+        // Die Quittung fuer den Menschen (quittung.ts): gleich unter der Kopfzeile, mit dem besten gezeigten
+        // Treffer. Nicht im Kompakt-Modus (Bench): dort bleibt die Antwort rein, und die Messung unveraendert.
+        if (!kompakt) {
+          const quittung = quittungsZeile(
+            angezeigteTreffer
+              .filter((r) => r.key.startsWith('cachly:lesson:best:'))
+              .map((r) => {
+                const l = safeJsonParse<{ ts?: unknown; verified_at?: unknown }>(r.content, {});
+                return { topic: r.key.slice('cachly:lesson:best:'.length), ts: l.ts, verified_at: l.verified_at };
+              }),
+          );
+          if (quittung) lines.splice(1, 0, `${quittung}\n`);
+        }
         // Die Kopfzahl nannte bis 0.10.227 ALLE Treffer (40), die Liste zeigte
         // aber nur die ersten (8) — ki-05, 04.11.2026. Jetzt: gezeigt von gefunden.
         const gezeigt = angezeigteTreffer.length;

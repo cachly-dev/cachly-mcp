@@ -7,6 +7,14 @@
 
 ---
 
+## [0.14.70] - 2026-12-21 - *"You see it when your Brain helps."*
+
+- Receipt in the chat: when Cachly brings a lesson back, one line shows it, for example `✓ Cachly Memory (2026-12-03 · docker:layer-cache +2)`. It carries the date and topic of the best lesson and counts the others with `+N`. The line is built in `quittung.ts`.
+- In Claude Code the line goes out as the `systemMessage` of the prompt hook, so you see it and the model does not get it a second time. No lesson shown, no line: the session briefing and the control group get none.
+- `smart_recall` puts the same line directly under its title. In compact mode (the benchmark mode) it stays out, so measurements do not change.
+- The topic comes from the Brain, so it is cleaned (control and invisible characters, labels) and cut to one line of at most 60 characters.
+- The generated hook bundles were rewritten (250,015 bytes, limit 262,144).
+
 ## [0.14.68] - 2026-12-20 - *"Fifty lessons free, and a way back in."*
 
 - Free plan: the 51st active lesson is turned away with a link to Solo or the hint to archive one. Only new lessons on the free plan count; updates and reading stay open, nothing is deleted, archived lessons do not count. The limit lives in `gratis-grenze.ts` and is checked against the Go constant by a test.

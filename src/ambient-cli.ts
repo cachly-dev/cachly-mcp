@@ -308,6 +308,8 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     if (!deps.cfg.jwt || !deps.cfg.instanceId) return '';
 
     let kontext = '';
+    // Die Quittung fuer den Menschen (quittung.ts): nur nach einem Prompt, nur wenn Lektionen eingeblendet wurden.
+    let quittung = '';
     let post: PostfachErgebnis | null = null;
     if (event === 'SessionStart') {
       // Fetch fresh — this warms the stock for every prompt of the session.
@@ -330,7 +332,7 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
       const query = recallQueryFor(payload);
       if (query === null) return '';
       if (event === 'UserPromptSubmit') warnung = korrekturHinweis(query);
-      const hole = async (): Promise<{ post: PostfachErgebnis | null; text: string }> => {
+      const hole = async (): Promise<{ post: PostfachErgebnis | null; text: string; quittung: string }> => {
         // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
         // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
         const postfach = event === 'UserPromptSubmit'
@@ -358,7 +360,7 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
         const meinePost = await postfach;
         // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler'.
         const wissenText = platz?.text || (platz?.stand === 'fehler' ? WISSEN_FEHLER_HINWEIS : '');
-        return { post: meinePost, text: [meinePost?.text, wissenText, r.kontext].filter(Boolean).join('\n\n') };
+        return { post: meinePost, text: [meinePost?.text, wissenText, r.kontext].filter(Boolean).join('\n\n'), quittung: r.quittung };
       };
       // Ohne Korrektur wie bisher. Mit Korrektur gilt eine Frist: danach geht der Hinweis allein raus.
       const ergebnis = warnung
@@ -367,6 +369,7 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
       if (ergebnis) {
         post = ergebnis.post;
         kontext = ergebnis.text;
+        if (event === 'UserPromptSubmit') quittung = ergebnis.quittung;
       }
     }
     // Die Messung (onInject) zaehlt nur eingeblendete Lektionen, nicht den Pflicht-Hinweis.
@@ -380,7 +383,7 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     // Der Pflicht-Hinweis steht vorn: unuebersehbar, vor Post, Wissen und Lektionen.
     kontext = [warnung, kontext].filter(Boolean).join('\n\n');
     if (!kontext) return '';
-    const ausgabe = hookAusgabe(event, kontext);
+    const ausgabe = hookAusgabe(event, kontext, quittung);
     // Erst jetzt gilt die Post als zugestellt: sie steht in der Ausgabe. Die
     // Quittung geht an den Server (Stand je Sitzung) und laeuft hoechstens 2 s.
     if (post?.text) await post.quittieren();

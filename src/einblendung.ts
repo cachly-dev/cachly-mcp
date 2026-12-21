@@ -46,6 +46,7 @@ import { spawn } from 'node:child_process';
 import { Einblendbestand, torWoerter, type EinblendLektion } from './einblendung-kern.js';
 import { bestandPfad, kurzHash, leseBestand } from './bestand-datei.js';
 import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
+import { quittungsZeile } from './quittung.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 import { kritischerBlock } from './kritische-regeln.js';
 import { istBlossesThema } from './blosses-thema.js';
@@ -806,10 +807,18 @@ function sitzungsLektionen(alle: EinblendLektion[]): string {
     `(Relevant lessons for each task are auto-injected per prompt. ~${estimateTokens(body)} tokens.)`;
 }
 
-/** Die JSON-Antwort, die Claude Code von einem Hook erwartet. '' = nichts beitragen. */
-export function hookAusgabe(event: string, additionalContext: string): string {
+/**
+ * Die JSON-Antwort, die Claude Code von einem Hook erwartet. '' = nichts beitragen.
+ *
+ * `systemMessage` ist die Quittung fuer den MENSCHEN (quittung.ts): Claude Code zeigt das Feld im Chat,
+ * das Modell bekommt es nicht. Leer = das Feld fehlt, die Antwort bleibt wie bisher.
+ */
+export function hookAusgabe(event: string, additionalContext: string, systemMessage: string = ''): string {
   if (!additionalContext) return '';
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } });
+  return JSON.stringify({
+    ...(systemMessage ? { systemMessage } : {}),
+    hookSpecificOutput: { hookEventName: event, additionalContext },
+  });
 }
 
 export interface PromptEinblendungOptionen {
@@ -839,6 +848,8 @@ export interface PromptEinblendungOptionen {
 export interface PromptEinblendung {
   /** Fertiger Einblendetext oder ''. */
   kontext: string;
+  /** Die Quittung fuer den Menschen (quittung.ts); '' wenn nichts eingeblendet wurde (auch in der Kontrollgruppe). */
+  quittung: string;
   auswahl: AuswahlMitLeser;
   quelle: BestandQuelle;
   bestand: number;
@@ -997,5 +1008,5 @@ export async function promptEinblendung(
       }) + '\n');
     } catch { /* bestes Bemuehen */ }
   }
-  return { kontext, auswahl, quelle, bestand: lessons.length, entscheidung };
+  return { kontext, quittung: kontext ? quittungsZeile(auswahl.lessons) : '', auswahl, quelle, bestand: lessons.length, entscheidung };
 }
