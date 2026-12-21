@@ -91,6 +91,26 @@ All `POST` routes need `Authorization: Bearer <AML_MEMORY_KEY>`.
   dev/test split: `cortex-rs/realbench/results/omnimem-ablation.md`. The fused
   end-to-end effect on the OmniMemEval columns is **not** measured yet.
 
+- `AML_PROFIL=an` adds a standing-preference profile (`profil.mjs`, no LLM, no
+  dependencies). Every `add` reads the **user** messages only and keeps standing
+  preferences apart from one-off work: the request itself ("Could you translate
+  this…"), questions without a life area, temporary states ("tonight") and
+  background ("I'm originally from…") are not stored. Stored are explicit
+  likes and dislikes, corrections ("actually I don't like X anymore",
+  "prefer Y over X", "eigentlich mag ich kein X, lieber Y"), conditions
+  ("I'm allergic to…"), implicit preferences (a first-person activity in a
+  life area, also inside text the user sends for editing) and, weakest,
+  questions about a life area. A later contrary statement about the same
+  subject supersedes the earlier one. On a persona or recommendation question
+  (`top_k` ≥ 3) the search appends one card (`id` `aml:profil`, last entry,
+  counted in `top_k`) that quotes the matching preferences and tells the reader
+  they override assumptions based on background, age, job, gender or
+  nationality. Other questions get exactly the answer they got before. Off by
+  default. Measured on retrieval only (`bench/omnimemeval/profil-messung.mjs`,
+  PersonaMem v2 test split, 445 `anti_stereotypical_pref` questions): the card
+  quotes the evidence in 26.1 % of cases, the 8 user sentences with the most
+  word overlap in 11.5 %. **Not measured end to end yet.**
+
 ## Run it
 
 Requirements: Node 22, Docker (for Valkey), and a cachly API for embeddings.
@@ -123,6 +143,7 @@ node_modules/.bin/tsx aml-service/dienst.mjs
 | `AML_CORTEX_GEWICHT` | `0.5` | Weight of the cortex list in the fusion (smart_recall = 1). |
 | `AML_CORTEX_KETTE` | `0` | `chain_expand` for the best N cortex hits (dev: no gain, so off). |
 | `AML_CORTEX_ZEIT_MS` | `300` | Time limit of one cortex search. |
+| `AML_PROFIL` | `aus` | `an`: standing-preference profile and card on persona/recommendation questions (see above). |
 | `CACHLY_EMBED_TIMEOUT_MS` | `30000` | Time limit of one embedding call; raise it on a slow CPU host. |
 | `CACHLY_LESER` | on | `off` (or `0`, `false`) switches the reranker off. |
 | `CACHLY_LESER_ZEITLIMIT_MS` | `2500` | Time limit of one reranker call (1 to 120000). |
@@ -153,6 +174,11 @@ node --test aml-service/nutzer.test.mjs
 Runs the service with `AML_STUECKE=nutzer` and `AML_MARKE=uhrzeit` against
 Valkey and the embedding stub: no sentence twice, a user record found on its
 own, time and numbers in the marker, no duplicates on a repeated add.
+
+```bash
+node --test aml-service/profil.test.mjs          # profile rules, no Docker, no network
+node --test aml-service/profil-dienst.test.mjs   # the service with AML_PROFIL=an against Valkey and the embedding stub
+```
 
 ```bash
 (cd ../../cortex-rs && cargo build --release -p cortex-engine)

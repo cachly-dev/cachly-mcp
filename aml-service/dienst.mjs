@@ -4,7 +4,8 @@
 // Umgebung: AML_MEMORY_KEY (Pflicht), AML_PORT (8780), AML_REDIS_URL (redis://127.0.0.1:6391), AML_MAX_ADD (16),
 //   AML_AUFFUELLEN (aus), AML_ADD_ZEIT_MS (1500000), AML_VEKTOR_STILL_MS (300000), AML_MAX_DB (16384), AML_INSTANZ_ID,
 //   AML_ZEITORDNUNG (an), AML_STUECKE (zeit), AML_MARKE (tag),
-//   AML_CORTEX (aus), AML_CORTEX_GEWICHT (0.5), AML_CORTEX_KETTE (0), AML_CORTEX_ZEIT_MS (300), CORTEX_RSD_BIN, AML_CORTEX_SOCKET
+//   AML_CORTEX (aus), AML_CORTEX_GEWICHT (0.5), AML_CORTEX_KETTE (0), AML_CORTEX_ZEIT_MS (300), CORTEX_RSD_BIN, AML_CORTEX_SOCKET,
+//   AML_PROFIL (aus)
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Redis, ladeBrain, keinApi, stuecke, vektorenAbwarten, lektionsText, uhrzeitMarke, mitMarke } from './kern.mjs';
@@ -47,6 +48,8 @@ const CORTEX_SCHWELLE = process.env.AML_CORTEX_SCHWELLE === undefined ? undefine
 // Latest-Valid-Wins (cortex-rs `latest_valid_auto`): bei Fragen nach dem aktuellen Stand nimmt die juengste
 // Fassung desselben Gegenstands den besten Platz. Standard an, wenn cortex an ist; AML_CORTEX_AKTUELL=aus schaltet ab.
 const CORTEX_AKTUELL = !/^(0|aus|nein|false|off)$/i.test(process.env.AML_CORTEX_AKTUELL ?? 'an');
+// Stehende Vorlieben und Persona-Profil (profil.mjs). Standard aus: ohne AML_PROFIL=an wird profil.mjs nicht geladen.
+const PROFIL_AN = /^(1|an|ja|true|on)$/i.test(process.env.AML_PROFIL ?? '');
 const ADD_ZEIT_MS = Number(process.env.AML_ADD_ZEIT_MS ?? 1_500_000);
 const STILL_MS = Number(process.env.AML_VEKTOR_STILL_MS ?? 300_000);
 const MAX_DB = Number(process.env.AML_MAX_DB ?? 16384);
@@ -61,6 +64,7 @@ if (MARKE !== 'tag' && MARKE !== 'uhrzeit') { console.error('AML_MARKE muss tag 
 if (!/^redis:\/\/(127\.0\.0\.1|localhost)[:/]/.test(REDIS_URL)) { console.error('AML_REDIS_URL muss auf 127.0.0.1 zeigen'); process.exit(2); }
 
 const brainTool = await ladeBrain();
+const profilMod = PROFIL_AN ? await import('./profil.mjs') : null;
 const cortex = CORTEX_AN ? await starteCortex({ zeitlimitMs: Math.max(CORTEX_ZEIT_MS, 5000) }) : null;
 if (cortex) { const stop = () => cortex.stop(); process.on('exit', stop); for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop(); process.exit(0); }); }
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -156,7 +160,7 @@ async function platz() { if (laeuft < MAX_ADD) { laeuft++; return; } await new P
 function frei() { const n = warte.shift(); if (n) n(); else laeuft--; }
 
 const imFlug = new Map(); // user|request_id -> Promise
-const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0, enthaltung: 0 };
+const zaehler = { add: 0, add_wiederholt: 0, add_fehler: 0, search: 0, stuecke: 0, delete: 0, cortex_ingest: 0, cortex_fehler: 0, cortex_treffer: 0, enthaltung: 0, profil_eintraege: 0, profil_karten: 0 };
 
 /** Stuecke eines Add zusaetzlich in den cortex-Namensraum des Nutzers. Fehler kosten nur den zweiten Kanal. */
 async function cortexIngest(redis, userId, sessionId, liste, themen) {
@@ -236,6 +240,13 @@ async function schreibe(req) {
       throw letzter;
     }));
     await cortexIngest(redis, req.user_id, req.session_id, liste, themen);
+    // AML_PROFIL=an: stehende Vorlieben aus den Nutzer-Nachrichten. Vor doneKey: ein wiederholter Add nach einem
+    // Fehler nimmt dieselben Saetze nicht doppelt auf (nimmAuf verwirft gleiche Saetze).
+    if (profilMod) {
+      const profil = profilMod.Profil.ausJson(await redis.get('aml:profil'));
+      zaehler.profil_eintraege += profil.nimmAuf(profilMod.vorliebenAus(req.messages));
+      await redis.set('aml:profil', profil.alsJson());
+    }
     const { luecken } = await vektorenAbwarten(redis, { stillMs: STILL_MS, frist });
     if (luecken.length) throw new Fehler(503, `Vektoren noch nicht vollstaendig (${luecken.join(', ')}); bitte wiederholen`);
     await redis.set(doneKey, '1');
@@ -273,17 +284,22 @@ async function search(req) {
   if (db === null) return { data: [] };
   return mitDb(db, async (redis) => {
     // top_k reicht als limit durch; smart_recall deckelt bei 20 (recall-tiefe.ts, TIEFE_HOECHSTENS).
-    const [roh0, zweit] = await Promise.all([
+    const [roh0, zweit, profilRoh] = await Promise.all([
       brainTool('smart_recall', { instance_id: INSTANZ_ID, query: req.query, limit: req.top_k }, async () => redis, keinApi),
       cortexSuche(req.user_id, req.query, req.top_k),
+      profilMod && req.top_k >= 3 && profilMod.istPersonaFrage(req.query) ? redis.get('aml:profil') : null,
     ]);
+    // AML_PROFIL=an: Karte der stehenden Vorlieben bei Persona-/Empfehlungsfragen. Sie zaehlt zu top_k und steht
+    // am Ende (bei "ordnung": "zeit" = aktueller Stand); dafuer weicht der schwaechste Treffer.
+    const profilKarte = profilRoh ? profilMod.karte(profilMod.Profil.ausJson(profilRoh), req.query) : null;
+    const platzFuer = profilKarte ? req.top_k - 1 : req.top_k;
     const ausgabe = String(roh0);
     const gesehen = new Set(); const themen = [];
     for (const m of ausgabe.matchAll(/(aml:[0-9a-f]{24})/g)) if (!gesehen.has(m[1])) { gesehen.add(m[1]); themen.push(m[1]); }
     // AML_CORTEX=an: RRF mit den cortex-Treffern; von Schicht 2 ueberholte Eintraege weichen ihrem Nachfolger.
     let treffer = zweit
-      ? fusioniere(themen, zweit.ids, { gewicht: CORTEX_GEWICHT, k: req.top_k, ersetzt: zweit.ersetzt })
-      : themen.slice(0, req.top_k);
+      ? fusioniere(themen, zweit.ids, { gewicht: CORTEX_GEWICHT, k: platzFuer, ersetzt: zweit.ersetzt })
+      : themen.slice(0, platzFuer);
     if (zweit) zaehler.cortex_treffer += treffer.filter((t) => !gesehen.has(t)).length;
     // AML_STUECKE=nutzer: ein Nutzer-Eintrag faellt weg, wenn das Stueck mit derselben Nachricht schon da
     // ist. Das Stueck bleibt: es traegt den Satz und das Gespraech drumherum.
@@ -292,10 +308,10 @@ async function search(req) {
       const drin = new Set(treffer);
       treffer = treffer.filter((t, i) => !(quelle[i] && drin.has(quelle[i])));
     }
-    if (AUFFUELLEN && treffer.length < req.top_k) {
+    if (AUFFUELLEN && treffer.length < platzFuer) {
       const alle = await redis.zrange('aml:index', 0, -1); // nach Zeit geordnet
       const schon = new Set(treffer);
-      for (const t of alle) { if (treffer.length >= req.top_k) break; if (!schon.has(t)) treffer.push(t); }
+      for (const t of alle) { if (treffer.length >= platzFuer) break; if (!schon.has(t)) treffer.push(t); }
     }
     // Zeitordnung: dieselben Treffer, aelteste zuerst (Sitzungszeit, dann Einlese-Nummer, dann Rang).
     // Gemessen 13.11.2026 (BEAM, gleiche Suchergebnisse): Gesamt +1,84 gegen Kontrolle, Wissensstand +6..8.
@@ -312,6 +328,7 @@ async function search(req) {
     const roh = treffer.length ? await redis.mget(treffer.map((t) => `cachly:lesson:best:${t}`)) : [];
     const data = [];
     treffer.forEach((t, i) => { const c = lektionsText(roh[i]); if (c && c.trim()) data.push({ id: t, content: c }); });
+    if (profilKarte) { data.push({ id: 'aml:profil', content: profilKarte }); zaehler.profil_karten++; }
     // AML_CORTEX_ENTHALTUNG: kalibrierte Enthaltung der Engine melden (und bei 'leeren' ohne Evidenz nichts liefern).
     const enth = zweit?.enthaltung;
     if (enth) zaehler.enthaltung += enth.abstain ? 1 : 0;
@@ -359,7 +376,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const pfad = (req.url ?? '').split('?')[0];
     if (req.method === 'GET' && pfad === '/health') return antwort(200, { status: 'ok' });
-    if (req.method === 'GET' && pfad === '/stat' && berechtigt(req)) return antwort(200, { ...zaehler, laeuft, wartend: warte.length, im_flug: imFlug.size, verbindungen: pool.size, auffuellen: AUFFUELLEN, cortex: CORTEX_AN });
+    if (req.method === 'GET' && pfad === '/stat' && berechtigt(req)) return antwort(200, { ...zaehler, laeuft, wartend: warte.length, im_flug: imFlug.size, verbindungen: pool.size, auffuellen: AUFFUELLEN, cortex: CORTEX_AN, profil: PROFIL_AN });
     if (!(req.method === 'POST' && ['/v1/memory/add', '/v1/memory/search', '/v1/memory/delete'].includes(pfad))) return antwort(404, { detail: { reason: 'nicht gefunden' } });
     if (!berechtigt(req)) return antwort(401, { detail: { reason: 'Schluessel fehlt oder ist falsch' } });
     const body = await lesen(req);
@@ -373,4 +390,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0; server.headersTimeout = 0; server.timeout = 0; server.keepAliveTimeout = 120_000;
-server.listen(PORT, HOST, () => console.log(`AML-Dienst lauscht auf ${HOST}:${PORT}, Valkey ${REDIS_URL}, max_add=${MAX_ADD}, auffuellen=${AUFFUELLEN}, stuecke=${STUECKE}, cortex=${CORTEX_AN ? `an (gewicht ${CORTEX_GEWICHT}, kette ${CORTEX_KETTE}, ${cortex.socket})` : 'aus'}`));
+server.listen(PORT, HOST, () => console.log(`AML-Dienst lauscht auf ${HOST}:${PORT}, Valkey ${REDIS_URL}, max_add=${MAX_ADD}, auffuellen=${AUFFUELLEN}, stuecke=${STUECKE}, cortex=${CORTEX_AN ? `an (gewicht ${CORTEX_GEWICHT}, kette ${CORTEX_KETTE}, ${cortex.socket})` : 'aus'}, profil=${PROFIL_AN ? 'an' : 'aus'}`));
