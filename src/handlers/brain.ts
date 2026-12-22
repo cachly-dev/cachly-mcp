@@ -401,6 +401,7 @@ import { schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert,
 import { istArchiviert } from '../einblendung-zulassung.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
+import { merkeGezeigt, mitEntscheidungsHinweis } from '../entscheidungs-hinweis.js';
 import { kuerzeAnWortgrenze } from '../kuerzen.js';
 import { wartetAufFrischenBestand } from '../bestand-frische.js';
 import { leseZurueckgezogen, ruecknahmeHinweis, ruecknahmeWarnung } from '../zurueckgezogen.js';
@@ -1217,7 +1218,8 @@ export async function handleBrainTool(
   // die Rangfolge der Treffer bleibt, wie sie ist.
   if (name === 'smart_recall' && instanz) {
     const passend = passendeRegeln(String(args.query ?? ''), regelStandImSpeicher(instanz));
-    const mitWissen = wissen ? `${ergebnis}\n\n${wissen}` : ergebnis;
+    // decision_hint (opt-in, Standard aus): ohne das Flag kommt die Antwort unveraendert zurueck.
+    const mitWissen = await mitEntscheidungsHinweis(args, wissen ? `${ergebnis}\n\n${wissen}` : ergebnis);
     if (passend) return `${mitWissen}\n\n${markiereVertraut(passend)}`;
     return mitWissen;
   }
@@ -4338,11 +4340,20 @@ async function handleBrainToolInner(
           lines.push(...ersetzungsNotizen.map((n) => `> ${n}`), '');
         }
 
+        // Fuer decision_hint: nur belegte Treffer. Die uebrigen sind Nachbarn, keine Belege zur Frage.
+        const alsGezeigt = (treffer: HybridResult[]) => treffer
+          .filter((r) => istBelegt({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore }))
+          .map((r) => {
+            const id = alterSchluessel(redis, r.key);
+            const istLektion = id.startsWith('cachly:lesson:best:');
+            return { id: istLektion ? id.slice('cachly:lesson:best:'.length) : id, istLektion, content: r.content };
+          });
         // Group by sub-query for multi-topic queries
         if (subQueries.length > 1) {
           const grouped = new Map<string, HybridResult[]>();
           const tiefeMehrthemig = recallTiefe({ ueberLimit: gateActive, gesamt: hybridResults.length, volleTiefe: verlangt ?? TIEFE_VOLL_MEHRTHEMIG });
           const mehrthemenSichtbar = hybridResults.slice(0, tiefeMehrthemig.sichtbar);
+          merkeGezeigt(args, alsGezeigt(mehrthemenSichtbar));
           const klartextMapMulti = await leseKlartextSchichtenBatch(redis, mehrthemenSichtbar);
           for (const r of mehrthemenSichtbar) {
             const sq = r.subQuery ?? query;
@@ -4390,6 +4401,7 @@ async function handleBrainToolInner(
             lines.push(`\n⚠️ **No results for:** ${unmatched.map(s => `"${s}"`).join(', ')}`);
           }
         } else {
+          merkeGezeigt(args, alsGezeigt(angezeigteTreffer));
           const klartextMap = await leseKlartextSchichtenBatch(redis, angezeigteTreffer);
           for (const r of angezeigteTreffer) {
             const label = alterSchluessel(redis, r.key).replace('cachly:ctx:', '📝 ').replace('cachly:lesson:best:', '💡 ').replace('cachly:idx:', '📂 ');

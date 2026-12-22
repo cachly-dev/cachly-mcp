@@ -739,6 +739,10 @@ const TOOLS = [
           description: 'Files you are working on, e.g. ["src/auth/service.ts"]. Lessons learned around these files rank higher.',
         },
         limit: { type: 'number', description: 'Max results, 1-20 (default 8).' },
+        decision_hint: {
+          type: 'boolean',
+          description: 'Append one JSON block: Answer, BridgeQuery or Abstain (default false).',
+        },
       },
       required: ['query'],
     },
