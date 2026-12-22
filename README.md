@@ -125,6 +125,24 @@ The skills contain no code and make no network calls of their own. They only tel
 
 The same skills and the MCP server also ship as a Cursor plugin (`.cursor-plugin/`) and a Codex plugin (`.codex-plugin/`). All three manifests carry the version of the npm package.
 
+## One skill pack for every agent
+
+The same `SKILL.md` files work in Antigravity, Claude Code, Codex, Cursor and Hermes:
+
+```bash
+npx skills add cachly-dev/cachly-mcp
+```
+
+Start with these three:
+
+| Skill | What it does |
+|-------|--------------|
+| [`cachly-memory`](skills/cachly-memory/SKILL.md) | The fixed routine: brief and recall, work, save the lesson, close. With a clear rule for what not to save. |
+| [`cachly-handoff`](skills/cachly-handoff/SKILL.md) | Hand work over between Antigravity, Claude Code, Codex and Cursor in a fixed format. |
+| [`cachly-causal-debug`](skills/cachly-causal-debug/SKILL.md) | `causal_trace` before every search or fix, `brain_predict` before every risky deploy or migration. |
+
+Guides: [Codex and ChatGPT](docs/openai-codex-chatgpt-connector.md) · [Google Antigravity](docs/antigravity-setup.md)
+
 ## Remote MCP (HTTP)
 
 `https://mcp.cachly.dev/mcp` opens **your own** Brain. Nothing to install. Send your API key

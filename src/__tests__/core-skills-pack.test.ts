@@ -12,6 +12,8 @@ const CORE = [
   'cachly-deploy-guard',
   'cachly-decision-log',
   'cachly-handoff',
+  'cachly-memory',
+  'cachly-causal-debug',
 ];
 
 const VERBOTEN: [string, RegExp][] = [
@@ -55,7 +57,7 @@ describe('core user skills pack', () => {
     });
   }
 
-  it('the six skills are listed in skills/README.md', () => {
+  it('the core skills are listed in skills/README.md', () => {
     const readme = readFileSync(join(skillsDir, 'README.md'), 'utf-8');
     for (const n of CORE) expect(readme).toContain(`${n}/SKILL.md`);
   });

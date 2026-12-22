@@ -26,7 +26,7 @@ It works by maintaining a Causal Knowledge Graph (CKG), a structured store of le
 - Hosting: lessons are stored in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in France (EU).
 - Free tier: 1 Brain, 1 project, 50 active lessons, 500 recalls a month, no credit card. Paid plans start with 7 days for €0 with a card.
 - GDPR: data export (Art. 20) and erasure (Art. 17). Deleting your account in the dashboard is a hard delete: your Brains, search vectors, access keys and audit entries are removed immediately. Backups, Stripe invoices and server logs (up to 14 days) follow their own retention periods: https://cachly.dev/legal/privacy
-- 14 MIT licensed Agent Skills: https://cachly.dev/skills
+- 16 MIT licensed Agent Skills: https://cachly.dev/skills
 - Repo X-ray, a free web tool that needs no login: https://cachly.dev/roentgen
 
 ## Installation (zero config)
@@ -150,7 +150,7 @@ Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-
 
 ## Agent Skills
 
-14 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. The `skills` tool needs Node 22.20 or newer. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
+16 MIT licensed Agent Skills connect the static playbook of a SKILL.md file with the Brain. Install all: `npx skills@latest add cachly-dev/skills`. For Hermes Agent: `npx skills@latest add cachly-dev/skills -a hermes-agent -g`. The `skills` tool needs Node 22.20 or newer. Source: https://github.com/cachly-dev/skills. Overview: https://cachly.dev/skills
 
 - grill-with-brain: asks architecture and edge-case questions before any code, using the pitfalls your team already hit.
 - okf-knowledge-sync: exports lessons as an Open Knowledge Format folder and imports such folders.
@@ -166,6 +166,8 @@ Guide with a tested opencode.json: https://cachly.dev/blog/opencode-claude-code-
 - cachly-deploy-guard: runs a go/no-go check before a deploy, migration or infrastructure change.
 - cachly-decision-log: records a decision in ADR style with context, consequences and rejected alternatives.
 - cachly-handoff: hands a session over between AI tools in a fixed format through the handoff note and the inbox.
+- cachly-memory: the routine for every task: brief and recall, work, save the lesson, close; includes what not to save.
+- cachly-causal-debug: on an error or a risky change, causal_trace before any search or fix, brain_predict before a deploy or migration.
 
 ## Company knowledge
 
