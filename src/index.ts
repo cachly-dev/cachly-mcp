@@ -1366,6 +1366,7 @@ import {
   hermesDa, hermesOrdner, hermesRootHinweis, hermesZielOrdner, installHermesMcp, installHermesSkill, type HermesOrt,
 } from './hermes.js';
 import { buildLessonsMarkdown, buildLessonsJsonl, vonRohLektion, ohneMarkierte, type ExportLesson } from './brain-export.js';
+import { baueManifest, pruefeManifest, sichererText, EXPORT_DATEIEN, MANIFEST_DATEI, type ExportDatei } from './export-manifest.js';
 import { detectEditor as detectEditorImpl } from './editor.js';
 import { erkenneHookEditoren, EDITOR_EIGENE_DATEIEN } from './editor-erkennung.js';
 import { universalSetup, formatiereUniversal } from './universal-setup.js';
@@ -3415,12 +3416,55 @@ if (process.argv[2] === 'digest') {
 // Usage: npx -y @cachly-dev/mcp-server@latest export [--out DIR] [--format md|jsonl|both]
 // Writes your own Brain's lessons to disk: lessons.md to read, lessons.jsonl to
 // reuse. "No model lock-in — leave anytime and take your data," made real.
+// lessons.manifest.json holds size and SHA-256 of both files.
+// Usage: ... export --verify DIR   checks them offline, without a key.
+// Exit: 0 unchanged and complete, 1 mismatch or broken, 2 unchanged but the export was incomplete.
 
 if (process.argv[2] === 'export') {
   const { writeFile, mkdir } = await import('node:fs/promises');
   const { resolve } = await import('node:path');
   const argv = process.argv.slice(3);
   const flag = (name: string) => { const i = argv.indexOf(`--${name}`); return i !== -1 ? argv[i + 1] : undefined; };
+
+  // Vor Schluessel und Netz: pruefen kann jeder, der den Ordner hat.
+  if (argv.some((a) => a === '--verify' || a.startsWith('--verify='))) {
+    const ordner = argv.find((a) => a.startsWith('--verify='))?.slice('--verify='.length) || leseFlag(argv, 'verify');
+    if (!ordner) {
+      console.log('\n❌ Missing folder. Usage: export --verify <folder>\n');
+      process.exit(1);
+    }
+    const { lstatSync, readFileSync } = await import('node:fs');
+    const pruefOrdner = resolve(ordner);
+    // Nur echte Dateien: ein Link oder eine Pipe im fremden Ordner wird nicht verfolgt.
+    const lies = (name: string): Buffer | null => {
+      try {
+        const pfad = resolve(pruefOrdner, name);
+        return lstatSync(pfad).isFile() ? readFileSync(pfad) : null;
+      } catch { return null; }
+    };
+    const manifestBytes = lies(MANIFEST_DATEI);
+    const erg = manifestBytes === null
+      ? { code: 1 as const, fehler: [`${MANIFEST_DATEI} is missing or not a readable file`], manifest: undefined }
+      : pruefeManifest(manifestBytes.toString('utf-8'), lies);
+    if (erg.code === 1 || !erg.manifest) {
+      console.log(`\n❌ Export check failed: ${pruefOrdner}`);
+      for (const f of erg.fehler) console.log(`   ${f}`);
+      console.log('');
+      process.exit(1);
+    }
+    const m = erg.manifest;
+    console.log(erg.code === 0
+      ? `\n✅ Export unchanged and complete: ${pruefOrdner}`
+      : `\n⚠️  Export unchanged, but it was INCOMPLETE when written: ${pruefOrdner}`);
+    if (erg.code === 2) console.log(`   ${sichererText(m.note ?? 'no reason recorded')}`);
+    for (const f of m.files) console.log(`   ${f.name}: ${f.lessons} lesson${f.lessons === 1 ? '' : 's'}, ${f.bytes} bytes, SHA-256 matches`);
+    if (m.lessons_withheld > 0) console.log(`   ${m.lessons_withheld} of ${m.lessons_total} lessons withheld from the files at export time.`);
+    for (const name of EXPORT_DATEIEN) {
+      if (!m.files.some((f) => f.name === name) && lies(name) !== null) console.log(`   Note: ${name} is in this folder but not covered by the manifest.`);
+    }
+    console.log('   The check finds damage and accidental edits. It is not a signature.\n');
+    process.exit(erg.code);
+  }
 
   const format = flag('format') ?? 'both';
   if (format !== 'md' && format !== 'jsonl' && format !== 'both') {
@@ -3512,6 +3556,7 @@ if (process.argv[2] === 'export') {
 
     await mkdir(outDir, { recursive: true });
     const written: string[] = [];
+    const dateien: Array<{ name: ExportDatei; inhalt: string }> = [];
     // Markierte Lektionen (tuersteher:verdacht) stehen nicht im Klartext in den Dateien (Beschluss 01.12.2026).
     const zurueckN = ohneMarkierte(lessons).zurueckgehalten.length;
     if (zurueckN > 0) {
@@ -3519,14 +3564,26 @@ if (process.argv[2] === 'export') {
     }
     if (format === 'md' || format === 'both') {
       const mdPath = resolve(outDir, 'lessons.md');
-      await writeFile(mdPath, buildLessonsMarkdown(lessons), 'utf-8');
+      const inhalt = buildLessonsMarkdown(lessons);
+      await writeFile(mdPath, inhalt, 'utf-8');
+      dateien.push({ name: 'lessons.md', inhalt });
       written.push(`${lessons.length} lesson${lessons.length === 1 ? '' : 's'} → ${mdPath}`);
     }
     if (format === 'jsonl' || format === 'both') {
       const jsonlPath = resolve(outDir, 'lessons.jsonl');
-      await writeFile(jsonlPath, buildLessonsJsonl(lessons), 'utf-8');
+      const inhalt = buildLessonsJsonl(lessons);
+      await writeFile(jsonlPath, inhalt, 'utf-8');
+      dateien.push({ name: 'lessons.jsonl', inhalt });
       written.push(`${lessons.length} lesson${lessons.length === 1 ? '' : 's'} → ${jsonlPath}`);
     }
+    // Zuletzt: bricht der Export vorher ab, passt kein altes Manifest zu neuen Dateien.
+    const manifestPfad = resolve(outDir, MANIFEST_DATEI);
+    const manifest = baueManifest({
+      erstelltAm: new Date(), instanzId: instanceId, werkzeugVersion: CURRENT_VERSION,
+      unvollstaendig, gesamt: lessons.length, zurueckgehalten: zurueckN, dateien,
+    });
+    await writeFile(manifestPfad, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
+    written.push(`Checksums → ${manifestPfad} (check later: export --verify <folder>)`);
 
     if (unvollstaendig) {
       console.log('⚠️  Export INCOMPLETE — this is not your whole Brain:');
@@ -4769,7 +4826,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('upgrade', 'Check for updates');
   zeile('uninstall', 'Take cachly out of this project (--dry-run first)');
   console.log('  \x1b[1mYour data:\x1b[0m');
-  zeile('export', 'Write your lessons to disk (md / jsonl)');
+  zeile('export', 'Write your lessons to disk (md / jsonl); --verify <dir> checks them');
   zeile('skills sync', 'Write team lessons as SKILL.md files (--check for CI)');
   zeile('okf export | import', 'Lessons as an Open Knowledge Format bundle (.okf/)');
   zeile('index [dir]', 'Index a project into the Brain (CI)');

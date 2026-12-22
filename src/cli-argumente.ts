@@ -138,7 +138,13 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   demo: ['Shows what cachly does, without an account.'],
   digest: ['[--instance-id <id>]', 'Weekly summary of what your AI learned.'],
   doctor: ['[--instance-id <id>]', 'Checks the setup: key, API, instance, hooks.'],
-  export: ['[--instance-id <id>] [--format md|jsonl|both] [--out <dir>]', 'Writes all lessons of a Brain to files.'],
+  export: [
+    '[--instance-id <id>] [--format md|jsonl|both] [--out <dir>] | --verify <dir>',
+    'Writes all lessons of a Brain to files, plus lessons.manifest.json with their checksums.\n' +
+    '--verify checks an export offline, without a key. Exit code: 0 unchanged and complete,\n' +
+    '1 changed, missing or broken, 2 unchanged but the export was incomplete.\n' +
+    'Checksums show damage and accidental edits. They are not a signature.',
+  ],
   health: ['Shows the state of your Brain.'],
   index: ['[--dir <path>]', 'Indexes source files into the Brain.'],
   init: ['--instance-id <id> --api-key <key> [--editor|--client <name>] [--no-skill]', 'Writes the MCP config for one editor or agent (hermes included).'],

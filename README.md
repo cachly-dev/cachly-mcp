@@ -257,6 +257,14 @@ and `lessons.jsonl` (to reuse). Code excerpts are stored only when you call
 [what leaves your machine](https://cachly.dev/docs/eu-hosted-mcp-memory-server) before you
 decide.
 
+**Check an export.** `export` also writes `lessons.manifest.json` with the size, SHA-256
+checksum and lesson count of each file, and says whether the export was complete.
+`npx -y @cachly-dev/mcp-server@latest export --verify <folder>` checks the files against it
+on your machine, without a key and without calling the cachly API. Exit code `0`: unchanged
+and complete. `1`: a file was changed or is missing, or the manifest is broken. `2`: unchanged,
+but the export was incomplete. The checksums show damage and accidental edits. They are not a
+signature: someone who replaces both a file and the manifest is not detected.
+
 ## Pricing
 
 | Plan | Price | People | What you get |
@@ -464,7 +472,8 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 |---|---|
 | `okf export [--dir .okf]` | Lessons as an Open Knowledge Format folder: one Markdown file each plus `index.md`; superseded, private and group lessons stay out |
 | `okf import [--dir .okf]` | Save such a folder into the Brain; existing topics stay unless `--update` |
-| `export` | Write every lesson to `lessons.md` and `lessons.jsonl` |
+| `export` | Write every lesson to `lessons.md` and `lessons.jsonl`, plus checksums in `lessons.manifest.json` |
+| `export --verify <folder>` | Check an export offline, without a key (exit code `0`, `1` or `2`, see above) |
 | `skills sync` | Write proven team lessons and the approved skills from your dashboard as `SKILL.md` files into your repo (see below) |
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |
 | `unindex` | Remove the code index again, both copies. Lists the files first; `--yes` removes them |
