@@ -147,7 +147,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   ],
   health: ['Shows the state of your Brain.'],
   index: ['[--dir <path>]', 'Indexes source files into the Brain.'],
-  init: ['--instance-id <id> --api-key <key> [--editor|--client <name>] [--no-skill]', 'Writes the MCP config for one editor or agent (hermes included).'],
+  init: ['--instance-id <id> --api-key <key> [--editor|--client <name>] [--no-skill] [--with-governance-ci]', 'Writes the MCP config for one editor or agent (hermes included). --with-governance-ci adds a GitHub Actions check that fails only on new findings in AI rule files.'],
   'import-docs': ['<folder>', 'Imports documents into the Brain.'],
   invite: ['<email>', 'Invites a teammate.'],
   join: ['<token> | --brain <id>', 'Joins a team Brain.'],

@@ -26,6 +26,7 @@ import { standPfad } from './neue-fassung.js';
 import { AUFTRAG, FEHLSCHLAG, SPERRE } from './konto-anlegen.js';
 import { netBalance } from './ambient-recall.js';
 import { schreibeSicher, sichere } from './datei-sicher.js';
+import { RATSCHE_BASELINE_DATEI, RATSCHE_WORKFLOW_DATEI } from './governance-ci.js';
 import { istTestSchluessel } from './uebernahme.js';
 
 export type Stufe = 'projekt' | 'global';
@@ -611,6 +612,12 @@ function planeTomlConfig(o: PlanEingabe, plan: Plan, datei: string): void {
   }
 }
 
+/** Die Ratsche braucht weder Konto noch Server. Sie ist ab dem Commit Teil der CI des Teams und bleibt deshalb. */
+function planeRatsche(o: PlanEingabe, plan: Plan): void {
+  if (!existsSync(join(o.projekt, RATSCHE_WORKFLOW_DATEI))) return;
+  plan.vonHand.push({ stufe: 'projekt', text: `${RATSCHE_WORKFLOW_DATEI} stays: the check works without cachly. To remove it, delete it together with ${RATSCHE_BASELINE_DATEI}.` });
+}
+
 function planeGitHook(o: PlanEingabe, plan: Plan): void {
   const git = join(o.projekt, '.git');
   if (!existsSync(git)) return;
@@ -835,6 +842,7 @@ export function plane(eingabe: PlanEingabe): Plan {
   planeAnweisungen(o, plan);
   planeHooks(o, plan);
   planeGitHook(o, plan);
+  planeRatsche(o, plan);
   planeGlobal(o, plan);
   planeHermes(o, plan);
   planeFremdeSkills(o, plan);

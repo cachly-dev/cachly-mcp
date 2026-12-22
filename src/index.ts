@@ -1293,6 +1293,7 @@ import { instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruef
 export { buildClaudeMdBlock };
 import { uninstallBefehl, type UninstallUmgebung } from './uninstall.js';
 import { gitLesen } from './git-ohne-shell.js';
+import { formatiereGovernance, governanceFehlgeschlagen, richteGovernanceCiEin } from './governance-ci.js';
 import { ersterAbruf, abrufZeilen, ABRUF_LOG_FORMAT, ABRUF_LOG_ANZAHL } from './erster-abruf.js';
 import { browserAdresse, fuerCmd } from './browser-adresse.js';
 import { hierOhneBrowser, istOhneBrowserGrund, OHNE_BROWSER_NAME } from './ohne-browser.js';
@@ -5105,7 +5106,7 @@ if (process.argv[2] === 'init') {
   }
 
   if (!instanceId || !apiKey) {
-    console.error('\nUsage: npx -y @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor|--client claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode|hermes] [--all-editors] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
+    console.error('\nUsage: npx -y @cachly-dev/mcp-server@latest init --instance-id <uuid> --api-key <cky_live_...> [--editor|--client claude|cursor|windsurf|copilot|continue|cline|zed|codex|gemini|antigravity|grok|opencode|hermes] [--all-editors] [--with-governance-ci] [--project-dir /path] [--api-url https://your-self-hosted-backend]\n');
     console.error('First time? Run the zero-config wizard (signs you in, auto-provisions): npx -y @cachly-dev/mcp-server@latest autopilot\n');
     console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
     process.exit(1);
@@ -5243,6 +5244,7 @@ if (process.argv[2] === 'init') {
   //   --universal [--dry-run]   alle erkannten Clients (universal-setup.ts)
   //   --seed-git                die ersten Lektionen sofort aus `git log`
   //   --self-scoring / --no-self-scoring   Selbstbewertung ein/aus (selbstbewertung.ts)
+  //   --with-governance-ci      Ratsche gegen neue Regel-Verstoesse in GitHub Actions (governance-ci.ts)
   if (argv.includes('--universal') || argv.includes('--seed-git')) {
     const fsSync = await import('node:fs');
     const heimInfo = diesesHeim();
@@ -5279,6 +5281,14 @@ if (process.argv[2] === 'init') {
       : `${an ? '✅' : '✓ '} Self-scoring ${an ? 'ON' : 'OFF'} (${r.settings}) — a green build after smart_recall adds a derived signal; 0 AI tokens`);
   }
 
+  // Zuletzt, damit die Baseline auch die Dateien sieht, die init eben geschrieben hat.
+  let governanceFehlt = false;
+  if (argv.includes('--with-governance-ci')) {
+    const g = richteGovernanceCiEin(projectDir, { dryRun: argv.includes('--dry-run') });
+    for (const z of formatiereGovernance(g)) console.log(z);
+    governanceFehlt = governanceFehlgeschlagen(g);
+  }
+
   const initSecs = ((Date.now() - initStart) / 1000).toFixed(1);
   if (hermesFehlt && editor === 'hermes') {
     console.log('\n⚠️  Hermes Agent is NOT configured: its config.yaml was not changed (see above). The key and the project rules are saved.\n');
@@ -5305,7 +5315,8 @@ if (process.argv[2] === 'init') {
   console.log(`   Re-run \`init\` anytime — it's idempotent (only writes what changed).`);
   console.log(`\n   📛 Add a live badge to your README:`);
   console.log(`      npx -y @cachly-dev/mcp-server@latest badge\n`);
-  process.exit(0);
+  if (governanceFehlt) console.log('⚠️  The rules ratchet for GitHub Actions is NOT set up (see above). The rest of the setup is done.\n');
+  process.exit(governanceFehlt ? 1 : 0);
 }
 
 // ── CLI: cachly-mcp health ────────────────────────────────────────────────────────

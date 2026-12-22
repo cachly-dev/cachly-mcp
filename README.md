@@ -464,6 +464,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | `demo` | Preview your Brain from git history (no account needed) |
 | `setup` (alias `autosetup`) | Interactive variant: pick editors yourself |
 | `init --editor <id>` | Write the config for one editor, with flags |
+| `init --with-governance-ci` | Also add a GitHub Actions check for your AI rule files: `.github/workflows/cachly-rules-ratchet.yml` plus `.audit-rules-baseline.json`. It runs `@cachly-dev/audit-rules --ratchet` and fails only on findings that are not in the baseline. Existing files are never overwritten |
 | `claim` | Move a test Brain into your account, lessons included |
 | `upgrade` | Check for updates |
 | `uninstall` | Take cachly out of this project again. Shows your numbers first, then the plan; `--dry-run` only lists, `--global` adds the home folder |
