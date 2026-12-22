@@ -184,7 +184,8 @@ This adds the tools only. For lessons before each prompt in Claude Code, use the
 }
 ```
 
-- Several Brains in your account, or a key bound to one Brain? Add the header
+- A key bound to one Brain opens that Brain, no extra header needed.
+- Several Brains in your account? Add the header
   `X-Cachly-Instance: <instance id>` (see https://cachly.dev/instances).
 - The server never decides who may see a Brain: the cachly API checks your key on every new
   connection (at least every 10 minutes). A revoked key stops working within 10 minutes.

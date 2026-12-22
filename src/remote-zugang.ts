@@ -317,6 +317,9 @@ export const ZUGANG_MAX = 200;
 export const ABLEHNUNG_TTL_MS = 60_000;
 export const ABLEHNUNG_MAX = 1000;
 
+/** Hier nennt die API einem Schluessel die Instanz, an die er gebunden ist (PfadEigeneBindung in apikey_auth.go). */
+export const PFAD_EIGENE_BINDUNG = '/api/v1/api-keys/instance';
+
 /** `retryAfterS`: Wert des Retry-After-Kopfs der API (nur bei 429 gelesen). */
 type Abruf = (pfad: string, schluessel: string) => Promise<{ status: number; body: unknown; retryAfterS?: number }>;
 
@@ -532,6 +535,19 @@ export function baueZugangsAufloeser(
       return waehleStandardBrain(r.body);
     }
     if (r.status === 403) {
+      // Die Liste ist fuer gebundene Schluessel gesperrt. Die API nennt dem Schluessel
+      // aber seine eigene Bindung; danach laeuft dieselbe Pruefung wie mit Instanzkopf.
+      // Eine aeltere API kennt den Weg nicht (403/404): dann bleibt die alte Auskunft.
+      const b = await abruf(PFAD_EIGENE_BINDUNG, schluessel);
+      if (b.status === 429) throw zuVieleAnfragen(b);
+      if (b.status === 401) throw new ZugangAbgelehnt(401, abgelehnt);
+      if (b.status >= 500) {
+        throw new ZugangAbgelehnt(502, `The cachly API answered ${b.status}. Please try again in a moment.`);
+      }
+      const gebunden = b.status === 200 ? (b.body as { instance_id?: unknown } | null)?.instance_id : undefined;
+      if (typeof gebunden === 'string' && UUID_FORM.test(gebunden)) {
+        return ohneMerker(schluessel, gebunden.toLowerCase(), false);
+      }
       throw new ZugangAbgelehnt(
         400,
         'This API key is bound to a single Brain and cannot list instances. ' +

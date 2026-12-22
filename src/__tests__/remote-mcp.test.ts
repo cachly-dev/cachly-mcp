@@ -29,6 +29,7 @@ import {
   poolSchluessel,
   waehleRemoteInstanz,
   instanzWahlFehlerText,
+  PFAD_EIGENE_BINDUNG,
 } from '../remote-zugang.js';
 import { rsaAussteller, unterschreibe, zugangsAnsprueche } from './helfer/test-jwt.js';
 
@@ -44,6 +45,7 @@ const INST_2 = '22222222-2222-4222-8222-222222222222';
 const INST_3 = '33333333-3333-4333-8333-333333333333';
 /** Ein Schluessel mit ZWEI Brains (INST_1, INST_2), wie das OpenBot-Konto vom 21.12.2026. */
 const KEY_MEHR = 'cky_live_MEHRMEHRMEHRMEHRMEHRMEHR';
+const KEY_GEBUNDEN = 'cky_live_gebunden_0123456789abcdef';
 
 describe('Kopf lesen', () => {
   it('nimmt Bearer mit cky_-Schluessel', () => {
@@ -169,7 +171,47 @@ describe('Zugang aufloesen: die API entscheidet', () => {
     await expect(keine.loese(KEY_A, undefined)).rejects.toThrow(/has no Brain yet/);
   });
 
-  it('gebundener Schluessel (Liste 403): Hinweis auf den Kopf, kein Absturz', async () => {
+  /** Attrappe der API fuer einen Schluessel, der an INST_1 gebunden ist. */
+  const gebundeneApi = (gefragt: string[], bindung: { status: number; body: unknown }) => async (pfad: string) => {
+    gefragt.push(pfad);
+    if (pfad === PFAD_EIGENE_BINDUNG) return bindung;
+    return { status: pfad === `/api/v1/instances/${INST_1}` ? 200 : 403, body: null };
+  };
+
+  it('gebundener Schluessel ohne Wahl: seine Instanz, von der API bestaetigt und gemerkt', async () => {
+    const gefragt: string[] = [];
+    const z = baueZugangsAufloeser(gebundeneApi(gefragt, { status: 200, body: { instance_id: INST_1.toUpperCase() } }));
+    await expect(z.loese(KEY_A, undefined)).resolves.toBe(INST_1);
+    await expect(z.loese(KEY_A, undefined)).resolves.toBe(INST_1);
+    expect(gefragt).toEqual(['/api/v1/instances', PFAD_EIGENE_BINDUNG, `/api/v1/instances/${INST_1}`]);
+  });
+
+  it('gebundener Schluessel mit fremder Instanz im Kopf: weiter 403, ohne Umbiegen auf die eigene', async () => {
+    const gefragt: string[] = [];
+    const z = baueZugangsAufloeser(gebundeneApi(gefragt, { status: 200, body: { instance_id: INST_1 } }));
+    const fehler = await z.loese(KEY_A, INST_2).catch((e: unknown) => e);
+    expect((fehler as ZugangAbgelehnt).httpStatus).toBe(403);
+    expect(gefragt).toEqual([`/api/v1/instances/${INST_2}`]);
+  });
+
+  it('gebundenes Brain ist weg (404): 403, nie ein anderes Brain', async () => {
+    const z = baueZugangsAufloeser(gebundeneApi([], { status: 200, body: { instance_id: INST_2 } }));
+    const fehler = await z.loese(KEY_A, undefined).catch((e: unknown) => e);
+    expect((fehler as ZugangAbgelehnt).httpStatus).toBe(403);
+  });
+
+  it('Bindung nicht lesbar: 429 bleibt 429, 5xx wird 502, Unsinn wird die alte 400', async () => {
+    const status = async (bindung: { status: number; body: unknown }) => {
+      const e = await baueZugangsAufloeser(gebundeneApi([], bindung)).loese(KEY_A, undefined).catch((x: unknown) => x);
+      return (e as ZugangAbgelehnt).httpStatus;
+    };
+    expect(await status({ status: 429, body: null })).toBe(429);
+    expect(await status({ status: 503, body: null })).toBe(502);
+    expect(await status({ status: 200, body: { instance_id: null } })).toBe(400);
+    expect(await status({ status: 200, body: { instance_id: '../me' } })).toBe(400);
+  });
+
+  it('aeltere API ohne den Bindungs-Weg (403): Hinweis auf den Kopf, kein Absturz', async () => {
     const z = baueZugangsAufloeser(async () => ({ status: 403, body: null }));
     const fehler = await z.loese(KEY_A, undefined).catch((e: unknown) => e);
     expect(fehler).toBeInstanceOf(ZugangAbgelehnt);
@@ -553,6 +595,13 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
         res.writeHead(404); res.end('{"error":"not found"}');
         return;
       }
+      if (auth === `Bearer ${KEY_GEBUNDEN}`) {
+        // Gebunden an INST_2: InstanceScopeGuard sperrt die Liste und jede andere Instanz.
+        if (req.url === PFAD_EIGENE_BINDUNG) { res.end(JSON.stringify({ instance_id: INST_2 })); return; }
+        if (req.url === `/api/v1/instances/${INST_2}`) { res.end('{"status":"running"}'); return; }
+        res.writeHead(403); res.end('{"error":"forbidden"}');
+        return;
+      }
       if (auth !== `Bearer ${KEY_A}`) { res.writeHead(401); res.end('{"error":"unauthorized"}'); return; }
       if (req.url === '/api/v1/instances') { res.end(JSON.stringify({ data: [{ id: INST_1, status: 'running' }] })); return; }
       if (req.url === `/api/v1/instances/${INST_1}`) { res.end(JSON.stringify({ id: INST_1, status: 'running' })); return; }
@@ -920,6 +969,16 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     expect(r.status).toBe(400);
     expect(r.text).toContain('2 Brains');
     expect(r.text).toContain('https://mcp.cachly.dev/mcp/<instance-id>');
+  });
+
+  it('gebundener Schluessel an /mcp ohne Kopf und ohne Pfad: 200 statt 400; fremde Instanz weiter 403', async () => {
+    const kopf = { Authorization: `Bearer ${KEY_GEBUNDEN}`, 'X-Real-IP': '198.51.100.71' };
+    const ohne = await rpc(`${base}/mcp`, 'tools/list', {}, kopf);
+    expect(ohne.status).toBe(200);
+    const eigene = await rpc(`${base}/mcp`, 'tools/list', {}, { ...kopf, 'X-Cachly-Instance': INST_2 });
+    expect(eigene.status).toBe(200);
+    const fremd = await rpc(`${base}/mcp`, 'tools/list', {}, { ...kopf, 'X-Cachly-Instance': INST_1 });
+    expect(fremd.status).toBe(403);
   });
 
   it('Pfad /mcp/<id>: nur der Authorization-Kopf genuegt, geoeffnet wird genau diese Instanz', async () => {
