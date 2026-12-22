@@ -334,6 +334,8 @@ export class Vektorbestand {
   /** Kompakt, ausserhalb des Heaps (siehe Packvektor); die Rohbytes fuer die Plattenkopie stecken darin. */
   private vektoren = new Map<string, Packvektor>();
   private geladen = 0;
+  /** Einmal VOLLSTAENDIG vom Server (bzw. aus der Kopie) geladen. */
+  private vollGeladen = false;
   /** Dieser Prozess hat sich schon einmal aus der Plattenkopie gefuellt (oder es versucht). */
   private kopieVersucht = false;
   /** Schluessel mit einem Wert aus der Kopie, den der Server noch nicht bestaetigt hat. */
@@ -467,8 +469,23 @@ export class Vektorbestand {
         if (!da.has(k)) { this.vektoren.delete(k); this.ungeprueft.delete(k); geaendert++; }
       }
     }
+    // Unvollstaendig (ein Block blieb auch nach der Wiederholung ohne Antwort,
+    // Vorfall 21.12.2026): das Geholte BLEIBT — der naechste Aufruf holt nur
+    // noch den Rest (`fehlend` oben) —, aber der Bestand gilt nicht als
+    // geladen. Ein erstes Laden, das so endet, ist kein Bestand, auf den eine
+    // Frage antworten darf: es meldet sich als Fehler, die Frage nimmt die
+    // Woerter. Vorher verwarf eine einzige abgelaufene MGET alles Geholte, und
+    // jeder kalte Aufruf fing wieder bei null an.
+    if (!ergebnis.vollstaendig) {
+      if (geaendert > 0) this.kopieVeraltet = true;
+      if (!this.vollGeladen) {
+        throw new Error(`meaning index still loading (${this.vektoren.size} of ${schluessel.length} vectors)`);
+      }
+      return;
+    }
     // `jetzt` plus die Ladedauer: das Ende des Ladens, auch unter einer Test-Uhr.
     this.geladen = jetzt + (Date.now() - start);
+    this.vollGeladen = true;
 
     // Die Kopie folgt dem Bestand. werteMitKopie schreibt nur, was es selbst
     // geholt hat; hier steht der ganze Bestand, also schreibt der Bestand.

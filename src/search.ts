@@ -4,6 +4,7 @@ import { wortGewichtBerechnen, STANDARD_SCHWELLEN, type WortGewichtSchwellen } f
 import { createHash } from 'node:crypto';
 import { werteMitKopie } from './plattenkopie.js';
 import { zeitpunkt } from './zeitmessung.js';
+import { Zeitscheibe } from './zeitscheibe.js';
 import { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
 import { istMehrmandant } from './remote-zugang.js';
@@ -2098,8 +2099,12 @@ async function bestandNeuBauen(
     // seine Zerlegung laege sonst ganz im Heap (Vorfall 21.12.2026).
     if (content) paare.push({ key, content: content.length > WORTBESTAND_MAX_ZEICHEN ? content.slice(0, WORTBESTAND_MAX_ZEICHEN) : content });
   }
-  const gebauter = bestandAusDokumenten(paare);
-  zeitpunkt('wortbestand: zerlegt');
+  // In Zeitscheiben (zeitscheibe.ts): beim Kaltstart laden die
+  // Bedeutungsbestaende ueber dieselbe Verbindung, ihre MGETs laufen gegen die
+  // 8-s-Uhr von ioredis. Eine Zerlegung am Stueck hielt deren Antworten fest.
+  const scheibe = new Zeitscheibe();
+  const gebauter = await bestandAusDokumentenStueckweise(paare, scheibe);
+  zeitpunkt(`wortbestand: zerlegt (${scheibe.pausen} Pausen)`);
   if (!gebauter) return null;
   if (ausKopie.size > 0) gebauter.ausKopie = true;
   // Waehrend des Bauens entwertet: dieser Bestand darf die jetzt Wartenden
@@ -2169,10 +2174,36 @@ class Nachbarpaare {
 export function bestandAusDokumenten(
   paare: Array<{ key: string; content: string }>,
 ): Wortbestand | null {
+  const bau = baueBestand(paare);
+  for (let s = bau.next(); ; s = bau.next()) if (s.done) return s.value;
+}
+
+/**
+ * Wie `bestandAusDokumenten`, aber in Zeitscheiben (zeitscheibe.ts): nach
+ * jeder Scheibe kommt die Ereignisschleife dran. Dasselbe Ergebnis, dieselbe
+ * Rechnung (EIN Generator fuer beide) — nur haelt sie beim Kaltstart die
+ * Antworten der anderen Bestaende nicht mehr fest (Vorfall 21.12.2026).
+ */
+export async function bestandAusDokumentenStueckweise(
+  paare: Array<{ key: string; content: string }>,
+  scheibe: Zeitscheibe = new Zeitscheibe(),
+): Promise<Wortbestand | null> {
+  const bau = baueBestand(paare);
+  for (let s = bau.next(); ; s = bau.next()) {
+    if (s.done) return s.value;
+    if (scheibe.faellig()) await scheibe.pause();
+  }
+}
+
+/** Der Bau selbst. Meldet sich nach jedem Dokument (yield), sonst unveraendert. */
+function* baueBestand(
+  paare: Array<{ key: string; content: string }>,
+): Generator<void, Wortbestand | null, void> {
   const docs: DocEntry[] = [];
   let totalTokens = 0;
 
   for (let i = 0; i < paare.length; i++) {
+    if (i > 0) yield;
     const { key, content } = paare[i];
 
     // Indiziert wird der ROHE Inhalt, nicht eine Auswahl von Feldern.
@@ -2218,7 +2249,9 @@ export function bestandAusDokumenten(
 
   // ── Step 2: IDF (inverse document frequency) ──
   const docFreq = new Map<string, number>();
-  for (const doc of docs) {
+  for (let d = 0; d < docs.length; d++) {
+    if (d % 256 === 255) yield;
+    const doc = docs[d];
     const seen = new Set<string>();
     for (const t of doc.tokens) {
       if (!seen.has(t)) {

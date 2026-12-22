@@ -204,7 +204,10 @@ export async function werteMitKopie(
     const gescheitert: string[] = [];
     for (let i = 0; i < liste.length; i += groesse) {
       const block = liste.slice(i, i + groesse);
-      const antwort = await hole(block);
+      // Ein abgelehnter Block (z. B. "Command timed out", Vorfall 21.12.2026)
+      // zaehlt wie ein Block ohne Antwort: er wird einmal wiederholt. Bis dahin
+      // riss die Ablehnung das GANZE Laden mit, auch alles schon Geholte.
+      const antwort = await hole(block).catch((): Array<string | null | undefined> => []);
       for (let j = 0; j < block.length; j++) {
         const w = antwort[j];
         if (w === undefined) gescheitert.push(block[j]);
