@@ -66,7 +66,7 @@ export type InstanzWahl<T> =
   | { ok: false; fehler: string };
 
 /** Volle Kennung oder eindeutiger Anfang ab 8 Zeichen (so zeigt setup sie an: `8e03addd…`). */
-function findeInstanz<T extends { id: string }>(instanzen: readonly T[], wunsch: string): T | undefined {
+export function findeInstanz<T extends { id: string }>(instanzen: readonly T[], wunsch: string): T | undefined {
   const w = wunsch.trim().toLowerCase();
   const genau = instanzen.find((i) => i.id.toLowerCase() === w);
   if (genau || w.length < 8) return genau;

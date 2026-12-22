@@ -13,6 +13,15 @@
 - **New command `team-pack`**: writes the team setup from the Brain into the repo as one declarative pack (`cachly-team-pack.json`: rules, skills, hooks, MCP entry) plus the files it describes. `team-pack --check` changes nothing and lists every difference to the Brain and to the files. Exit 0: in sync, 1: drift, 2: could not check. No key and no personal skill goes into the pack.
 - **New command `snapshot`**: saves the approved lessons to `~/.cachly` (owner-only file, secrets redacted). `snapshot search "<query>"` searches them without network, with the word search of the product. Every output starts with `Offline snapshot (as of <date>) — not live`. `uninstall --global` removes the file.
 
+## [0.14.72] - 2026-12-22 - *"Your sign-in code survives."*
+
+- `autopilot`, `setup`, `login` and `join` remember the sign-in code. If the command is stopped while you are still in the browser (an AI agent's time limit, Ctrl+C, a closed terminal), run it again: the same code continues. If you confirmed it in the meantime, the setup goes on without a second visit to the browser.
+- A remembered code that no longer works is replaced by a fresh one before anything is shown.
+- If your editor picked up the key first, the CLI uses that key instead of reporting an expired code. `login` never falls back to the old key.
+- `join` saves the key after sign-in. Before, it was only written to `~/.claude/mcp.json`, so other editors asked for a second sign-in.
+- A Brain that is still starting or asleep no longer counts as "no running Brain": the setup wakes it and waits. A suspended or unpaid Brain ends the setup at once, with the reason.
+- A short server error while reading or creating the Brain is retried. After an error you stay signed in, and the message names the exact command to run again.
+
 ## [0.14.71] - 2026-12-22 - *"Sign in once, and never start over."*
 
 - `autopilot` and `setup` reuse the key already saved on this machine, so a second run needs no second sign-in. `login` still signs in anew, and trial keys are never reused here.
