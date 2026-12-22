@@ -476,6 +476,8 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | `export` | Write every lesson to `lessons.md` and `lessons.jsonl`, plus checksums in `lessons.manifest.json` |
 | `export --verify <folder>` | Check an export offline, without a key (exit code `0`, `1` or `2`, see above) |
 | `skills sync` | Write proven team lessons and the approved skills from your dashboard as `SKILL.md` files into your repo (see below) |
+| `team-pack [--check]` | Write your team setup (rules, skills, hooks, MCP entry) from the Brain into the repo; `--check` reports drift (see below) |
+| `snapshot [save]`, `snapshot search "<query>"` | Keep the approved lessons on this computer and search them without network (see below) |
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |
 | `unindex` | Remove the code index again, both copies. Lists the files first; `--yes` removes them |
 | `learn-git [repo]` | Learn lessons from recent git commits |
@@ -557,6 +559,43 @@ Without a key, without network or on a server error nothing is deleted; you get 
 lesson skills still sync. Plain prompts (not skills) are not written to files; they stay available as
 MCP prompts. `--only-org` writes only entries shared with the organization, `--lessons-only` skips
 the dashboard skills. `--check` also reports dashboard skills that are out of date.
+
+#### One team setup, checked in CI (`team-pack`)
+
+```bash
+npx -y @cachly-dev/mcp-server@latest team-pack            # writes the pack and the files it describes
+npx -y @cachly-dev/mcp-server@latest team-pack --check    # changes nothing, lists every difference
+```
+
+`team-pack` writes `cachly-team-pack.json` and what it describes: the rules of the Brain (as text in the
+pack), the skills of `skills sync`, the Claude Code hooks (`.claude/settings.json`, `.claude/hooks/`) and
+the `cachly` entry in `.mcp.json`. Commit these files. `--target`, `--min-lessons`, `--max-lessons` and
+`--lessons-only` work as in `skills sync` and are remembered in the pack. Only skills shared with the
+organization go in. Your own hooks, other MCP servers and hand-written skills stay as they are, and no key
+is written to any file.
+
+`--check` compares the pack with the Brain and with the files in the project:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | In sync |
+| `1` | Drift. Each difference is one line, for example `[hooks] .claude/settings.json: the Stop hook is missing` |
+| `2` | Could not check (no pack, no key, Brain not reachable) |
+
+The pack holds the text of your rules. In a public repository everyone can read them.
+
+#### Read offline (`snapshot`)
+
+```bash
+npx -y @cachly-dev/mcp-server@latest snapshot                          # save, needs the network
+npx -y @cachly-dev/mcp-server@latest snapshot search "deploy timeout"  # never uses the network
+```
+
+The snapshot is one file in `~/.cachly`, readable only by you. Private, group, replaced, expired and
+flagged lessons stay out; secrets are redacted. Every search result starts with
+`Offline snapshot (as of <date>) — not live`, also with `--json` (field `notice`). It is a word search,
+without the search by meaning of the live Brain. Offline, `npx` needs the package in its cache; after
+`npm i -g @cachly-dev/mcp-server` the command `cachly-mcp snapshot search "<query>"` always works.
 </details>
 
 ### CI integration

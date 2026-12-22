@@ -411,6 +411,8 @@ export async function wendePromptSkillsAn(
   ziel: SkillZiel,
   plan: PromptSkillPlan,
   schreiben: boolean,
+  /** `behalte`: eigene Dateien, die trotz fehlendem Plan liegen bleiben (team-pack: persoenliche Skills). */
+  opt: { behalte?: (inhalt: string) => boolean } = {},
 ): Promise<AnwendenErgebnis> {
   const basis = join(wurzel, ZIEL_ORDNER[ziel]);
   const aenderungen: Aenderung[] = [];
@@ -441,7 +443,7 @@ export async function wendePromptSkillsAn(
       if (!eintrag.isDirectory() || !eintrag.name.startsWith(PROMPT_ORDNER_PRAEFIX) || geplant.has(eintrag.name)) continue;
       const pfad = join(basis, eintrag.name, 'SKILL.md');
       const bisher = await lies(pfad);
-      if (bisher === null || !bisher.includes(PROMPT_MARKER)) continue;
+      if (bisher === null || !bisher.includes(PROMPT_MARKER) || opt.behalte?.(bisher)) continue;
       aenderungen.push({ art: 'entfernt', pfad });
       if (schreiben) {
         await rm(pfad);

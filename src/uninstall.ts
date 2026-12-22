@@ -1,3 +1,4 @@
+import { SCHNAPPSCHUSS_MUSTER } from './offline-schnappschuss.js';
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
@@ -717,7 +718,7 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
   const uebrig: string[] = [];
   for (const n of namen.sort()) {
     const pfad = join(cachlyDir, n);
-    if (HEIM_DATEI_MUSTER.test(n) && liesDatei(pfad) !== null) {
+    if ((HEIM_DATEI_MUSTER.test(n) || SCHNAPPSCHUSS_MUSTER.test(n)) && liesDatei(pfad) !== null) {
       const was = n === basename(credentialsPath({ home: '' }))
         ? 'your key and Brain id; other projects on this computer lose their access'
         : 'cachly data on this computer';

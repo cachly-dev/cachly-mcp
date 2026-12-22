@@ -7,6 +7,11 @@
 
 ---
 
+## [Unreleased]
+
+- **New command `team-pack`**: writes the team setup from the Brain into the repo as one declarative pack (`cachly-team-pack.json`: rules, skills, hooks, MCP entry) plus the files it describes. `team-pack --check` changes nothing and lists every difference to the Brain and to the files. Exit 0: in sync, 1: drift, 2: could not check. No key and no personal skill goes into the pack.
+- **New command `snapshot`**: saves the approved lessons to `~/.cachly` (owner-only file, secrets redacted). `snapshot search "<query>"` searches them without network, with the word search of the product. Every output starts with `Offline snapshot (as of <date>) — not live`. `uninstall --global` removes the file.
+
 ## [0.14.70] - 2026-12-21 - *"You see it when your Brain helps."*
 
 - Receipt in the chat: when Cachly brings a lesson back, one line shows it, for example `✓ Cachly Memory (2026-12-03 · docker:layer-cache +2)`. It carries the date and topic of the best lesson and counts the others with `+N`. The line is built in `quittung.ts`.

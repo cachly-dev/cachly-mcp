@@ -1328,7 +1328,7 @@ import { autoIndexErlaubt, gitSperre, indexSperre } from './index-ordner.js';
 import { entferneIndex } from './index-entfernen.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
-  resolveApiKey, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
+  resolveApiKey, credentialsPath, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
 } from './credentials.js';
 import {
   istSofortTestSchluessel, ersetzeInstanceId, istBekanntWeg, merkeWeg, nimmHinweisEinmal, legeEinmalAn, ist404,
@@ -3742,6 +3742,58 @@ if (process.argv[2] === 'skills') {
     process.exit(1);
   }
   process.exit(0);
+}
+
+/** Der ganze Bestand ueber GET /export. Wirft, wenn der Server nicht alles lesen konnte. */
+async function holeVollenBestand(apiKey: string, instanceId: string): Promise<ExportLesson[]> {
+  if (!apiKey) throw new Error('no cachly key found (environment or ~/.cachly/credentials.json). Run: npx -y @cachly-dev/mcp-server@latest autopilot');
+  const res = await fetch(`${API_URL}/api/v1/instances/${encodeURIComponent(instanceId)}/export`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!res.ok) throw new Error(`export HTTP ${res.status}`);
+  const dump = await res.json() as { lessons?: unknown[]; complete?: boolean; note?: string; lesson_count?: number };
+  if (!Array.isArray(dump?.lessons)) throw new Error('unexpected answer from the export endpoint');
+  const lektionen = dump.lessons.map(vonRohLektion).filter((l): l is ExportLesson => l !== null);
+  if (dump.complete === false || dump.note || (typeof dump.lesson_count === 'number' && lektionen.length < dump.lesson_count)) {
+    throw new Error(dump.note ?? 'the Brain could not be read completely, so nothing was changed');
+  }
+  return lektionen;
+}
+
+// ── CLI: cachly-mcp team-pack [--check] ───────────────────────────────────────────
+// Regeln, Skills, Hooks und MCP-Eintrag aus dem Brain als pruefbares Paket (team-paket.ts).
+// Kein MCP-Werkzeug: das Werkzeug-Schema bleibt, wie es ist.
+
+if (process.argv[2] === 'team-pack') {
+  const apiKey = cliSchluessel();
+  const { teamPaketKommando } = await import('./team-paket.js');
+  process.exit(await teamPaketKommando(process.argv.slice(3), {
+    instanz: cliInstanz(),
+    instanzAusFlag: !!instanzAusArgumenten(process.argv.slice(3)),
+    heute: new Date().toISOString().split('T')[0]!,
+    holeLektionen: (id) => holeVollenBestand(apiKey, id),
+    // Nicht holeRegeln: das faellt still auf eine alte Kopie zurueck, hier zaehlt nur der Server.
+    holeRegeln: (id) => regelAbrufMitFetch(API_URL, apiKey, fetch, 30000)(`/api/v1/instances/${encodeURIComponent(id)}/rules`)
+      .catch((e: Error) => { throw new Error(`rules ${e.message}`); }),
+    holeSkills: (id) => holeFreigegebeneSkills(API_URL, apiKey, id),
+    mcpEnv: (id) => buildServerEnv('', id),
+  }));
+}
+
+// ── CLI: cachly-mcp snapshot [save] | search "<frage>" ────────────────────────────
+// Offline lesen (offline-schnappschuss.ts). `search` fasst das Netz nie an. Kein MCP-Werkzeug.
+
+if (process.argv[2] === 'snapshot') {
+  const instanceId = cliInstanz();
+  const { dirname } = await import('node:path');
+  const { schnappschussKommando } = await import('./offline-schnappschuss.js');
+  process.exit(await schnappschussKommando(process.argv.slice(3), {
+    instanz: instanceId,
+    ordner: dirname(credentialsPath()),
+    jetzt: () => new Date(),
+    holeLektionen: () => holeVollenBestand(cliSchluessel(), instanceId),
+  }));
 }
 
 // ── CLI: cachly-mcp import-docs <ordner> --source <id> ─────────────────────────────

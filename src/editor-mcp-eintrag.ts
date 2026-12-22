@@ -357,7 +357,7 @@ export async function installGrokMcp(
 // ── Gemini CLI: JSON ─────────────────────────────────────────────────────────
 
 /** JSON-Text mit sortierten Schluesseln: gleicher Inhalt, gleicher Text. */
-function kanonisch(x: unknown): string {
+export function kanonisch(x: unknown): string {
   const sortiere = (v: unknown): unknown => Array.isArray(v)
     ? v.map(sortiere)
     : istObjekt(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortiere(v[k])])) : v;
@@ -403,6 +403,12 @@ async function schreibeMcpServersJson(
   legeOrdnerAn(dirname(pfad));
   schreibeSicher(pfad, mitZeilenende(JSON.stringify(neu, null, 2)));
   return { datei, status: roh ? 'updated' : 'written' };
+}
+
+export const CLAUDE_MCP_DATEI = '.mcp.json';
+/** .mcp.json (Claude Code) fuer `team-pack`. Kein Schluessel in der Datei. */
+export async function installClaudeMcp(projectDir: string, env: Record<string, string>): Promise<McpEintragErgebnis> {
+  return schreibeMcpServersJson(projectDir, CLAUDE_MCP_DATEI, { command: SERVER_BEFEHL, args: [...SERVER_ARGS], env });
 }
 
 /** .gemini/settings.json: mcpServers.cachly neben den Gemini-Hooks (ambient-hooks.ts). */

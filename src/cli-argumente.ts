@@ -5,8 +5,8 @@
 export const BEKANNTE_BEFEHLE: readonly string[] = [
   'ambient-auffrischen', 'ambient-credit', 'ambient-recall', 'ambient-stats', 'autopilot', 'autosetup',
   'badge', 'bench', 'claim', 'cls-ingest', 'consolidate', 'demo', 'digest', 'doctor', 'export', 'health', 'index', 'init',
-  'import-docs', 'invite', 'join', 'learn-git', 'login', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'startwissen-import', 'status',
-  'tool-specs', 'uninstall', 'unindex', 'upgrade',
+  'import-docs', 'invite', 'join', 'learn-git', 'login', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'snapshot', 'startwissen-import', 'status',
+  'team-pack', 'tool-specs', 'uninstall', 'unindex', 'upgrade',
 ];
 
 export type ArgumentArt = 'server' | 'hilfe' | 'version' | 'unbekannt';
@@ -161,8 +161,10 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   setup: ['[--instance-id <id>] [--api-url <url>] [--yes]', 'Guided setup: signs in, picks a Brain and writes your editor configs.'],
   share: ['Shares your Brain statistics.'],
   skills: ['sync [--target claude|agents|opencode] [--out <dir>] [--check]', 'Turns proven lessons into agent skills.'],
+  snapshot: ['[save] | search "<query>" [--limit N] [--json] [--file <path>]', 'Saves the approved lessons on this computer and searches them without network.'],
   'startwissen-import': ['Internal: background import of the git history.'],
   status: ['Shows the connection status.'],
+  'team-pack': ['[--check] [--out <dir>] [--target claude|agents|opencode] [--lessons-only]', 'Writes the team setup (rules, skills, hooks, MCP entry) from the Brain. --check reports drift and exits 1.'],
   'tool-specs': ['[--format openapi|anthropic|openai]', 'Prints the tool definitions.'],
   uninstall: ['[--dry-run] [--yes] [--global] [--project-dir <path>]', 'Removes what init, setup and autopilot wrote.'],
   unindex: ['[--instance-id <id>] [--yes]', 'Removes the code index, both copies. Without --yes it only lists the files.'],

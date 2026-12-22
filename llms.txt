@@ -117,6 +117,8 @@ One command configures every detected editor: `npx -y @cachly-dev/mcp-server@lat
 - Windsurf: `autopilot` writes `~/.codeium/windsurf/mcp_config.json`. Restart Windsurf.
 - HTTP/API (no install): remote MCP at https://mcp.cachly.dev/mcp. `tools/list` works without a key; tool calls need `Authorization: Bearer <key>`.
 - Skills for the repo: `npx -y @cachly-dev/mcp-server@latest skills sync` (`--target agents` for Antigravity and Codex).
+- Team setup in the repo: `npx -y @cachly-dev/mcp-server@latest team-pack` writes rules, skills, hooks and the MCP entry from the Brain; `team-pack --check` exits 1 on drift (for CI).
+- Offline: `npx -y @cachly-dev/mcp-server@latest snapshot` saves the approved lessons locally, `snapshot search "<query>"` searches them without network and always shows the date of the snapshot.
 - Check it worked: ask the assistant to call `smart_recall` with a short question; an empty Brain answers that nothing is stored yet.
 
 ## Documentation
