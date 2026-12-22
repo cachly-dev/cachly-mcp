@@ -24,7 +24,7 @@ It works by maintaining a Causal Knowledge Graph (CKG), a structured store of le
 - Product: persistent shared memory for AI coding assistants, delivered as an MCP server.
 - Package: `@cachly-dev/mcp-server` on npm, license Apache-2.0.
 - Hosting: lessons are stored in Nuremberg, Germany. Search results are re-ranked by a model on cachly's own server in France (EU).
-- Free tier: 1 Brain, 1 project, 50 active lessons, 500 recalls a month, no credit card. Paid plans start with 7 days for €0 with a card.
+- Free tier: 1 Brain, 1 project, 50 active lessons, 500 recalls a month, no credit card. Solo and Team start with 14 days free, no card needed; Business starts with 7 days for €0 with a card.
 - GDPR: data export (Art. 20) and erasure (Art. 17). Deleting your account in the dashboard is a hard delete: your Brains, search vectors, access keys and audit entries are removed immediately. Backups, Stripe invoices and server logs (up to 14 days) follow their own retention periods: https://cachly.dev/legal/privacy
 - 16 MIT licensed Agent Skills: https://cachly.dev/skills
 - Repo X-ray, a free web tool that needs no login: https://cachly.dev/roentgen
@@ -292,7 +292,7 @@ Each page names its source and date for every statement about another product.
 ## Pricing
 
 - Free: 1 Brain instance, 1 project, one person, 50 active lessons, 500 recalls a month, no credit card
-- Solo, Team and Business start with 7 days for €0 with a card, then renew monthly unless cancelled
+- Solo and Team start with 14 days free, no card needed (without a card nothing is charged); Business starts with 7 days for €0 with a card. After the trial, plans renew monthly unless cancelled
 - Solo (€9.90/mo): one person
 - Team (€15/mo) per seat, from 2 seats
 - Business (€29/mo) per seat, from 10 seats: SSO, audit log, Confluence and Jira connection, redaction of IBANs, card numbers and tax IDs before a lesson is stored (email addresses optional)
