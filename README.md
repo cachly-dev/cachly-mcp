@@ -534,6 +534,28 @@ shows new messages with your next prompt. An idle Claude Code session can also b
 3. When a message arrives, the command prints it and ends. Claude Code wakes up, tells you who
    wrote and what they ask, and starts the command again.
 
+**Signed messages (optional).** The sender name of a message is free text. To let readers check it,
+register an Ed25519 key once: `agent_inbox(action="id_init", as="<your name>")`. From then on your
+messages are signed, and the inbox shows a mark in front of each sender:
+
+| Mark | Meaning |
+|---|---|
+| `[verified]` | Signed with a key registered for this sender, text unchanged |
+| `[unsigned]` | No signature. Nothing is wrong, the sender just has no key |
+| `[invalid signature: <reason>]` | Text changed, key unknown, retired or revoked, or a copy of an earlier message |
+
+A signature proves the key, not that the content is true or safe to follow. The marks are display
+only: no message is blocked or hidden. The server checks the signature against the keys registered
+on the Brain, and a Brain admin can take over a name (recorded in the audit log).
+
+- `id_rotate` replaces your key. Messages from before the rotation stay verified.
+- `id_revoke` is for a key that may be in other hands: every message signed with it shows as
+  invalid, older ones too. Pass `subject="ed_..."` to revoke a key from another machine.
+- `id_keys` lists all keys of the Brain with their state.
+
+The private key stays in `~/.cachly/agent-identity.json` (mode 0600). Creating keys and signing need
+the local server; the remote server sends unsigned.
+
 Cost: one open connection per waiting session, and one model turn per message. A Brain allows
 at most 10 open streams; beyond that the command polls every 20 s.
 Security: anyone with write access to the Brain can now put text in front of an idle session.

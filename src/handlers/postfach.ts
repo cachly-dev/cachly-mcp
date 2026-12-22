@@ -17,11 +17,22 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import {
+  AGENT_KEY_ID_RE,
+  betreffStichwort,
+  erzeugeAgentSchluessel,
+  ladeAgentSchluessel,
+  signierePost,
+  speichereAgentSchluessel,
+  trimmeWieServer,
+  type AgentSchluessel,
+  type PostfachSignatur,
+} from '../agent-identitaet.js';
 import { rahmeEin } from '../einblendung-rahmen.js';
 import { schwaerze } from '../geheimnis-filter.js';
 import { clientName, ermittleQuelle } from '../herkunft.js';
 import {
-  POSTFACH_HINWEIS, absenderVon, lesePqBriefMetadaten, zeitText, zustellbar, type PostfachNachricht,
+  POSTFACH_HINWEIS, SIGNATUR_HINWEIS, absenderVon, lesePqBriefMetadaten, signaturMarke, zeitText, zustellbar, type PostfachNachricht,
 } from '../postfach.js';
 import {
   empfangeGeheimnisBlindInEnv,
@@ -35,6 +46,7 @@ import {
   type PqPublicIdentity,
 } from '../pq-vault.js';
 import { istMehrmandant } from '../remote-zugang.js';
+import { apiFehler } from '../rolle.js';
 
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
 
@@ -86,11 +98,42 @@ interface SendenAntwort {
   proposed?: boolean;
   geschwaerzt?: unknown;
   tuersteher?: unknown;
+  /** Der Filter hat den Text geaendert, die Signatur passte nicht mehr. */
+  signatur_verworfen?: boolean;
+}
+
+/**
+ * Signiert eine Sendung, wenn fuer dieses Brain und diesen Namen ein Schluessel
+ * auf dem Rechner liegt (id_init). Ohne Schluessel bleibt die Sendung, wie sie
+ * ist. Ein Fehler hier haelt keine Nachricht auf, er wird nur gemeldet.
+ */
+function signiert(
+  instanz: string,
+  sendung: { an: string; von: string; betreff: string; text: string; antwort_auf?: string; art?: string },
+): { sendung: typeof sendung & { signatur?: PostfachSignatur }; hinweis: string } {
+  if (istMehrmandant()) return { sendung, hinweis: '' }; // fremder Rechner: hier liegt kein Schluessel des Absenders
+  try {
+    const schluessel = ladeAgentSchluessel(instanz, sendung.von);
+    if (!schluessel) return { sendung, hinweis: '' };
+    const betreff = betreffStichwort(sendung.betreff);
+    const signatur = signierePost({
+      instanz, von: sendung.von, an: sendung.an, art: sendung.art ?? 'info', stichwort: betreff,
+      antwortAuf: sendung.antwort_auf ?? '', text: sendung.text,
+    }, schluessel);
+    return { sendung: { ...sendung, betreff, signatur }, hinweis: `🔏 Signed with \`${schluessel.key_id}\`.` };
+  } catch (e) {
+    return { sendung, hinweis: `⚠️ Sent unsigned: ${(e as Error).message}` };
+  }
+}
+
+function signaturHinweis(r: SendenAntwort, hinweis: string): string[] {
+  if (r.signatur_verworfen) return ['⚠️ The signature was dropped because the text was redacted: the message shows as unsigned.'];
+  return hinweis ? [hinweis] : [];
 }
 
 async function senden(instanz: string, args: Record<string, unknown>, ich: string, apiFetch: ApiFetch): Promise<string> {
   const an = String(args.to ?? '').trim().toLowerCase();
-  const text = String(args.message ?? '').trim();
+  const text = trimmeWieServer(String(args.message ?? ''));
   const betreff = String(args.subject ?? '').trim();
   const antwortAuf = String(args.reply_to ?? '').trim();
   const artRoh = String(args.kind ?? '').trim().toLowerCase();
@@ -101,16 +144,17 @@ async function senden(instanz: string, args: Record<string, unknown>, ich: strin
   if (!text) return fehlt('`message` is required. Put the request in the first 100 characters.');
   if ([...text].length > POSTFACH_TEXT_MAX) return fehlt(`\`message\` has ${[...text].length} characters, at most ${POSTFACH_TEXT_MAX}.`);
 
+  const { sendung, hinweis } = signiert(instanz, {
+    an,
+    von: ich,
+    betreff,
+    text,
+    ...(antwortAuf ? { antwort_auf: antwortAuf } : {}),
+    ...(artRoh === 'handoff' ? { art: 'handoff' } : {}),
+  });
   const r = await apiFetch<SendenAntwort>(`/api/v1/instances/${encodeURIComponent(instanz)}/postfach`, {
     method: 'POST',
-    body: JSON.stringify({
-      an,
-      von: ich,
-      betreff,
-      text,
-      ...(antwortAuf ? { antwort_auf: antwortAuf } : {}),
-      ...(artRoh === 'handoff' ? { art: 'handoff' } : {}),
-    }),
+    body: JSON.stringify(sendung),
   });
   const handoffHinweis = artRoh === 'handoff' ? ' (🤝 team handoff)' : '';
   const zeilen = [`📮 Message for **${an}** saved (from ${ich})${handoffHinweis}.`, `Topic: \`${r.topic ?? '?'}\``];
@@ -123,6 +167,7 @@ async function senden(instanz: string, args: Record<string, unknown>, ich: strin
   if (Number.isFinite(geschwaerzt) && geschwaerzt > 0) zeilen.push(`🔒 ${geschwaerzt} secret(s) were redacted before saving.`);
   const verdacht = Array.isArray(r.tuersteher) ? r.tuersteher.length : r.tuersteher ? 1 : 0;
   if (verdacht > 0) zeilen.push('🚧 The gatekeeper flagged the text (instructions or a risky command). Flagged messages are not delivered.');
+  zeilen.push(...signaturHinweis(r, hinweis));
   return zeilen.join('\n');
 }
 
@@ -149,16 +194,19 @@ async function lesen(instanz: string, args: Record<string, unknown>, ich: string
         ? ' · 🤝 team handoff'
         : '';
     const gelesen = n.schon_gelesen ? ' · already read' : '';
-    zeilen.push('', `### from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${gelesen}`);
+    zeilen.push('', `### ${signaturMarke(n)}from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${gelesen}`);
     if (pqMeta) {
       zeilen.push(
         `🔐 **Post-Quantum Sealed Secret:** \`${pqMeta.env}\` (recipient \`${pqMeta.fp}\` · \`${pqMeta.alg}\`)`,
         `Write blindly to \`.env.local\` (0 plaintext bytes in AI context): \`agent_inbox(action="pq_receive_env", subject="${n.topic}", env_file=".env.local")\``,
       );
     } else {
-      zeilen.push(schwaerze(String(n.what_worked ?? '')).text.trim() || '(empty)');
+      // Eine Kopfzeile im Text darf nicht wie eine weitere (gepruefte) Nachricht aussehen.
+      const text = schwaerze(String(n.what_worked ?? '')).text.trim().replace(/^(\s*)(#{1,6}\s)/gm, '$1\\$2');
+      zeilen.push(text || '(empty)');
     }
   }
+  if (post.some((n) => n.signatur?.status === 'verified')) zeilen.push('', SIGNATUR_HINWEIS);
   zeilen.push('', `Reply: agent_inbox(action="send", to="<sender>", reply_to="<topic>", message="...")`);
 
   const neu = post.filter((n) => !n.schon_gelesen && typeof n.id === 'string' && n.id).map((n) => n.id as string);
@@ -239,19 +287,21 @@ async function pqSendeAusEnv(instanz: string, args: Record<string, unknown>, ich
     `/api/v1/instances/${encodeURIComponent(instanz)}/pq-keys/${encodeURIComponent(an)}`,
   );
   const umschlag = versiegleGeheimnisPq(klartext, empfaenger, envName);
+  const { sendung, hinweis } = signiert(instanz, {
+    an,
+    von: ich,
+    betreff: `pq-secret-${envName.toLowerCase()}`,
+    art: 'pq-secret',
+    text: JSON.stringify(umschlag),
+  });
   const r = await apiFetch<SendenAntwort>(`/api/v1/instances/${encodeURIComponent(instanz)}/postfach`, {
     method: 'POST',
-    body: JSON.stringify({
-      an,
-      von: ich,
-      betreff: `pq-secret-${envName.toLowerCase()}`,
-      art: 'pq-secret',
-      text: JSON.stringify(umschlag),
-    }),
+    body: JSON.stringify(sendung),
   });
   return [
     `🔐 Sealed & delivered \`${envName}\` (${Buffer.byteLength(klartext, 'utf8')} bytes) to **@${an}** (\`${umschlag.fp}\`, \`${PQ_ALGORITHM}\`).`,
     `Topic: \`${r.topic ?? '?'}\` · **0 plaintext bytes** exposed to AI context or server.`,
+    ...signaturHinweis(r, hinweis),
   ].join('\n');
 }
 
@@ -307,6 +357,91 @@ async function pqEmpfangeInEnv(instanz: string, args: Record<string, unknown>, i
   ].join('\n');
 }
 
+interface AgentKeyZeile {
+  handle: string;
+  key_id: string;
+  status: string;
+  created_at?: string;
+}
+
+function agentKeyWeg(instanz: string, name: string): string {
+  return `/api/v1/instances/${encodeURIComponent(instanz)}/agent-keys/${encodeURIComponent(name)}`;
+}
+
+async function registriere(instanz: string, ich: string, k: AgentSchluessel, ersetzt: string, apiFetch: ApiFetch): Promise<void> {
+  await apiFetch(agentKeyWeg(instanz, ich), {
+    method: 'PUT',
+    body: JSON.stringify({ key_id: k.key_id, ed25519_pub: k.ed25519_pub, ...(ersetzt ? { replaces: ersetzt } : {}) }),
+  });
+}
+
+const BEWEIST = 'Your messages are signed from now on. A signature proves the key, not that the content is true.';
+
+async function idInit(instanz: string, ich: string, apiFetch: ApiFetch): Promise<string> {
+  const vorhanden = ladeAgentSchluessel(instanz, ich);
+  if (vorhanden) {
+    try {
+      await registriere(instanz, ich, vorhanden, '', apiFetch);
+      return [`🔏 **@${ich}** already has the active key \`${vorhanden.key_id}\`.`, BEWEIST].join('\n');
+    } catch (e) {
+      // Woanders abgeloest oder widerrufen: mit einem neuen Schluessel weiter.
+      if (apiFehler(e).code !== 'key_no_longer_active') throw e;
+    }
+  }
+  const neu = erzeugeAgentSchluessel();
+  await registriere(instanz, ich, neu, '', apiFetch);
+  speichereAgentSchluessel(instanz, ich, neu);
+  return [
+    `🔏 Signing key registered for **@${ich}**: \`${neu.key_id}\` (Ed25519).`,
+    BEWEIST,
+    'The private key stays local in `~/.cachly/agent-identity.json` (mode 0600).',
+  ].join('\n');
+}
+
+async function idWechsel(instanz: string, ich: string, apiFetch: ApiFetch): Promise<string> {
+  const alt = ladeAgentSchluessel(instanz, ich);
+  if (!alt) return fehlt(`no local signing key for @${ich}. Run agent_inbox(action="id_init", as="${ich}") first.`);
+  const neu = erzeugeAgentSchluessel();
+  await registriere(instanz, ich, neu, alt.key_id, apiFetch);
+  // Erst nach der Zusage des Servers: sonst waere der alte Schluessel weg und der neue unbekannt.
+  speichereAgentSchluessel(instanz, ich, neu);
+  return [
+    `🔏 Key of **@${ich}** rotated: \`${alt.key_id}\` → \`${neu.key_id}\`.`,
+    'Messages sent before the rotation stay verified. If the old key may be in other hands, also revoke it: ' +
+      `agent_inbox(action="id_revoke", as="${ich}", subject="${alt.key_id}").`,
+  ].join('\n');
+}
+
+async function idWiderruf(instanz: string, args: Record<string, unknown>, ich: string, apiFetch: ApiFetch): Promise<string> {
+  const wunsch = String(args.subject ?? '').trim().toLowerCase();
+  if (wunsch && !AGENT_KEY_ID_RE.test(wunsch)) return fehlt('`subject` must be a key id (`ed_` + 16 hex), see action="id_keys".');
+  let lokal: AgentSchluessel | null = null;
+  try {
+    lokal = istMehrmandant() ? null : ladeAgentSchluessel(instanz, ich);
+  } catch (e) {
+    if (!wunsch) throw e; // mit Kennung geht der Widerruf auch ohne lesbare Datei
+  }
+  const keyId = wunsch || lokal?.key_id;
+  if (!keyId) return fehlt('no local signing key: pass the key id as `subject`, see action="id_keys".');
+  await apiFetch(`${agentKeyWeg(instanz, ich)}/revoke`, { method: 'POST', body: JSON.stringify({ key_id: keyId }) });
+  const war = lokal?.key_id === keyId;
+  if (war) speichereAgentSchluessel(instanz, ich, null);
+  return [
+    `🚫 Key \`${keyId}\` of **@${ich}** revoked. All messages signed with it now show as invalid, also older ones.`,
+    ...(war ? [`You send unsigned until you run agent_inbox(action="id_init", as="${ich}").`] : []),
+  ].join('\n');
+}
+
+async function idListe(instanz: string, apiFetch: ApiFetch): Promise<string> {
+  const r = await apiFetch<{ keys?: AgentKeyZeile[] }>(`/api/v1/instances/${encodeURIComponent(instanz)}/agent-keys`);
+  const liste = Array.isArray(r?.keys) ? r.keys : [];
+  if (liste.length === 0) return '🔏 No signing keys on this Brain yet. Create one: agent_inbox(action="id_init", as="<handle>").';
+  return [
+    `🔏 **${liste.length} signing key${liste.length === 1 ? '' : 's'}** on this Brain:`,
+    ...liste.map((k) => `- **@${k.handle}** · \`${k.key_id}\` · ${k.status}${k.created_at ? ` · since ${zeitText(k.created_at)}` : ''}`),
+  ].join('\n');
+}
+
 export async function handlePostfachTool(
   name: string,
   args: Record<string, unknown>,
@@ -328,9 +463,15 @@ export async function handlePostfachTool(
     if (aktion === 'pq_send_env') return pqSendeAusEnv(instanz, args, ichPq, apiFetch);
     if (aktion === 'pq_receive_env') return pqEmpfangeInEnv(instanz, args, ichPq, apiFetch);
   }
+  if (aktion === 'id_keys') return idListe(instanz, apiFetch);
   const ich = eigenerName(args.as);
   if (!NAME_RE.test(ich)) return fehlt('`as` is required here: your own tool name, e.g. claude, cursor, antigravity.');
+  if (aktion === 'id_revoke') return idWiderruf(instanz, args, ich, apiFetch);
+  if (aktion === 'id_init' || aktion === 'id_rotate') {
+    if (istMehrmandant()) return fehlt('Creating a signing key requires local stdio MCP: the private key never touches a remote server.');
+    return aktion === 'id_init' ? idInit(instanz, ich, apiFetch) : idWechsel(instanz, ich, apiFetch);
+  }
   if (aktion === 'send') return senden(instanz, args, ich, apiFetch);
   if (aktion === 'read') return lesen(instanz, args, ich, apiFetch);
-  return fehlt('`action` must be "send", "read", "pq_init", "pq_keys", "pq_send_env" or "pq_receive_env".');
+  return fehlt('`action` must be "send", "read", "pq_init", "pq_keys", "pq_send_env", "pq_receive_env", "id_init", "id_rotate", "id_revoke" or "id_keys".');
 }

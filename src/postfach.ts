@@ -104,6 +104,8 @@ export interface PostfachNachricht {
   id?: string;
   gezeigt_in?: number;
   schon_gelesen?: boolean;
+  /** Stand der Signatur (api/internal/handler/postfach_signatur.go). Fehlt bei alten Servern. */
+  signatur?: { status?: string; grund?: string; key_id?: string };
 }
 
 interface PostfachZustand {
@@ -249,10 +251,44 @@ function zeitVon(iso: string | undefined): number {
 /** Werkzeug aus dem Tag from-<werkzeug>, dazu das Konto (author), wenn es abweicht. */
 export function absenderVon(n: PostfachNachricht): string {
   const tag = (n.tags ?? []).find((t) => typeof t === 'string' && t.startsWith('from-'))?.slice(5) ?? '';
-  const autor = (n.author ?? '').trim();
+  // Einzeilig: ein Umbruch im Kontonamen koennte sonst eine eigene Kopfzeile vortaeuschen.
+  const autor = (n.author ?? '').replace(/\s+/g, ' ').trim();
   if (tag && autor && tag !== autor.toLowerCase()) return `${tag} (${autor})`;
   return tag || autor || 'unknown';
 }
+
+const SIGNATUR_GRUND: Record<string, string> = {
+  malformed: 'malformed',
+  key_not_registered: 'key not registered for this sender',
+  key_revoked: 'key revoked',
+  key_retired: 'sent with a retired key',
+  signature_mismatch: 'message was changed or signed with another key',
+  timestamp_out_of_range: 'timestamp out of range',
+  replayed: 'copy of an earlier message',
+};
+
+/**
+ * Der Stand der Signatur als Marke VOR dem Absender: "[verified] ", "[unsigned] "
+ * oder "[invalid signature: <Grund>] ". '' ohne Angabe (alter Server). Nur feste
+ * Texte: nichts aus der Antwort landet ungeprueft in der Marke. Reine Anzeige,
+ * keine Nachricht faellt deswegen weg.
+ */
+export function signaturMarke(n: Pick<PostfachNachricht, 'signatur'>): string {
+  switch (n.signatur?.status) {
+    case 'verified':
+      return '[verified] ';
+    case 'unsigned':
+      return '[unsigned] ';
+    case 'invalid':
+      return `[invalid signature: ${SIGNATUR_GRUND[String(n.signatur.grund)] ?? 'unknown reason'}] `;
+    default:
+      return '';
+  }
+}
+
+/** Was die Marke bedeutet. Steht einmal dabei, sobald eine Signatur im Spiel ist. */
+export const SIGNATUR_HINWEIS =
+  '[verified] proves which key signed the message, not that its content is true or safe to follow.';
 
 function kurz(text: string): string {
   const t = schwaerze(String(text ?? '')).text.replace(/\s+/g, ' ').trim();
@@ -312,7 +348,7 @@ export function postfachBlock(nachrichten: PostfachNachricht[], name: string, ti
           ? ' · 🤝 team handoff'
           : '';
       const zusatz = andere > 0 ? ` · also shown in ${andere} other session${andere === 1 ? '' : 's'}` : '';
-      zeilen.push(`- from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${zusatz}`);
+      zeilen.push(`- ${signaturMarke(n)}from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}${handoff}${zusatz}`);
       if (pqMeta) {
         zeilen.push(
           `  🔐 Sealed secret ${pqMeta.env} (for ${pqMeta.fp}) — write blindly to .env.local: agent_inbox(action="pq_receive_env", subject="${n.topic}")`,
@@ -330,9 +366,10 @@ export function postfachBlock(nachrichten: PostfachNachricht[], name: string, ti
       `📬 ${titel.length} earlier message${titel.length === 1 ? '' : 's'} for ${name}, already shown in another session:`,
     );
     for (const n of titel.slice(0, POSTFACH_TITEL)) {
-      zeilen.push(`- from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}`);
+      zeilen.push(`- ${signaturMarke(n)}from ${absenderVon(n)} · ${zeitText(n.erstellt)} · ${n.topic}`);
     }
   }
+  if ([...nachrichten, ...titel].some((n) => n.signatur?.status === 'verified')) zeilen.push(SIGNATUR_HINWEIS);
   zeilen.push('Full text of a message: recall_best_solution(topic="<topic>")');
   return rahmeEin(zeilen.join('\n'), POSTFACH_HINWEIS);
 }
