@@ -93,7 +93,10 @@ describe('CLI join & pollDeviceFlow & setup static guards', () => {
     expect(end).toBeGreaterThan(start);
     const body = src.slice(start, end);
     expect(body).toContain("if (apiKey.startsWith('eyJ'))");
-    expect(body).toContain('if (res.status >= 500) return null;');
+    // 5xx/429 behandelt seit 22.12.2026 leseTokenAntwort (setup-zugang.ts) fuer
+    // alle Anmeldewege gemeinsam; Verhalten: setup-zugang-prozess.test.ts.
+    expect(body.match(/return leseTokenAntwort\(res\);/g)).toHaveLength(2);
+    expect(body).not.toContain('res.json()');
     expect(body).toContain("return 'expired';");
   });
 

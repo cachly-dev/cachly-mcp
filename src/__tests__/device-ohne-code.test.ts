@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { istGeraeteCode, pollDeviceFlow } from '../index.js';
+import { saveApiKey } from '../credentials.js';
 
 /*
  * Anlass (21.12.2026): 160 gescheiterte Anmeldungen in 7 Tagen mit dem Grund
@@ -79,6 +80,28 @@ describe('Geraete-Anmeldung: nie ohne Code abfragen, jeden Abbruch einmal zaehle
     expect(await pollDeviceFlow(flow())).toBe('pending');
     const abfrage = aufrufe.find((a) => a.url.endsWith('/auth/device/token'));
     expect(JSON.parse(abfrage!.body)).toEqual({ device_code: 'dc-ohne-code-test' });
+  });
+
+  it('expired_token, aber ein anderer Prozess hat den Schluessel abgeholt: angemeldet, kein Fehlschlag', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      aufrufe.push({ url: String(url), body: String(init?.body ?? '') });
+      return new Response(JSON.stringify({ error: 'expired_token' }), { status: 400 });
+    }));
+    saveApiKey('cky_live_vomanderenprozess0000000000');
+    expect(await pollDeviceFlow(flow())).toBe('done');
+    expect(meldungen()).toEqual([]);
+  });
+
+  it('expired_token und ein widerrufener Schluessel in der Ablage: nicht angemeldet', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      aufrufe.push({ url: String(url), body: String(init?.body ?? '') });
+      return String(url).includes('/api/v1/instances')
+        ? new Response('{}', { status: 401 })
+        : new Response(JSON.stringify({ error: 'expired_token' }), { status: 400 });
+    }));
+    saveApiKey('cky_live_widerrufen00000000000000000');
+    expect(await pollDeviceFlow(flow())).toBe('expired');
+    expect(meldungen()).toEqual([expect.objectContaining({ event: 'device_flow_failed', reason: 'expired_token' })]);
   });
 
   it('Werkzeugpfad meldet nach "expired" nicht noch einmal "timeout"', () => {

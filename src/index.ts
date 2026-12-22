@@ -6,6 +6,7 @@ import { jwtExpiryMs, checkJwt, handleApiError, diagnoseAuth, planAuthHeal,
          readClientCredentialsFromEnv, buildClientCredentialsBody, clientCredentialsTokenUrl } from './auth.js';
 import { cachlyUrl } from './cachly-url.js';
 import { loesePairingCodeEin } from './pairing.js';
+import { anmeldungEndeText, leseTokenAntwort, pruefeGespeichertenSchluessel, type TokenAntwort } from './setup-zugang.js';
 import { nutzungsSchluessel } from './werkzeug-nutzung.js';
 import { istLieferung, lieferSchluessel, lieferZeileKurz, tokenDerAntwort, hatTreffer, trefferSchluessel } from './geliefert.js';
 import type { FunnelEventName, DashboardMetrics } from './telemetry-types.js';
@@ -757,9 +758,7 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
       body: JSON.stringify({ device_code: flow.deviceCode }),
       signal: AbortSignal.timeout(8000),
     });
-    if (res.status === 429) return { error: 'slow_down' } as { access_token?: string; error?: string };
-    if (res.status >= 500) return null;
-    return res.json() as Promise<{ access_token?: string; error?: string }>;
+    return leseTokenAntwort(res);
   };
   const tryKeycloak = async () => {
     const AUTH_BASE = 'https://auth.cachly.dev/realms/cachly/protocol/openid-connect';
@@ -769,9 +768,7 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
       body: `client_id=cachly-cli&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${flow.deviceCode}`,
       signal: AbortSignal.timeout(8000),
     });
-    if (res.status === 429) return { error: 'slow_down' } as { access_token?: string; error?: string };
-    if (res.status >= 500) return null;
-    return res.json() as Promise<{ access_token?: string; error?: string }>;
+    return leseTokenAntwort(res);
   };
   try {
     const data = flow.codeVon === 'keycloak'
@@ -833,6 +830,20 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
     }
     if (data.error && data.error !== 'authorization_pending') {
       vergissAnmeldung(flow.deviceCode);
+      // Mehrere Prozesse (Editorfenster) teilen sich EINEN gemerkten Code, und
+      // der Schluessel laesst sich nur einmal abholen. Kam ein anderer Prozess
+      // zuerst, liest dieser hier "expired_token", obwohl die Anmeldung
+      // gelungen ist. Der Schluessel liegt dann schon in credentials.json.
+      // Geprueft, damit ein alter, widerrufener Schluessel nicht als Anmeldung gilt.
+      const vonAnderemProzess = data.error === 'expired_token' && !JWT ? readSavedApiKey() : undefined;
+      if (vonAnderemProzess && await pruefeGespeichertenSchluessel(API_URL, vonAnderemProzess, undefined) !== 'abgelehnt') {
+        JWT = vonAnderemProzess;
+        setEmbedJwt(vonAnderemProzess);
+        _deviceFlow = null;
+        _defaultInstanceLastAttempt = 0;
+        await resolveDefaultInstanceId();
+        return 'done';
+      }
       sendFunnelEvent('device_flow_failed', { reason: data.error });
       return 'expired';
     }
@@ -1868,7 +1879,9 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
       if (result === 'expired') {
         // Gemeldet hat pollDeviceFlow schon, mit dem echten Grund.
         _deviceFlow = null;
-        return '⌛ **Authentication timed out.** Please call any tool again to restart the sign-in flow.';
+        // Gleich ein frischer Link statt "call any tool again": der Umweg
+        // ueber einen weiteren Aufruf kostete jeden, der hier noch da war.
+        return `⌛ **The previous sign-in link is no longer valid. Here is a new one.**\n\n${await starteAnmeldung(name)}`;
       }
       // Still pending — the background poller will complete sign-in on its own.
       return [
@@ -3992,6 +4005,7 @@ if (process.argv[2] === 'join') {
 
   // ── Step 1: Ensure a key (same /auth/device flow as setup & startDeviceFlow) ──
   let joinJwt = JWT;
+  const joinBefehl = `npx -y @cachly-dev/mcp-server@latest join ${brainFlag ? `--brain ${brainFlag}` : token}`;
   if (!joinJwt) {
     console.log('\n  No API key found — starting sign-in...\n');
     let deviceCode = '', userCode = '', verifyUri = '', pollInterval = 5000;
@@ -4065,15 +4079,14 @@ if (process.argv[2] === 'join') {
     while (Date.now() < deadline) {
       await new Promise(r => setTimeout(r, pollInterval));
       try {
-        type TokResp = { access_token?: string; error?: string };
-        let tok: TokResp | null = null;
+        let tok: TokenAntwort | null = null;
         if (codeVon === 'cachly') {
           const tokRes = await fetch(`${API_URL}/auth/device/token`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ device_code: deviceCode }),
             signal: AbortSignal.timeout(8000),
           });
-          if (tokRes.status < 500) tok = await tokRes.json() as TokResp;
+          tok = await leseTokenAntwort(tokRes);
         } else {
           const AUTH_BASE = 'https://auth.cachly.dev/realms/cachly/protocol/openid-connect';
           const tokRes = await fetch(`${AUTH_BASE}/token`, {
@@ -4081,7 +4094,7 @@ if (process.argv[2] === 'join') {
             body: `client_id=cachly-cli&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${deviceCode}`,
             signal: AbortSignal.timeout(8000),
           });
-          if (tokRes.status < 500) tok = await tokRes.json() as TokResp;
+          tok = await leseTokenAntwort(tokRes);
         }
         if (tok?.access_token) {
           joinJwt = tok.access_token;
@@ -4103,12 +4116,12 @@ if (process.argv[2] === 'join') {
         }
         if (tok?.error === 'slow_down') pollInterval = Math.min(pollInterval + 2000, 15000);
         else if (tok?.error && tok.error !== 'authorization_pending') {
-          console.log(`\n❌ Sign-in failed (${tok.error}). Run the command again.\n`);
+          console.log(`\n❌ ${anmeldungEndeText(tok.error, joinBefehl)}`);
           process.exit(1);
         }
       } catch { /* polling — keep going */ }
     }
-    if (!joinJwt) { console.log('\n❌ Sign-in timed out. Run the command again.\n'); process.exit(1); }
+    if (!joinJwt) { console.log(`\n❌ ${anmeldungEndeText('timeout', joinBefehl)}`); process.exit(1); }
     JWT = joinJwt;
     sendFunnelEvent('device_flow_completed');
     console.log('  ✅ Signed in!\n');
@@ -5110,12 +5123,20 @@ if (process.argv[2] === 'init') {
 
   if (pairCode && !flag('api-key')) {
     const eingeloest = await loesePairingCodeEin(API_URL, pairCode);
-    if (!eingeloest.ok) {
+    // Zweiter Lauf desselben Befehls: der Code ist verbraucht, aber der erste
+    // Lauf hat den Schluessel abgelegt. Dann weiter damit statt abzubrechen.
+    const gespeichert = eingeloest.ok || apiUrlFlag ? undefined : readSavedApiKey();
+    if (eingeloest.ok) {
+      apiKey = eingeloest.apiKey;
+      console.log('✓  Paired with your logged-in cachly dashboard (single-use code redeemed)');
+    } else if (instanceId && gespeichert
+      && await pruefeGespeichertenSchluessel(API_URL, gespeichert, instanceId) === 'gueltig') {
+      apiKey = gespeichert;
+      console.log('✓  Pairing code already used; continuing with the key saved on this machine');
+    } else {
       console.error(`\n❌ ${eingeloest.grund}\n`);
       process.exit(1);
     }
-    apiKey = eingeloest.apiKey;
-    console.log('✓  Paired with your logged-in cachly dashboard (single-use code redeemed)');
     if (!instanceId) {
       JWT = apiKey;
       const autoId = await autoProvisionInstance();
@@ -5860,20 +5881,45 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   console.log('────────────────────────────────────────\n');
 
   // ── Step 1: Authenticate via one-time Web Pairing Code OR OAuth Device Flow ─
-  let token = process.env.CACHLY_JWT ?? '';
+  let token = '';
+  let ausAnmeldung = false;
+  let pairGescheitert = false;
   if (_pairCode) {
     const eingeloest = await loesePairingCodeEin(API_URL, _pairCode);
-    if (!eingeloest.ok) {
-      console.error(`\n❌ ${eingeloest.grund}\n`);
-      rl.close();
-      process.exit(1);
+    if (eingeloest.ok) {
+      token = eingeloest.apiKey;
+      ausAnmeldung = true;
+      JWT = token; // vor der Meldung, sonst zaehlt sie keinem Konto
+      console.log('✓  Paired with your logged-in cachly dashboard (single-use code redeemed — no second sign-in needed)\n');
+      sendFunnelEvent('device_flow_completed', { source: 'web-pair' });
+    } else {
+      // Kein Abbruch mehr: ein verbrauchter oder abgelaufener Code ist kein
+      // Grund, die Einrichtung zu beenden. Weiter mit dem gespeicherten
+      // Schluessel oder der normalen Anmeldung.
+      pairGescheitert = true;
+      console.log(`ℹ️  ${eingeloest.grund}`);
+      console.log('   Continuing without the pairing code.\n');
     }
-    token = eingeloest.apiKey;
-    console.log('✓  Paired with your logged-in cachly dashboard (single-use code redeemed — no second sign-in needed)\n');
-    sendFunnelEvent('device_flow_completed', { source: 'web-pair' });
-  } else if (token) {
+  } else if (process.env.CACHLY_JWT) {
+    token = process.env.CACHLY_JWT;
     console.log('✓  Using token from CACHLY_JWT env var\n');
-  } else {
+  }
+  // Schon angemeldet? Der Schluessel vom letzten Lauf erspart die zweite
+  // Anmeldung. Nicht bei `login` (ausdruecklich neu anmelden), nicht mit
+  // --api-url (der Schluessel gehoert zur Standard-API und geht an keinen
+  // anderen Server), nicht mit Test-Schluessel (dafuer gibt es `claim`). Nach
+  // einem gescheiterten --pair nur, wenn der Befehl das Brain nennt: sonst
+  // liefe die Einrichtung womoeglich still in einem anderen Konto.
+  if (!token && process.argv[2] !== 'login' && _apiUrlIdx === -1 && (!pairGescheitert || _wunschInstanz)) {
+    const gespeichert = readSavedApiKey();
+    if (gespeichert && !istTestSchluessel(gespeichert)
+      && await pruefeGespeichertenSchluessel(API_URL, gespeichert, _wunschInstanz) === 'gueltig') {
+      token = gespeichert;
+      console.log('✓  Already signed in on this machine (key from ~/.cachly/credentials.json)');
+      console.log('   Different account? Run: npx -y @cachly-dev/mcp-server@latest login\n');
+    }
+  }
+  if (!token) {
     // Wert vor der Anmeldung (wert-vor-anmeldung.ts): erst zeigen, was im
     // eigenen Repository steckt, dann um die Anmeldung bitten. Nur lokal, nichts
     // wird gesendet. Ohne Git-Geschichte steht hier nichts.
@@ -5899,6 +5945,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     let deviceCode = '', userCode = '', verifyUri = '', pollInterval = 5000;
     let expiresIn: unknown;
     let deviceFlowOk = false;
+    const anmeldeBefehl = `npx -y @cachly-dev/mcp-server@latest ${process.argv[2]}${_wunschInstanz ? ` --instance-id ${_wunschInstanz}` : ''}`;
     let codeVon: 'cachly' | 'keycloak' = 'cachly';
 
     // Attempt 1: cachly API (root path, NOT under /api/v1)
@@ -6042,8 +6089,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         }
         try {
           // Poll the side that issued the code — never both.
-          type TokenResp = { access_token?: string; error?: string };
-          let tokenData: TokenResp | null = null;
+          let tokenData: TokenAntwort | null = null;
           if (codeVon === 'cachly') {
             // Der Server meldet "wartet noch" mit 200 UND einem Feld error,
             // Ablauf und Absage mit 400/403 und error. Es zaehlt der Koerper,
@@ -6055,7 +6101,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
                 body: JSON.stringify({ device_code: deviceCode }),
                 signal: AbortSignal.timeout(8000),
               });
-              if (res.status < 500) tokenData = await res.json() as TokenResp;
+              tokenData = await leseTokenAntwort(res);
             } catch { /* network hiccup */ }
           } else {
             const AUTH_BASE = 'https://auth.cachly.dev/realms/cachly/protocol/openid-connect';
@@ -6066,11 +6112,12 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
                 body: `client_id=cachly-cli&grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${deviceCode}`,
                 signal: AbortSignal.timeout(8000),
               });
-              tokenData = await kcRes.json() as TokenResp;
+              tokenData = await leseTokenAntwort(kcRes);
             } catch { /* network hiccup */ }
           }
           if (tokenData?.access_token) {
             token = tokenData.access_token;
+            ausAnmeldung = true;
             // Set JWT immediately so setup_auth_completed, device_flow_completed
             // and setup_instance_ready carry the authenticated tenant_id.
             JWT = token;
@@ -6082,7 +6129,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
           if (tokenData?.error === 'slow_down') pollInterval = Math.min(pollInterval + 2000, 15000);
           else if (tokenData?.error && tokenData.error !== 'authorization_pending') {
             sendFunnelEvent('device_flow_failed', { reason: tokenData.error });
-            console.error(`\nAuth error: ${tokenData.error}. Aborting.\n`);
+            console.error(`\n\n❌ ${anmeldungEndeText(tokenData.error, anmeldeBefehl)}`);
             rl.close(); process.exit(1);
           }
         } catch { /* network hiccup — keep polling */ }
@@ -6090,7 +6137,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       rl.off('line', nochmalOeffnen);
       if (!token) {
         sendFunnelEvent('device_flow_failed', { reason: 'timeout' });
-        console.error('\nTimed out waiting for authorization. Aborting.\n');
+        console.error(`\n\n❌ ${anmeldungEndeText('timeout', anmeldeBefehl)}`);
         rl.close(); process.exit(1);
       }
       console.log('');
@@ -6146,6 +6193,12 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       // It will expire but setup still works for now.
     }
   }
+
+  // Sofort ablegen, nicht erst nach dem Anlegen des Brains: startet das Brain
+  // zu langsam, bricht der Lauf ab. Der naechste kommt dann ohne Browser aus.
+  // Einen Test-Schluessel ueberschreibt erst das fertige Setup (Step 4): er
+  // liegt nur hier, und ohne ihn ist das Test-Brain verloren.
+  if (ausAnmeldung && token.startsWith('cky_') && _apiUrlIdx === -1 && !istTestSchluessel(readSavedApiKey())) saveApiKey(token);
 
   // ── Step 2: Fetch & pick instance ─────────────────────────────────────────
   process.stdout.write('⏳ Fetching your instances...');
