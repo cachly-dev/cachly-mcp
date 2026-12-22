@@ -55,7 +55,7 @@ describe('die Liste der MIT-Skills', () => {
       .map((e) => e.name)
       .sort();
     expect([...MIT_SKILLS].sort()).toEqual(echt);
-    expect(MIT_SKILLS).toHaveLength(14);
+    expect(MIT_SKILLS).toHaveLength(16);
   });
 });
 

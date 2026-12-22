@@ -48,6 +48,8 @@ claude plugin install cachly-brain@cachly
 | [`cachly-deploy-guard`](cachly-deploy-guard/SKILL.md) | Before a deploy, migration or infra change: go/no-go check. |
 | [`cachly-decision-log`](cachly-decision-log/SKILL.md) | A decision is made: record it ADR-style, including why not option B. |
 | [`cachly-handoff`](cachly-handoff/SKILL.md) | Switching tools: a fixed `handoff:latest` note plus inbox message. |
+| [`cachly-memory`](cachly-memory/SKILL.md) | Every task: brief and recall, work, save the lesson, close. Includes what not to save. |
+| [`cachly-causal-debug`](cachly-causal-debug/SKILL.md) | An error or a risky change: `causal_trace` before any search or fix, `brain_predict` before a deploy or migration. |
 | [`cachly-obsidian-vault`](skills/cachly-obsidian-vault/SKILL.md) | Read and link lessons in Obsidian. |
 
 ## Your agent
