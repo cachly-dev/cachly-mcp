@@ -471,25 +471,44 @@ const UUID_FORM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
  * Claude.ai und ChatGPT koennen keinen Kopf setzen, also muss der Server waehlen.
  *
  * REGEL: Aus der Antwort von GET /api/v1/instances zaehlen nur Instanzen mit
- * status "running". Davon gewinnt die zuletzt angelegte (created_at); bei
- * gleichem oder fehlendem Datum die kleinere ID. Kein laufendes Brain: "".
+ * status "running". Davon gewinnt, in dieser Reihenfolge:
+ *   1. das Brain mit den meisten gespeicherten Lektionen (lesson_saves),
+ *   2. ein bezahltes vor einem kostenlosen oder geschenkten (Testzeitraum),
+ *   3. das AELTERE (created_at; ohne Datum zuletzt),
+ *   4. die kleinere ID.
+ * Kein laufendes Brain: "".
  *
- * Das ist dieselbe Wahl wie beim Geraete-Login der API (AutoProvision in
- * api/internal/service/instance_service.go: laufend vor allem anderen, neueste
- * zuerst) — nur ohne Rueckfall auf ein nicht laufendes Brain, weil die Werkzeuge
- * damit ohnehin nur Fehler liefern wuerden.
+ * GEAENDERT am 22.12.2026: Bis dahin gewann das zuletzt angelegte Brain. Wer ein
+ * leeres Test-Brain anlegte (glama-mcp-brain), dessen OAuth-Sitzungen landeten
+ * ab da alle dort statt im Haupt-Brain. Ein neues, leeres Brain hat lesson_saves
+ * 0 und ist das juengste; es verdraengt ein benutztes Brain nie.
+ *
+ * lesson_saves zaehlt gemeldete Speichervorgaenge aus der Datenbank, nicht die
+ * Lektionen selbst (die stehen nur im Valkey jedes Brains). Speichern ueber
+ * diesen Server meldet nichts, falsch gelandete Sitzungen verstaerken sich also
+ * nicht. Fehlt das Feld (aeltere API, Fehler beim Zaehlen), gelten 2 bis 4. Wer
+ * ein bestimmtes Brain will, nimmt die URL /mcp/<instance-id>.
  */
 export function waehleStandardBrain(body: unknown): string {
   const daten = (body as { data?: unknown } | null)?.data;
   if (!Array.isArray(daten)) return '';
   const zeit = (v: unknown): number => {
     const t = typeof v === 'string' ? Date.parse(v) : NaN;
-    return Number.isFinite(t) ? t : -Infinity;
+    return Number.isFinite(t) ? t : Number.MAX_VALUE;
   };
+  const anzahl = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const bezahlt = (i: Record<string, unknown>): number =>
+    typeof i.tier === 'string' && i.tier !== '' && i.tier !== 'free' && i.is_trial !== true && !i.trial_until ? 1 : 0;
   const laufend = (daten as Array<Record<string, unknown>>)
     .filter((i) => i && typeof i.id === 'string' && UUID_FORM.test(i.id) && i.status === 'running')
-    .map((i) => ({ id: (i.id as string).toLowerCase(), t: zeit(i.created_at) }))
-    .sort((x, y) => (y.t - x.t) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    .map((i) => ({
+      id: (i.id as string).toLowerCase(),
+      lektionen: anzahl(i.lesson_saves),
+      bezahlt: bezahlt(i),
+      t: zeit(i.created_at),
+    }))
+    .sort((x, y) =>
+      (y.lektionen - x.lektionen) || (y.bezahlt - x.bezahlt) || (x.t - y.t) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
   return laufend[0]?.id ?? '';
 }
 

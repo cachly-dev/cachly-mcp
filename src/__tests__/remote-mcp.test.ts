@@ -536,8 +536,8 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
           const data = sub === 'mit-brains'
             ? [
               { id: INST_2, status: 'suspended', created_at: '2026-11-19T00:00:00Z' },
-              { id: INST_1, status: 'running', created_at: '2026-11-01T00:00:00Z' },
-              { id: INST_3, status: 'running', created_at: '2026-10-01T00:00:00Z' },
+              { id: INST_1, status: 'running', created_at: '2026-11-01T00:00:00Z', lesson_saves: 40 },
+              { id: INST_3, status: 'running', created_at: '2026-10-01T00:00:00Z', lesson_saves: 0 },
             ]
             : [{ id: INST_2, status: 'provisioning', created_at: '2026-11-19T00:00:00Z' }];
           res.end(JSON.stringify({ data, count: data.length }));
@@ -764,14 +764,14 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     expect((await fetch(`${base}/.well-known/oauth-protected-resource`, { method: 'POST' })).status).toBe(405);
   });
 
-  it('Anmeldung (OAuth): gueltiges Token oeffnet das zuletzt angelegte LAUFENDE Brain', async () => {
+  it('Anmeldung (OAuth): gueltiges Token oeffnet das LAUFENDE Brain mit den meisten Lektionen', async () => {
     const t = token('mit-brains');
     const liste = await rpc(`${base}/mcp`, 'tools/list', {}, { Authorization: `Bearer ${t}` });
     expect(liste.status).toBe(200);
     expect(sseOderJson(liste.text).result!.tools!.length).toBeGreaterThan(5);
     // Die API wurde mit DEMSELBEN Token gefragt.
     expect(apiAnfragen.some((a) => a.pfad === '/api/v1/instances' && a.auth === `Bearer ${t}`)).toBe(true);
-    // INST_2 ist neuer, laeuft aber nicht; INST_3 laeuft, ist aelter. Gewaehlt: INST_1.
+    // INST_2 laeuft nicht; INST_3 laeuft und ist aelter, aber leer. Gewaehlt: INST_1.
     for (const fremd of [INST_2, INST_3]) {
       const r = await aufruf('smart_recall', { query: 'x', instance_id: fremd }, { Authorization: `Bearer ${t}` });
       expect(sseOderJson(r.text).result!.content![0].text!).toContain('is not the one this key opens');

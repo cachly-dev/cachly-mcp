@@ -323,12 +323,48 @@ describe('Unterschrift pruefen (JWKS)', () => {
 describe('Standard-Brain einer Anmeldung (Regel)', () => {
   const daten = (...i: Array<Record<string, unknown>>) => ({ data: i });
 
-  it('nur laufende zaehlen; davon das zuletzt angelegte', () => {
+  it('Regression 22.12.2026: ein neues leeres Test-Brain verdraengt das Haupt-Brain nie', () => {
+    const haupt = { id: INST_2, name: 'haupt', status: 'running', tier: 'dev', created_at: '2026-06-01T00:00:00Z' };
+    const test = { id: INST_1, name: 'glama-mcp-brain', status: 'running', tier: 'free', created_at: '2026-12-21T00:00:00Z' };
+    // Mit Zahl, ohne Zahl (aeltere API) und wenn auch das Haupt-Brain kostenlos ist.
+    for (const [h, t] of [
+      [{ ...haupt, lesson_saves: 1200 }, { ...test, lesson_saves: 0 }],
+      [haupt, test],
+      [{ ...haupt, tier: 'free' }, test],
+      [{ ...haupt, tier: 'free', lesson_saves: 3 }, { ...test, tier: 'pro', lesson_saves: 0 }],
+    ]) {
+      expect(waehleStandardBrain(daten(t, h))).toBe(INST_2);
+      expect(waehleStandardBrain(daten(h, t))).toBe(INST_2);
+    }
+  });
+
+  it('die meisten gespeicherten Lektionen gewinnen, auch gegen ein aelteres leeres Brain', () => {
+    expect(waehleStandardBrain(daten(
+      { id: INST_1, status: 'running', tier: 'pro', created_at: '2026-01-01T00:00:00Z', lesson_saves: 0 },
+      { id: INST_2, status: 'running', tier: 'free', created_at: '2026-02-01T00:00:00Z', lesson_saves: 2 },
+      { id: INST_3, status: 'running', tier: 'free', created_at: '2026-03-01T00:00:00Z', lesson_saves: 900 },
+    ))).toBe(INST_3);
+    // Ein nicht laufendes zaehlt trotz vieler Lektionen nicht.
+    expect(waehleStandardBrain(daten(
+      { id: INST_1, status: 'running', lesson_saves: 0 },
+      { id: INST_3, status: 'suspended', lesson_saves: 900 },
+    ))).toBe(INST_1);
+  });
+
+  it('ohne Zahl: bezahlt vor kostenlos; ein geschenkter Tarif gilt nicht als bezahlt', () => {
+    const frei = { id: INST_1, status: 'running', tier: 'free', created_at: '2026-01-01T00:00:00Z' };
+    const solo = { id: INST_2, status: 'running', tier: 'dev', created_at: '2026-05-01T00:00:00Z' };
+    expect(waehleStandardBrain(daten(frei, solo))).toBe(INST_2);
+    expect(waehleStandardBrain(daten(frei, { ...solo, is_trial: true }))).toBe(INST_1);
+    expect(waehleStandardBrain(daten(frei, { ...solo, trial_until: '2027-01-01T00:00:00Z' }))).toBe(INST_1);
+  });
+
+  it('nur laufende zaehlen; ohne weiteres Merkmal das aeltere', () => {
     expect(waehleStandardBrain(daten(
       { id: INST_2, status: 'suspended', created_at: '2026-11-19T00:00:00Z' },
       { id: INST_3, status: 'running', created_at: '2026-10-01T00:00:00Z' },
       { id: INST_1, status: 'running', created_at: '2026-11-01T00:00:00Z' },
-    ))).toBe(INST_1);
+    ))).toBe(INST_3);
   });
 
   it('gleiches oder fehlendes Datum: die kleinere ID; Grossschrift wird klein', () => {
@@ -360,7 +396,7 @@ describe('Zugang aufloesen mit Anmeldung', () => {
       { id: INST_1, status: 'running', created_at: '2026-11-01T00:00:00Z' },
       { id: INST_2, status: 'running', created_at: '2026-11-10T00:00:00Z' },
     ));
-    await expect(z.loese(TOKEN, undefined, '203.0.113.1', { anmeldung: true })).resolves.toBe(INST_2);
+    await expect(z.loese(TOKEN, undefined, '203.0.113.1', { anmeldung: true })).resolves.toBe(INST_1);
   });
 
   it('dieselbe Liste bleibt fuer cky_-Schluessel ein Fehler mit Hinweis auf den Kopf (unveraendert)', async () => {

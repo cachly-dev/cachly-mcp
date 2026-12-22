@@ -9,6 +9,7 @@
 
 ## [Unreleased]
 
+- **Fix, remote server (`mcp.cachly.dev`)**: a sign-in without a named Brain (Claude.ai, ChatGPT) now opens the Brain with the most saved lessons, then a paid one, then the oldest. Before, the newest Brain won, so creating an empty test Brain moved every session there. To pick a Brain yourself, use `https://mcp.cachly.dev/mcp/<instance-id>`.
 - **New command `team-pack`**: writes the team setup from the Brain into the repo as one declarative pack (`cachly-team-pack.json`: rules, skills, hooks, MCP entry) plus the files it describes. `team-pack --check` changes nothing and lists every difference to the Brain and to the files. Exit 0: in sync, 1: drift, 2: could not check. No key and no personal skill goes into the pack.
 - **New command `snapshot`**: saves the approved lessons to `~/.cachly` (owner-only file, secrets redacted). `snapshot search "<query>"` searches them without network, with the word search of the product. Every output starts with `Offline snapshot (as of <date>) — not live`. `uninstall --global` removes the file.
 
