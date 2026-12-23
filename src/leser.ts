@@ -1,11 +1,10 @@
 /**
- * ══ Der Leser: Frage und Lektion gemeinsam lesen ══════════════════════════
+ * ══ Der Leser: Frage und Lektion gemeinsam bewerten ═══════════════════════
  *
- * Ein Cross-Encoder sieht Frage und Lektionstext als EIN Eingabepaar und sagt,
- * wie gut sie zusammenpassen — anders als der Bedeutungsabgleich, der zwei
- * getrennt berechnete Vektoren vergleicht. Das Modell ist am Hausbestand
- * gelernt (bench/leser/leser-trainieren.py) und laeuft als Dienst hinter
- * POST /api/v1/rerank; dieser Baustein ist nur der Anruf dorthin.
+ * Er sieht Frage und Lektionstexte zusammen und sagt, wie gut sie passen —
+ * anders als der Bedeutungsabgleich, der zwei getrennt berechnete Vektoren
+ * vergleicht. Hinter POST /api/v1/rerank rechnet Ben v1 im Prozess der API
+ * (api/internal/ben); dieser Baustein ist nur der Anruf dorthin.
  *
  * Verhalten im Fehlerfall ist Absicht: jede Stoerung (kein Dienst, 503,
  * Zeitlimit, kaputte Antwort) liefert `null`, und der Aufrufer sortiert ohne

@@ -343,9 +343,14 @@ export const ABLEHN_ABSTAND = 0.05;
 export const SELTENHEIT_LAENGE_B = 1.0;
 
 /**
- * Der Leser (Cross-Encoder) als achtes Signal — liest Frage und Lektion
- * GEMEINSAM, statt zwei Vektoren zu vergleichen. Laeuft als Dienst hinter
- * POST /api/v1/rerank (api/internal/handler/rerank_handler.go).
+ * Der Leser als achtes Signal, hinter POST /api/v1/rerank
+ * (api/internal/handler/rerank_handler.go).
+ *
+ * Seit 23.12.2026 rechnet dort Ben v1 im Prozess der API (Wortmerkmale, kein
+ * neuronales Modell). Gemessen auf dem eingefrorenen Hauskorpus (100 Fragen,
+ * T25, Gewicht 1,0): Platz 1 37 -> 43 %, @3 54 -> 54 %, Top 10 72 -> 70 %;
+ * Gegenprobe mit vertauschten Texten 29 % auf Platz 1. Die Zahlen und Zeiten
+ * unten gelten fuer den Cross-Encoder davor (node-4), nicht fuer Ben.
  *
  * Gemessen (GPU-Naechte 07./08.09. und 16.09.2026, Befund
  * .agent/BEFUND-gpu-nacht-2026-09-08.md; Pruefsatz 3003 · eingaenge-b ·
