@@ -1007,6 +1007,7 @@ async function ueberHttps(
     transportLage().einstellung,
   );
   if (!erg) return { content: [{ type: 'text', text: nurDirektText(name) }], isError: true };
+  if (!erg.isError) meldeErstenAufruf(name, instanzId);
   let text = erg.kanal === 'rest' && !erg.isError ? rahmeAntwort(name, erg.text) : erg.text;
   // brain_doctor laeuft hier auf dem Remote-Server und prueft DESSEN Weg zum
   // Brain. Wie DIESER Rechner verbunden ist, steht nur hier.
@@ -1444,6 +1445,23 @@ function sendFunnelEvent(event: FunnelEventName, extra?: Record<string, unknown>
     body: JSON.stringify(meldeRumpf({ event, version: CURRENT_VERSION, editor: detectEditor() }, extra, metrics)),
     signal: AbortSignal.timeout(3000),
   }));
+}
+
+/**
+ * first_call_success, einmal je Rechner, nach dem ersten gelungenen Brain-Aufruf.
+ *
+ * Eine Stelle fuer alle Wege: bis 23.12.2026 stand der Block nur am direkten Weg.
+ * Hinter einer Firewall, die den Brain-Port sperrt, liefen die Werkzeuge ueber
+ * HTTPS :443 und der erste Aufruf wurde nie gemeldet.
+ */
+function meldeErstenAufruf(tool: string, instanceId: unknown): void {
+  if (_firstCallSuccessSent || !JWT || istMehrmandant()) return;
+  _firstCallSuccessSent = true;
+  // Persistent guard: ambient hooks spawn a fresh process per prompt, so the
+  // in-memory flag alone re-sent "first call" on every hook invocation.
+  if (milestoneSent('first_call_success')) return;
+  markMilestoneSent('first_call_success');
+  sendFunnelEvent('first_call_success', { tool, instance_id: instanceId });
 }
 
 /** Beendet einen CLI-Lauf, nachdem die letzten Meldungen (hoechstens 1,5 s) hinaus sind. */
@@ -2088,15 +2106,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
     if (typeof args.instance_id === 'string' && args.instance_id) {
       void zaehleLieferung(args.instance_id, name, String(brainResult ?? ''));
     }
-    if (!_firstCallSuccessSent && JWT) {
-      _firstCallSuccessSent = true;
-      // Persistent guard: ambient hooks spawn a fresh process per prompt, so the
-      // in-memory flag alone re-sent "first call" on every hook invocation.
-      if (!milestoneSent('first_call_success')) {
-        markMilestoneSent('first_call_success');
-        sendFunnelEvent('first_call_success', { tool: name, instance_id: args.instance_id ?? _defaultInstanceId ?? '' });
-      }
-    }
+    meldeErstenAufruf(name, args.instance_id ?? _defaultInstanceId ?? '');
     // Per-tool telemetry — fires after every successful brain tool call.
     // The key travels in the Authorization header (sendFunnelEvent), never in the body;
     // the API verifies it before it counts the event for the account.
@@ -2210,15 +2220,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
   // Delegate context tools (remember/recall/list/forget)
   const contextResult = await handleContextTool(name, args, getConnection, apiFetch);
   if (contextResult !== null) {
-    if (!_firstCallSuccessSent && JWT) {
-      _firstCallSuccessSent = true;
-      // Persistent guard: ambient hooks spawn a fresh process per prompt, so the
-      // in-memory flag alone re-sent "first call" on every hook invocation.
-      if (!milestoneSent('first_call_success')) {
-        markMilestoneSent('first_call_success');
-        sendFunnelEvent('first_call_success', { tool: name, instance_id: args.instance_id ?? _defaultInstanceId ?? '' });
-      }
-    }
+    meldeErstenAufruf(name, args.instance_id ?? _defaultInstanceId ?? '');
     return contextResult;
   }
 
