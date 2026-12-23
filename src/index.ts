@@ -1247,7 +1247,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
   const schluessel = jwt();
   checkJwt(schluessel);
   const timeoutMs = Number(process.env.CACHLY_API_TIMEOUT_MS ?? 15_000);
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${API_URL}${pruefeApiPfad(path)}`, {
     ...options,
     signal: options.signal ?? AbortSignal.timeout(timeoutMs),
     headers: {
@@ -1277,6 +1277,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
   return res.json() as Promise<T>;
 }
 
+import { pruefeApiPfad } from './api-pfad.js';
 import { handleBrainTool, waermeRecallVor } from './handlers/brain.js';
 import { alsListe, alsNachricht, holePrompts, zaehleAbruf } from './prompts-ausliefern.js';
 import { holeRegeln, regelAbrufMitFetch, regelAnweisungsZeile, regelHinweisEinmal, regelStandImSpeicher, REGEL_FRISCH_MS, type RegelAbruf } from './firmenregeln.js';
@@ -2795,6 +2796,8 @@ async function autoEndSession(): Promise<void> {
 }
 
 const MAX_BATCH_STEPS = 10;
+/** JSON-RPC-Stapel im HTTP-Betrieb: so viele Nachrichten je Anfrage. */
+const MAX_STAPEL = 20;
 
 export const callToolHandler = async (request: { params: { name: string; arguments?: unknown } }) => {
   const executeSingleTool = async (rawName: string, rawArgs: unknown): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> => {
@@ -7262,8 +7265,21 @@ if (httpPort) {
     }
     return Buffer.concat(teile).toString('utf8');
   };
+  const rumpfFehler = (res: import('node:http').ServerResponse, status: number, code: number, text: string): void => {
+    res.writeHead(status, { 'Content-Type': 'application/json', ...(status === 413 ? { Connection: 'close' } : {}) });
+    res.end(JSON.stringify({ jsonrpc: '2.0', error: { code, message: text }, id: null }));
+  };
   const httpServer = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', `http://localhost:${httpPort}`);
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', `http://localhost:${httpPort}`);
+    } catch {
+      // `GET //` ist keine gueltige URL. Der Fehler flog hier ungefangen aus dem
+      // Handler: ohne Anmeldung liess sich damit der Prozess stoeren (Audit 12/2026).
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Bad request' }));
+      return;
+    }
     if (url.pathname === '/health') {
       // Bewusst nur Zustand und Fassung. Frueher standen hier die letzten
       // Suchanfragen ohne Treffer — im Mehrmandanten-Betrieb waeren das fremde Texte.
@@ -7388,16 +7404,12 @@ if (httpPort) {
             let rumpf: unknown;
             const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
             if (roh === undefined) {
-              res.writeHead(413, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null }));
-              return;
+              return rumpfFehler(res, 413, -32600, 'Request too large');
             }
             try {
               rumpf = JSON.parse(roh);
             } catch {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error: Invalid JSON' }, id: null }));
-              return;
+              return rumpfFehler(res, 400, -32700, 'Parse error: Invalid JSON');
             }
             // Schliesst der Client die Verbindung vor der Antwort, ist das der Abbruch.
             const abbruch = new AbortController();
@@ -7426,6 +7438,24 @@ if (httpPort) {
             }
             return;
           }
+          // Den Rumpf lesen WIR, mit Grenze: das SDK liest ihn unbegrenzt in den
+          // Speicher. Ein einziger Rumpf von 45 MB beendete den Prozess fuer alle
+          // Nutzer (Audit 12/2026). Falscher Content-Type: 415 kommt weiter vom SDK,
+          // ohne dass es den Rumpf liest.
+          let gelesen: unknown;
+          if (req.method === 'POST' && String(req.headers['content-type'] ?? '').includes('application/json')) {
+            const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
+            if (roh === undefined) return rumpfFehler(res, 413, -32600, 'Request too large');
+            try {
+              gelesen = JSON.parse(roh);
+            } catch {
+              return rumpfFehler(res, 400, -32700, 'Parse error: Invalid JSON');
+            }
+            // Ein Stapel startet alle Aufrufe zugleich; 4 MB fassen Zehntausende.
+            if (Array.isArray(gelesen) && gelesen.length > MAX_STAPEL) {
+              return rumpfFehler(res, 400, -32600, `Batch too large (at most ${MAX_STAPEL} messages)`);
+            }
+          }
           // JEDE Anfrage bekommt einen eigenen Server samt Transport.
           //
           // Vorher gab es genau einen, beim Start erzeugt. Ein MCP-Server laesst
@@ -7446,7 +7476,7 @@ if (httpPort) {
           });
           try {
             await s.connect(t);
-            await t.handleRequest(req, res);
+            await t.handleRequest(req, res, gelesen);
           } catch (err) {
             // Ein Fehler ohne Text war genau das Problem, das hier behoben wird.
             // Nur die Meldung, nie die Anfrage: in ihr steht der Schluessel.
@@ -7458,6 +7488,10 @@ if (httpPort) {
           }
         };
         await (kontext ? imMandant(kontext, bediene) : bediene());
+      }).catch(() => {
+        // Der Client ist mitten im Rumpf weg (leseRumpf wirft). Ohne diesen Fang war
+        // das eine unbehandelte Ausnahme je Abbruch, auch ohne Anmeldung.
+        if (!res.headersSent && !res.destroyed) { res.writeHead(400); res.end(); }
       });
       return;
     }
@@ -7512,5 +7546,5 @@ if (httpPort) {
   }
 }
 
-notify('cachly', 'startup', { version: CURRENT_VERSION, mode: process.env.MCP_HTTP_PORT ? 'http' : 'stdio' }).catch(() => undefined);
+notify('cachly', 'startup', { version: CURRENT_VERSION, mode: istMehrmandant() ? 'http' : 'stdio' }).catch(() => undefined);
 

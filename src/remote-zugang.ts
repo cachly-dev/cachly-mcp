@@ -460,7 +460,9 @@ export function installiereApiKoepfe(
     if (!extra) return roh(input, init);
     const koepfe = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     for (const [k, v] of Object.entries(extra)) koepfe.set(k, v);
-    return roh(input, { ...init, headers: koepfe });
+    // Nie einer Umleitung folgen: fetch nimmt beim Wechsel des Hosts nur
+    // `Authorization` weg, das interne Geheimnis ginge mit. Die API leitet nicht um.
+    return roh(input, { ...init, headers: koepfe, redirect: 'error' });
   }) as typeof fetch;
   return true;
 }

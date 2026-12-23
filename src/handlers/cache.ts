@@ -1,3 +1,4 @@
+import { pfadTeil } from '../api-pfad.js';
 import { randomUUID } from 'node:crypto';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { readdir, stat, readFile } from 'node:fs/promises';
@@ -795,7 +796,7 @@ export async function handleCacheTool(
             total_hits: number;
             estimated_total_saved_usd: number;
           }>;
-        }>(`/api/v1/orgs/${org_id}/savings`);
+        }>(`/api/v1/orgs/${pfadTeil(org_id, 'org_id')}/savings`);
 
         lines.push(
           ``,

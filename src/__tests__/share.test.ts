@@ -14,6 +14,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { handleShareTool } from '../handlers/share.js';
 import type { Redis } from 'ioredis';
+import { handleInstanceTool } from '../handlers/instances.js';
+import { pfadTeil, pruefeApiPfad } from '../api-pfad.js';
 
 // ── In-memory Redis mock ──────────────────────────────────────────────────────
 
@@ -565,5 +567,33 @@ describe('MCP stdio stdout regression', () => {
     const stored = JSON.parse(redis._store().get('cachly:lesson:best:test:lesson')!);
     expect(stored.imported_from).toBe('xyz');
     expect(stored.imported_at).toBeDefined();
+  });
+});
+
+describe('Audit 12/2026: eine Kennung verlaesst den API-Pfad nicht', () => {
+  const opfer = '../../instances/5f1c7c0e-0000-4000-8000-000000000001';
+  const aufrufe: string[] = [];
+  const apiFetch = async <T>(pfad: string) => { aufrufe.push(pfad); return {} as T; };
+  const getConn = async () => new MockRedis() as unknown as Redis;
+  beforeEach(() => { aufrufe.length = 0; });
+
+  it.each([opfer, '..%2f..%2finstances', 'a?x=1', 'a#b', 'a/b', '.', ''])('brain_unshare und brain_import mit %j rufen die API nicht auf', async (id) => {
+    await handleShareTool('brain_unshare', { instance_id: 'inst-1', share_id: id }, getConn, apiFetch).catch(() => undefined);
+    await handleShareTool('brain_import', { instance_id: 'inst-1', share_id: id }, getConn, apiFetch).catch(() => undefined);
+    expect(aufrufe).toEqual([]);
+  });
+
+  it('delete_instance und invite_member ebenso', async () => {
+    await expect(handleInstanceTool('delete_instance', { instance_id: '../account', confirm: true }, getConn, apiFetch)).rejects.toThrow(/not a valid ID/);
+    await expect(handleInstanceTool('invite_member', { org_id: '../instances/x', email: 'a@b.test' }, getConn, apiFetch)).rejects.toThrow(/not a valid ID/);
+    expect(aufrufe).toEqual([]);
+  });
+
+  it('die zweite Sperre in apiFetch faengt jede Schreibweise von ..', () => {
+    for (const p of ['/a/../b', '/a/%2e%2E/b', '/a/..%2fb', '/a/..\\b', '/a/.\t./b', '/a#b', 'a', '/a/..']) {
+      expect(() => pruefeApiPfad(p), p).toThrow(/Invalid API path/);
+    }
+    expect(pruefeApiPfad('/api/v1/x?url=https://a.test/../b')).toContain('/api/v1/x');
+    expect(pfadTeil('5f1c7c0e-0000-4000-8000-000000000001', 'id')).toHaveLength(36);
   });
 });

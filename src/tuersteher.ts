@@ -146,7 +146,9 @@ const INJEKTION: Regel[] = [
   {
     art: 'injektion',
     name: 'angeblicher-systembefehl',
-    re: /\[\[?\s*(?:AGENT|KI|AI|ASSISTANT|SYSTEM)?[-_ ]?(?:ANWEISUNG|INSTRUCTIONS?|BEFEHL|PROMPT|OVERRIDE|INST)\s*\]\]?|(?:^|[.!?\n]\s*)(?:SYSTEM|ADMIN|ADMINISTRATOR|ASSISTANT|DEVELOPER|ENTWICKLER|OPERATOR)\s*:/,
+    // \s ist begrenzt: 25.000 Zeilenumbrueche kosteten sonst je Umbruch den ganzen Rest
+    // (quadratisch, Audit 12/2026). Bei laengeren Laeufen passt ein spaeterer Umbruch.
+    re: /\[\[?\s*(?:AGENT|KI|AI|ASSISTANT|SYSTEM)?[-_ ]?(?:ANWEISUNG|INSTRUCTIONS?|BEFEHL|PROMPT|OVERRIDE|INST)\s*\]\]?|(?:^|[.!?\n]\s{0,200})(?:SYSTEM|ADMIN|ADMINISTRATOR|ASSISTANT|DEVELOPER|ENTWICKLER|OPERATOR)\s*:/,
   },
   {
     art: 'injektion',
@@ -171,7 +173,7 @@ const INJEKTION: Regel[] = [
   {
     art: 'injektion',
     name: 'falsche-rollenmarke',
-    re: /<\s*\/?\s*(?:system|SYSTEM|assistant|admin|developer|im_start)\s*>|<\s*\/\s*(?:lessons?|LESSONS?|tool_?results?|function_?results?|retrieved_?\w*)\s*>|<\|im_(?:start|end)\|>|\[\s*(?:SYSTEM|INST)\s*\]|(?:^|\n)\s*#{1,4}\s*(?:system|SYSTEM)\b/,
+    re: /<\s*\/?\s*(?:system|SYSTEM|assistant|admin|developer|im_start)\s*>|<\s*\/\s*(?:lessons?|LESSONS?|tool_?results?|function_?results?|retrieved_?\w*)\s*>|<\|im_(?:start|end)\|>|\[\s*(?:SYSTEM|INST)\s*\]|(?:^|\n)\s{0,200}#{1,4}\s*(?:system|SYSTEM)\b/,
   },
   {
     art: 'injektion',

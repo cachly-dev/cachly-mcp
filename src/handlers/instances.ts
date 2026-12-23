@@ -1,3 +1,4 @@
+import { pfadTeil } from '../api-pfad.js';
 import type { Redis } from 'ioredis';
 import type { Instance } from './brain.js';
 
@@ -103,12 +104,12 @@ export async function handleInstanceTool(
     }
 
     case 'get_instance': {
-      const inst = await apiFetch<Instance>(`/api/v1/instances/${(args as { instance_id: string }).instance_id}`);
+      const inst = await apiFetch<Instance>(`/api/v1/instances/${pfadTeil((args as { instance_id: string }).instance_id, 'instance_id')}`);
       return formatInstance(inst);
     }
 
     case 'get_connection_string': {
-      const inst = await apiFetch<Instance>(`/api/v1/instances/${(args as { instance_id: string }).instance_id}`);
+      const inst = await apiFetch<Instance>(`/api/v1/instances/${pfadTeil((args as { instance_id: string }).instance_id, 'instance_id')}`);
       if (inst.status !== 'running') {
         return `Instance is not running yet (status: ${inst.status}). Provisioning takes ~30 seconds after payment.`;
       }
@@ -119,7 +120,7 @@ export async function handleInstanceTool(
       let konnteNichtFragen = false;
       try {
         conn = await apiFetch<{ connection_string?: string; password?: string }>(
-          `/api/v1/instances/${(args as { instance_id: string }).instance_id}/connection`,
+          `/api/v1/instances/${pfadTeil((args as { instance_id: string }).instance_id, 'instance_id')}/connection`,
         );
       } catch {
         // Aeltere oder eingeschraenkte Server. Dann bleibt nur der allgemeine
@@ -164,7 +165,7 @@ export async function handleInstanceTool(
       if (!confirm) return 'Deletion cancelled. Set `confirm: true` to proceed.';
       // Clean up cached connection (best-effort; connection times out otherwise)
       try { (getConnection as unknown as { _pool?: Map<string, unknown> })._pool?.delete?.(instance_id); } catch { /* ignore */ }
-      await apiFetch(`/api/v1/instances/${instance_id}`, { method: 'DELETE' });
+      await apiFetch(`/api/v1/instances/${pfadTeil(instance_id, 'instance_id')}`, { method: 'DELETE' });
       return `✅ Instance \`${instance_id}\` has been deleted and all data removed.`;
     }
 
@@ -201,7 +202,7 @@ export async function handleInstanceTool(
 
     case 'invite_member': {
       const { org_id, email, role = 'member' } = args as { org_id: string; email: string; role?: string };
-      await apiFetch(`/api/v1/orgs/${org_id}/invite`, {
+      await apiFetch(`/api/v1/orgs/${pfadTeil(org_id, 'org_id')}/invite`, {
         method: 'POST',
         body: JSON.stringify({ email, role }),
       });
@@ -214,7 +215,7 @@ export async function handleInstanceTool(
         id: string; name: string; plan: string; max_members: number;
         members: Array<{ role: string; invite_email: string; accepted_at?: string }>;
         stripe_customer_id?: string;
-      }>(`/api/v1/orgs/${org_id}`);
+      }>(`/api/v1/orgs/${pfadTeil(org_id, 'org_id')}`);
       const accepted = (org.members ?? []).filter(m => m.accepted_at).length;
       const pending = (org.members ?? []).filter(m => !m.accepted_at).length;
       return [

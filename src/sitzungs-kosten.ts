@@ -22,7 +22,17 @@ interface Zustand extends SitzungsKosten {
   anfragen: Set<string>[];
 }
 
+/**
+ * So viele Instanzen haelt der Prozess zugleich. Im Remote-MCP kommen sie von
+ * allen Nutzern, und nur session_end loescht: ohne Grenze wuchs die Karte bis
+ * zum Neustart (Audit 12/2026). Am laengsten unbenutzte fallen zuerst.
+ */
+export const MAX_SITZUNGEN = 1_000;
+
 const zustand = new Map<string, Zustand>();
+
+/** Nur fuer Tests: Zahl der gemerkten Instanzen. */
+export const gemerkteSitzungen = (): number => zustand.size;
 
 /** Wortmenge einer Anfrage: Kleinbuchstaben, nur Woerter ab 3 Zeichen. */
 export function wortmenge(text: string): Set<string> {
@@ -55,7 +65,9 @@ export function merkeRecall(instanceId: string, anfrage: string, antwortZeichen:
   if (z.anfragen.some((fruehere) => istWiederholung(fruehere, menge))) z.wiederholungen += 1;
   z.anfragen.push(menge);
   if (z.anfragen.length > 200) z.anfragen.shift();
+  zustand.delete(instanceId); // ans Ende: die Karte ist nach letzter Nutzung sortiert
   zustand.set(instanceId, z);
+  if (zustand.size > MAX_SITZUNGEN) zustand.delete(zustand.keys().next().value as string);
 }
 
 export function sitzungsKosten(instanceId: string): SitzungsKosten {

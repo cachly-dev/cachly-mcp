@@ -55,6 +55,7 @@ import { kopieAn } from '../plattenkopie.js';
 import { handleBrainTool, bestaendeFuer } from '../handlers/brain.js';
 import type { Redis } from 'ioredis';
 import { MockRedis } from './redis-mock.js';
+import { istMehrmandant, setzeMehrmandant } from '../remote-zugang.js';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
@@ -194,6 +195,17 @@ describe('harte Decken', () => {
     expect(kopieAn()).toBe(false);
     process.env.CACHLY_PLATTENKOPIE = '1';
     expect(kopieAn()).toBe(true);
+  });
+  it('Audit 12/2026: im Mehrmandanten-Betrieb aus, auch wenn nur PORT gesetzt ist', () => {
+    delete process.env.CACHLY_PLATTENKOPIE;
+    delete process.env.MCP_HTTP_PORT;
+    const vorher = istMehrmandant();
+    setzeMehrmandant(true);
+    try {
+      expect(kopieAn()).toBe(false);
+    } finally {
+      setzeMehrmandant(vorher);
+    }
   });
 });
 

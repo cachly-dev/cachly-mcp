@@ -15,6 +15,8 @@ import {
   MCP_AUFRUFER_KOPF,
   MCP_GEHEIMNIS_KOPF,
 } from '../remote-zugang.js';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 const API = 'http://cachly-api-intern:3001';
 const GEHEIM = 'f'.repeat(64);
@@ -101,5 +103,27 @@ describe('installiereApiKoepfe', () => {
     const nachUrl = Object.fromEntries(gesehen.map((g) => [new URL(g.url).pathname, g.koepfe.get(MCP_AUFRUFER_KOPF)]));
     expect(nachUrl).toEqual({ '/a': '203.0.113.1', '/b': '203.0.113.2' });
     expect(aktuellerAufrufer()).toBeUndefined();
+  });
+});
+
+describe('Audit 12/2026: das interne Geheimnis folgt keiner Umleitung', () => {
+  it('eine Umleitung der API auf einen fremden Host scheitert, der fremde Host sieht nichts', async () => {
+    const gesehen: unknown[] = [];
+    const fremd = createServer((req, res) => { gesehen.push(req.headers); res.end('{}'); });
+    await new Promise<void>((r) => fremd.listen(0, '127.0.0.1', r));
+    const fremdUrl = `http://127.0.0.1:${(fremd.address() as AddressInfo).port}/`;
+    const api = createServer((_req, res) => { res.writeHead(302, { Location: fremdUrl }); res.end(); });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    const apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    try {
+      const ziel = { fetch: globalThis.fetch };
+      expect(installiereApiKoepfe(apiUrl, GEHEIM, ziel)).toBe(true);
+      await imAufrufer('203.0.113.7', async () => {
+        await expect(ziel.fetch(`${apiUrl}/api/v1/instances`)).rejects.toThrow();
+      });
+      expect(gesehen).toEqual([]);
+    } finally {
+      await Promise.all([fremd, api].map((s) => new Promise<void>((r) => s.close(() => r()))));
+    }
   });
 });

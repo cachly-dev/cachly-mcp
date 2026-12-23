@@ -27,7 +27,9 @@ export const STRENG: readonly PersonendatenArt[] = ['iban', 'karte', 'steuer_id'
 
 const RE_IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g;
 const RE_STEUER = /\b[1-9]\d(?: ?\d){9}\b/g;
-const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// Beginnt nur am Anfang eines Laufs; mitten darin (nach einem frueheren Treffer) hoechstens
+// 64 Zeichen. Sonst suchte die Regel ab JEDEM Zeichen nach dem @ (quadratisch, Audit 12/2026).
+const RE_EMAIL = /(?:(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+|[A-Za-z0-9._%+-]{1,64})@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 const RE_STEUER_KONTEXT =
   /(?:steuer-?id|steuerliche identifikationsnummer|identifikationsnummer|idnr|tax[ -]?id|\btin\b)[^\n]{0,30}$/i;

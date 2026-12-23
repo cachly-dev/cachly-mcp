@@ -14,6 +14,7 @@ import { handleBrainTool } from '../handlers/brain.js';
 import type { Redis } from 'ioredis';
 import { MockRedis } from './redis-mock.js';
 import { istWiederholung, wortmenge, vergissSitzungsKosten } from '../sitzungs-kosten.js';
+import { gemerkteSitzungen, MAX_SITZUNGEN, merkeRecall, sitzungsKosten } from '../sitzungs-kosten.js';
 
 describe('Karte eutmy0ly93ch — Gedaechtnis-Kosten je Sitzung', () => {
   let redis: MockRedis;
@@ -65,5 +66,39 @@ describe('Karte eutmy0ly93ch — Gedaechtnis-Kosten je Sitzung', () => {
     await redis.set('cachly:session:current', JSON.stringify({ started: new Date().toISOString() }));
     const leer = String(await ende());
     expect(leer).not.toContain('Gedächtnis-Kosten');
+  });
+});
+
+describe('Audit 12/2026: der Zaehler waechst nicht ohne Grenze', () => {
+  it('die Karte haelt hoechstens MAX_SITZUNGEN; die zuletzt benutzte Instanz bleibt', () => {
+    merkeRecall('grenze-aktiv', 'erste frage dazu', 10);
+    for (let i = 0; i < MAX_SITZUNGEN + 50; i++) {
+      merkeRecall(`grenze-${i}`, 'eine frage', 1);
+      if (i % 100 === 0) merkeRecall('grenze-aktiv', `frage nummer ${i}`, 10);
+    }
+    expect(gemerkteSitzungen()).toBeLessThanOrEqual(MAX_SITZUNGEN);
+    expect(sitzungsKosten('grenze-aktiv').recalls).toBeGreaterThan(1);
+    expect(sitzungsKosten('grenze-0').recalls).toBe(0);
+  });
+
+  it('eine riesige Anfrage wird gekappt, bevor sie als Wortmenge liegen bleibt', async () => {
+    const redis = new MockRedis();
+    const lang = Array.from({ length: 200_000 }, (_, i) => `wort${i}`).join(' ');
+    const vorher = Set.prototype.add;
+    let groesste = 0;
+    Set.prototype.add = function add(this: Set<unknown>, v: unknown) {
+      const r = vorher.call(this, v) as Set<unknown>;
+      if (this.size > groesste) groesste = this.size;
+      return r;
+    };
+    try {
+      await handleBrainTool('smart_recall', { instance_id: 'kosten-lang', query: lang },
+        async () => redis as unknown as Redis,
+        async () => ({ ok: false, status: 503, json: async () => ({}) }) as unknown as Response);
+    } finally {
+      Set.prototype.add = vorher;
+      vergissSitzungsKosten('kosten-lang');
+    }
+    expect(groesste).toBeLessThan(5_000);
   });
 });

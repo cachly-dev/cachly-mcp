@@ -46,3 +46,18 @@ describe('schwaerzePersonendatenFelder', () => {
     expect(r.arten).toEqual(['iban']);
   });
 });
+
+describe('Audit 12/2026: feindlicher Text haelt den Prozess nicht an', () => {
+  it.each([['Zeichen ohne @', 'a'], ['Punkte', '.'], ['Domain ohne Endung', 'a@1.']])('%s: 200 KB in unter einer Sekunde', (_name, einheit) => {
+    const text = einheit.repeat(Math.ceil(200_000 / einheit.length));
+    const start = performance.now();
+    expect(schwaerzePersonendaten(text, STRENG).text).toBe(text);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it('Adressen werden weiter ganz geschwaerzt, auch direkt nach einem Treffer', () => {
+    const lang = 'a'.repeat(100);
+    expect(schwaerzePersonendaten(`x ${lang}@firma.de y`, STRENG).text).toBe('x [GESCHWAERZT] y');
+    expect(schwaerzePersonendaten('a.b@firma.de_c.d@firma.de', STRENG).text).not.toContain('c.d@');
+  });
+});

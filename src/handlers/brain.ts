@@ -1198,7 +1198,7 @@ export async function handleBrainTool(
   const feld = RECALL_WERKZEUGE_FUER_KOSTEN[name];
   if (feld && typeof ergebnis === 'string') {
     try {
-      merkeRecall(String(args.instance_id ?? ''), String(args[feld] ?? ''), ergebnis.length);
+      merkeRecall(String(args.instance_id ?? ''), kappeAnfrage(args[feld]), ergebnis.length);
     } catch { /* Zaehlen darf nie einen Abruf brechen */ }
   }
   if (typeof ergebnis !== 'string') return ergebnis;

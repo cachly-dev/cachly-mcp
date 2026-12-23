@@ -59,3 +59,27 @@ describe('schwaerzeFelder', () => {
     expect(r.funde.join()).not.toContain(wert);
   });
 });
+
+describe('Audit 12/2026: feindlicher Text haelt den Prozess nicht an', () => {
+  // Vor der Korrektur wuchs die Zeit quadratisch: 100 KB kosteten mehrere Sekunden,
+  // und waehrenddessen beantwortet der Remote-MCP niemanden.
+  it.each([
+    ['Schema ohne ://', 'a-'],
+    ['Schema mit Punkten', 'a.'],
+    ['JWT-Kopf ohne Punkt', '-eyJaaaaaaaaaa'],
+  ])('%s: 200 KB in unter einer Sekunde', (_name, einheit) => {
+    const text = einheit.repeat(Math.ceil(200_000 / einheit.length));
+    const start = performance.now();
+    expect(schwaerze(text).text).toBe(text);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it('ein langes Schema und ein JWT mit langem Inhalt werden weiter geschwaerzt', () => {
+    expect(schwaerze(`${x(60, 'a')}://u:Geheim${x(6, '7')}@db.test/x`).text).toBe(`${x(60, 'a')}://u:${GESCHWAERZT}@db.test/x`);
+    expect(schwaerze(`eyJ${x(80, 'a')}.eyJ${x(20_000, 'b')}.${x(40, 'c')}`).text).toBe(GESCHWAERZT);
+  });
+
+  it('Nutzername gleich Passwort: das Passwort wird geschwaerzt, nicht der Nutzername', () => {
+    expect(schwaerze('postgres://appuser1:appuser1@db.test/x').text).toBe(`postgres://appuser1:${GESCHWAERZT}@db.test/x`);
+  });
+});

@@ -1,3 +1,4 @@
+import { pfadTeil } from '../api-pfad.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import type { Redis } from 'ioredis';
@@ -47,7 +48,7 @@ async function tryOrgPredict(
 
   let res: OrgPredictResponse | null = null;
   try {
-    res = await apiFetch<OrgPredictResponse>(`/api/v1/orgs/${orgId}/brain/predict`, {
+    res = await apiFetch<OrgPredictResponse>(`/api/v1/orgs/${pfadTeil(orgId, 'org_id')}/brain/predict`, {
       method: 'POST',
       body: JSON.stringify({ context: ctx, top_k: topK }),
     });

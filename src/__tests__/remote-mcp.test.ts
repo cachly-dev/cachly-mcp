@@ -32,6 +32,7 @@ import {
   PFAD_EIGENE_BINDUNG,
 } from '../remote-zugang.js';
 import { rsaAussteller, unterschreibe, zugangsAnsprueche } from './helfer/test-jwt.js';
+import { connect } from 'node:net';
 
 /**
  * ABNAHME Remote-MCP (HTTP-Modus): hinter /mcp steht das Brain des Aufrufers.
@@ -1042,6 +1043,56 @@ describe('HTTP-Server (echter Prozess, Attrappen-API auf Loopback)', () => {
     }
     // Auch eine kaputte Instanz in der URL verraet ohne Schluessel nichts: 401 vor 400.
     expect((await rpc(`${base}/mcp/kein-brain`, 'tools/list', {})).status).toBe(401);
+  });
+
+  // Audit 12/2026: der alte Weg las den Rumpf unbegrenzt ueber das SDK.
+  it('mit Schluessel: ein Rumpf ueber 4 MB bekommt 413, der Server lebt weiter', async () => {
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { ...KOPF, Authorization: `Bearer ${KEY_A}` },
+      body: `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"x":"${'a'.repeat(4 * 1024 * 1024)}"}}`,
+    });
+    expect(r.status).toBe(413);
+    expect((await rpc(`${base}/mcp`, 'tools/list', {}, { Authorization: `Bearer ${KEY_A}` })).status).toBe(200);
+  });
+
+  it('mit Schluessel: ein Stapel mit mehr als 20 Nachrichten bekommt 400, einer mit 20 laeuft', async () => {
+    const stapel = (n: number) => fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { ...KOPF, Authorization: `Bearer ${KEY_A}` },
+      body: JSON.stringify(Array.from({ length: n }, (_, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'ping', params: {} }))),
+    });
+    const zuViele = await stapel(21);
+    expect(zuViele.status).toBe(400);
+    expect(await zuViele.text()).toContain('Batch too large');
+    expect((await stapel(20)).status).toBe(200);
+  });
+
+  it('ohne Schluessel: "GET //" bekommt 400 statt einer ungefangenen Ausnahme', async () => {
+    const antwort = await new Promise<string>((ok, fehler) => {
+      const s = connect(Number(new URL(base).port), '127.0.0.1', () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'));
+      let t = '';
+      s.setTimeout(5_000, () => { s.destroy(); fehler(new Error('keine Antwort')); });
+      s.on('data', (d) => { t += d.toString(); });
+      s.on('end', () => ok(t));
+      s.on('error', fehler);
+    });
+    expect(antwort).toMatch(/^HTTP\/1\.1 400 /);
+    expect(stderr).not.toContain('uncaughtException');
+  });
+
+  it('bricht der Client mitten im Rumpf ab, bleibt keine unbehandelte Ausnahme', async () => {
+    for (const auth of ['', `Authorization: Bearer ${KEY_A}\r\n`]) {
+      await new Promise<void>((ok) => {
+        const s = connect(Number(new URL(base).port), '127.0.0.1', () => {
+          s.write(`POST /mcp HTTP/1.1\r\nHost: x\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\n${auth}Content-Length: 1000\r\n\r\n{"jso`);
+          setTimeout(() => { s.destroy(); ok(); }, 300);
+        });
+      });
+    }
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(stderr).not.toContain('unhandledRejection');
   });
 
   it('kein Schluessel und kein Token in stderr', () => {

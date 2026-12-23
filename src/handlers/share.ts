@@ -1,3 +1,4 @@
+import { pfadTeil } from '../api-pfad.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { erkenneProjektStack } from '../stack-erkennung.js';
 import type { Redis } from 'ioredis';
@@ -280,7 +281,7 @@ export async function handleShareTool(
       // Fetch the public share
       let payload: SharePayload;
       try {
-        payload = await apiFetch<SharePayload>(`/api/v1/brains/share/${cleanShareId}`);
+        payload = await apiFetch<SharePayload>(`/api/v1/brains/share/${pfadTeil(cleanShareId, 'share_id')}`);
       } catch (e) {
         const err = (e as Error).message ?? '';
         if (err.includes('404') || err.includes('not found')) {
@@ -469,7 +470,7 @@ export async function handleShareTool(
 
       // Call API to delete
       try {
-        await apiFetch(`/api/v1/brains/share/${share_id}`, { method: 'DELETE' });
+        await apiFetch(`/api/v1/brains/share/${pfadTeil(share_id, 'share_id')}`, { method: 'DELETE' });
       } catch (e) {
         const msg = (e as Error).message ?? '';
         if (msg.includes('404') || msg.includes('not found')) {

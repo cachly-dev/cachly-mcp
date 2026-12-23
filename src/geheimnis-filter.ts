@@ -63,7 +63,9 @@ const MUSTER: Muster[] = [
   { name: 'Slack-Token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g },
   { name: 'Stripe-Schluessel', re: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
   { name: 'KI-Anbieter-Schluessel', re: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{24,}\b/g },
-  { name: 'JWT', re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+  // Der Kopf ist begrenzt: `-eyJaaa...` ohne Punkt kostete sonst je Anfang den ganzen Rest
+  // (quadratisch, Audit 12/2026). Ein JWT-Kopf hat rund 100 Zeichen.
+  { name: 'JWT', re: /\beyJ[A-Za-z0-9_-]{10,2000}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Weitere gaengige Schluesselformen (feste Vorsilbe, feste Laenge).
   { name: 'Telegram-Bot-Token', re: /\b\d{8,10}:[A-Za-z0-9_-]{30,}\b/g },
   { name: 'npm-Token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
@@ -82,7 +84,9 @@ const MUSTER: Muster[] = [
   },
   {
     name: 'Passwort in URL',
-    re: new RegExp(`\\b[a-z][a-z0-9+.-]*:\\/\\/[^\\s:/@]+:((?![$<{])[^\\s/@]{6,})@${LOKAL}`, 'gi'),
+    // Das Schema ist begrenzt und ohne \b: `a-a-a-...` kostete sonst je Wortgrenze den ganzen
+    // Rest (100 KB: mehrere Sekunden). Geschwaerzt wird ohnehin nur die Gruppe.
+    re: new RegExp(`[a-z][a-z0-9+.-]{0,30}:\\/\\/[^\\s:/@]+:((?![$<{])[^\\s/@]{6,})@${LOKAL}`, 'gi'),
     gruppe: 1,
   },
   // Kein \b vor dem Stichwort: `DB_PASSWORD=...` und `AWS_SECRET_ACCESS_KEY=...`
@@ -136,7 +140,11 @@ export function schwaerze(text: string): Schwaerzung {
         return treffer;
       }
       funde.push(m.name);
-      return m.gruppe === undefined ? GESCHWAERZT : treffer.replace(wert, GESCHWAERZT);
+      if (m.gruppe === undefined) return GESCHWAERZT;
+      // Der Wert steht am Ende des Treffers. Das ERSTE Vorkommen zu ersetzen liess bei
+      // `postgres://appuser1:appuser1@db` das Passwort stehen und schwaerzte den Nutzernamen.
+      const an = treffer.lastIndexOf(wert);
+      return treffer.slice(0, an) + GESCHWAERZT + treffer.slice(an + wert.length);
     });
   }
   return { text: t, funde };
