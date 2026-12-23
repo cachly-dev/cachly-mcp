@@ -37,7 +37,7 @@ import { filtereRecallRauschen, rauschFuss } from '../recall-rauschen.js';
 import { quittungsZeile } from '../quittung.js';
 import { normalisiereZeit, zaehleZeitangaben } from '../zeit-normalisieren.js';
 import { abstentionSatz, alterssatzFuerBelegte, beurteileTreffer, istBelegt } from '../abstention.js';
-import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR, SPEICHER_DRUCK } from '../aussetzer.js';
+import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR, SPEICHER_DRUCK, SINN_BUDGET } from '../aussetzer.js';
 import { speicherKnapp } from '../speicher-wache.js';
 import { versuchStart, neueKennung, wendeZuteilungAn, schliesseVersuchAb,
          type VersuchProtokollTeil } from '../versuch.js';
@@ -190,6 +190,10 @@ import { merkeRecall, sitzungsKosten, vergissSitzungsKosten, kostenZeilen } from
  * Schluessel ist die Verbindung: index.ts haelt je Instanz genau eine, der
  * AML-Dienst je Datenbank genau eine. WeakMap, damit eine geschlossene
  * Verbindung ihre Bestaende mitnimmt.
+ *
+ * Seit 23.12.2026 ist der Schluessel der ANKER der Verbindung (index-anker.ts).
+ * Lokal ist das die Verbindung selbst. Im Remote-MCP teilen sich Verbindungen
+ * mit denselben Zugangsdaten einen Bestand, und er ueberlebt ihren Neuaufbau.
  */
 interface Bestaende {
   vektor: Vektorbestand;
@@ -202,10 +206,11 @@ interface Bestaende {
   /** Die Wortstatistik des Bestands — stehend, nicht je Frage neu. */
   seltenheit: Seltenheitsbestand;
 }
-const bestaendeJeVerbindung = new WeakMap<Redis, Bestaende>();
+const bestaendeJeVerbindung = new WeakMap<object, Bestaende>();
 
 export function bestaendeFuer(redis: Redis): Bestaende {
-  let b = bestaendeJeVerbindung.get(redis);
+  const anker = ankerVon(redis);
+  let b = bestaendeJeVerbindung.get(anker);
   if (!b) {
     b = {
       vektor: new Vektorbestand(),
@@ -214,7 +219,7 @@ export function bestaendeFuer(redis: Redis): Bestaende {
       eingang: new Eingangsbestand(),
       seltenheit: new Seltenheitsbestand(),
     };
-    bestaendeJeVerbindung.set(redis, b);
+    bestaendeJeVerbindung.set(anker, b);
   }
   return b;
 }
@@ -404,6 +409,9 @@ import { zeitpunkt } from '../zeitmessung.js';
 import { merkeGezeigt, mitEntscheidungsHinweis } from '../entscheidungs-hinweis.js';
 import { kuerzeAnWortgrenze } from '../kuerzen.js';
 import { wartetAufFrischenBestand } from '../bestand-frische.js';
+import { ankerVon, gibAndereFrei } from '../index-anker.js';
+import { suchbestandFuer } from '../kalte-wortsuche.js';
+import { bisFrist, sinnBudget, sinnBudgetZeile, sinnFrist } from '../sinn-budget.js';
 import { leseZurueckgezogen, ruecknahmeHinweis, ruecknahmeWarnung } from '../zurueckgezogen.js';
 import { titelWiderspruchWarnung } from '../titel-widerspruch.js';
 import { fristZeilen, fristHinweis, normalisiereFrist, leseVorlauf, FRIST_VORLAUF_TAGE, FRIST_VORLAUF_MIN, FRIST_VORLAUF_MAX, type FristLektion } from '../fristen.js';
@@ -3034,8 +3042,11 @@ async function handleBrainToolInner(
       // unbehandelte Ablehnung.
       // Nicht bei knappem Heap (speicher-wache.ts): dann sucht dieser Abruf
       // nur mit Woertern, siehe kwGemischt unten.
+      gibAndereFrei(redis);
       const speicherDruck = speicherKnapp();
-      if (hasEmbedProvider() && !speicherDruck) {
+      const ladeBedeutung = (): void => {
+        // Noch einmal nachsehen: bis hierher kann der Wortindex dazugekommen sein.
+        if (!hasEmbedProvider() || speicherDruck || speicherKnapp()) return;
         void Promise.allSettled([
           vektorbestand.aktualisiere(redis),
           namensbestand.aktualisiere(redis),
@@ -3043,6 +3054,22 @@ async function handleBrainToolInner(
           seltenheitsbestand.aktualisiere(redis),
           zweitbestand.aktualisiere(redis),
         ]);
+      };
+      // Mit Budget (sinn-budget.ts) hat die Wortsuche Vorrang: sie ist es, die
+      // auf jeden Fall antwortet. Laedt alles zugleich, teilen sich beide den
+      // halben Prozessor des Containers, und die Wortsuche kommt doppelt so spaet.
+      const wortZuerst = sinnBudget() > 0;
+      if (!wortZuerst) ladeBedeutung();
+
+      // Die Frage schon jetzt einbetten, mit beiden Modellen zugleich. Bis
+      // 23.12.2026 begann das erste nach der Wortsuche und das zweite nach dem
+      // ersten. Der Merker in embeddings.ts reicht die Vektoren unten weiter. Nur
+      // wenn feststeht, dass beide gebraucht werden: die Vektoren sind geladen.
+      if (hasEmbedProvider() && !speicherDruck && vektorbestand.groesse > 0) {
+        void computeEmbedding(query).catch(() => { /* faellt unten auf */ });
+        if (zweitbestand.groesse / vektorbestand.groesse >= ZWEIT_MINDESTDECKUNG) {
+          void computeEmbedding(query, { modell: ZWEIT_MODELL }).catch(() => { /* kostet nur das Merkmal */ });
+        }
       }
 
       // Lesend heilen (Karte 8jnckd2stesi): eine Instanz, in die niemand mehr
@@ -3061,13 +3088,21 @@ async function handleBrainToolInner(
       // wie vorher: Gruppen und Rolle fallen still auf "keine", ein Fehler des
       // Wortbestands bricht den Abruf ab (start-und-recall-netzrunden.test.ts).
       const suchMuster = recallSuchMuster(redis);
-      const [requesterScopes, requesterRolle, wortbestand] = await Promise.all([
+      const [requesterScopes, requesterRolle, suchbestand] = await Promise.all([
         requester
           ? getScopes(redis, instance_id, requester).catch(() => new Set<string>())
           : Promise.resolve(new Set<string>()),
         eigeneRolle(redis, instance_id, requester).catch(() => null),
-        bestandHolen(redis, suchMuster),
+        // Mit Budget: steht der Index noch nicht, antwortet eine vorlaeufige
+        // Wortsuche aus den Rohtexten (kalte-wortsuche.ts).
+        wortZuerst ? suchbestandFuer(redis, suchMuster, query)
+          : bestandHolen(redis, suchMuster).then((bestand) => bestand && { bestand, imBau: undefined }),
       ]);
+      const wortbestand = suchbestand?.bestand;
+      // Entsteht der Index gerade erst, kommt die Bedeutung danach an die Reihe.
+      const imBau = suchbestand?.imBau;
+      if (imBau) void imBau.then(ladeBedeutung).catch(() => { /* die naechste Frage laedt */ });
+      else if (wortZuerst && wortbestand) ladeBedeutung();
       const requesterIsAdmin = requesterRolle === 'admin';
 
       // ── Ein Brain ohne einen einzigen Eintrag (leeres-brain.ts) ──────────
@@ -3084,7 +3119,7 @@ async function handleBrainToolInner(
         zeitpunkt('smart_recall: Brain leer — sofort geantwortet');
         return leeresBrainAntwort(String(query ?? ''), { startet: false, ...(await startLageMitCommits(instance_id)) });
       }
-      const lektionenImBestand = wortbestand.docs
+      const lektionenImBestand = wortbestand.schaetzung?.lektionen ?? wortbestand.docs
         .reduce((n, d) => n + (d.key.startsWith('cachly:lesson:best:') ? 1 : 0), 0);
 
       // Die Abrufgrenze (API, GET /memory) wird erst NACH dem Ranking gebraucht,
@@ -3178,13 +3213,22 @@ async function handleBrainToolInner(
       // `aussetzer.ts`). Am 20.08.2026 wurde gemessen, dass dieser Pfad in
       // Produktion monatelang stumm ausstieg: 0 Vektoren bei 506 Lektionen.
       // Von aussen war das von "alles in Ordnung" nicht zu unterscheiden.
-      let sinnAngewandt = false;
-      // Thema -> lokale Naehe (Vektorbestand), nur als BELEG fuer die Zurueckhaltung.
-      const lokaleNaehe = new Map<string, number>();
-      // Punktabstand Platz 1 zu 2 aus der Topf-Bewertung — das gemessene
-      // Vertrauenssignal fuer den dritten Ausgang (siehe knapperSiegSatz).
-      let spitzenAbstand: number | null = null;
-      const kwGemischt = await (async () => {
+      //
+      // Der Pfad schreibt in SEINEN Lauf, nicht in die Antwort: reisst er das
+      // Budget, rechnet er im Hintergrund weiter, waehrend die Antwort schon
+      // entsteht. Uebernommen wird nur ein rechtzeitig fertiger Lauf.
+      const lauf = {
+        zuSpaet: false,
+        angewandt: false,
+        // Thema -> lokale Naehe (Vektorbestand), nur als BELEG fuer die Zurueckhaltung.
+        lokaleNaehe: new Map<string, number>(),
+        // Punktabstand Platz 1 zu 2 aus der Topf-Bewertung — das gemessene
+        // Vertrauenssignal fuer den dritten Ausgang (siehe knapperSiegSatz).
+        spitzenAbstand: null as number | null,
+      };
+      // Der Index entsteht noch: auf die Vektoren dahinter zu warten waere vergeblich.
+      const frist = imBau ? Date.now() : sinnFrist(suchStart, Date.now());
+      const rechtzeitig = await bisFrist((async () => {
         if (!hasEmbedProvider()) {
           // Texte auf Englisch seit 13.11.2026: stderr landet im Protokoll
           // des Editors beim KUNDEN (Kundenweg-Test 12.11.: "[aussetzer]
@@ -3193,6 +3237,7 @@ async function handleBrainToolInner(
             'no embedding service configured, so search uses words only');
           return kwMatches;
         }
+        if (imBau) { await imBau; return kwMatches; }
         // Knapper Heap (Vorfall 21.12.2026, speicher-wache.ts): die
         // Bedeutungsbestaende NICHT laden. Ein Abruf nur mit Woertern ist
         // besser als ein Absturz, der den Server fuer alle Nutzer mitnimmt.
@@ -3245,6 +3290,7 @@ async function handleBrainToolInner(
           await zweitbestand.aktualisiere(redis);
           zeitpunkt(`smart_recall: Bestaende geladen (Namen ${namensbestand.groesse}, Eingaenge ${eingangsbestand.groesse}, `
             + `Seltenheit ${seltenheitsbestand.groesse}, Zweit ${zweitbestand.groesse})`);
+          if (lauf.zuSpaet) return kwMatches; // Die Bestaende stehen jetzt, die Antwort ist schon hinaus.
           const zweitDeckung = vektorbestand.groesse > 0 ? zweitbestand.groesse / vektorbestand.groesse : 0;
           // Karte cgf6kcyrg02s, Schritt 'Bestand nachrechnen': Lektionen aus
           // der Zeit VOR dem Zweitmodell haben einen Erstvektor, aber keinen
@@ -3303,7 +3349,7 @@ async function handleBrainToolInner(
             .map((t) => ({ t, n: naeheBesteTuer(t) }))
             .sort((a, b) => (b.n - a.n) || (a.t < b.t ? -1 : a.t > b.t ? 1 : 0))
             .slice(0, SINN_TOPF)
-            .map((x) => { lokaleNaehe.set(`cachly:lesson:best:${x.t}`, x.n); return x.t; });
+            .map((x) => { lauf.lokaleNaehe.set(`cachly:lesson:best:${x.t}`, x.n); return x.t; });
 
           // ── Die Sortierung ───────────────────────────────────────────────
           //
@@ -3375,7 +3421,7 @@ async function handleBrainToolInner(
           // nach der Tuer misst, misst ein anderes Signal als das geprobte.
           {
             const geordnet = [...punkte].sort((x, y) => y - x);
-            spitzenAbstand = geordnet.length > 1 ? geordnet[0] - geordnet[1] : null;
+            lauf.spitzenAbstand = geordnet.length > 1 ? geordnet[0] - geordnet[1] : null;
           }
 
           // Die Fehlertext-Tuer als fuenftes Merkmal — mit Schwelle.
@@ -3419,7 +3465,7 @@ async function handleBrainToolInner(
           // rangfolge-stellschrauben.ts). Alles dahinter behaelt die Hausordnung.
           // Antwortet der Dienst nicht, bleibt die Hausordnung stehen: der
           // Leser ist gemessen ein Zusatz, kein Ersatz.
-          if (leserAktiv(instance_id) && reihenfolge.length > 1) {
+          if (!lauf.zuSpaet && leserAktiv(instance_id) && reihenfolge.length > 1) {
             const kopf = reihenfolge.slice(0, LESER_TIEFE);
             const rest = reihenfolge.slice(LESER_TIEFE);
             const hausPunkt = new Map(topf.map((t, i) => [t, punkte[i]] as const));
@@ -3479,7 +3525,7 @@ async function handleBrainToolInner(
             });
           }
 
-          sinnAngewandt = true;
+          lauf.angewandt = true;
           return sortiert;
         } catch (e) {
           // Der Auffang. Bis zum 21.08.2026 stand hier `catch { return
@@ -3501,8 +3547,17 @@ async function handleBrainToolInner(
             + '- this search used words only');
           return kwMatches;
         }
-      })();
-      zeitpunkt('smart_recall: Bedeutungspfad fertig');
+      })(), frist);
+      if (!rechtzeitig) {
+        lauf.zuSpaet = true;
+        meldeEinmal(SINN_BUDGET,
+          'search by meaning was not ready within its time budget, so this search used words only');
+      }
+      const kwGemischt = rechtzeitig ?? kwMatches;
+      const sinnAngewandt = !!rechtzeitig && lauf.angewandt;
+      const lokaleNaehe = rechtzeitig ? lauf.lokaleNaehe : new Map<string, number>();
+      const spitzenAbstand = rechtzeitig ? lauf.spitzenAbstand : null;
+      zeitpunkt(`smart_recall: Bedeutungspfad ${rechtzeitig ? 'fertig' : 'nicht rechtzeitig, nur Woerter'}`);
 
       // One quota unit for this call, regardless of how many lessons it surfaced.
       void bumpRecallQuota(redis);
@@ -3677,7 +3732,8 @@ async function handleBrainToolInner(
       zeitpunkt('smart_recall: Treffer gezaehlt');
       // Kanten-Suche, Tarif und Sinn-Dienst sind oben gestartet und laufen
       // seitdem neben Wortsuche, Bedeutungspfad und Leser (siehe dort).
-      const { semHits } = await sinnUndTarif;
+      // Dieselbe Frist wie der Bedeutungspfad: Zusatztreffer, auf die niemand wartet.
+      const semHits = (await bisFrist(sinnUndTarif, frist))?.semHits ?? [];
       zeitpunkt('smart_recall: Tarif abgefragt');
 
       // ── Layer 3: Hybrid merge — one unified ranked list ──────────────────────
@@ -3771,7 +3827,7 @@ async function handleBrainToolInner(
       // Die Kanten kamen oben gleichzeitig mit Tarif und Sinn-Dienst (kanten-vorrat.ts);
       // hier gilt dieselbe Logik in derselben Reihenfolge wie die alte Schleife.
       try {
-        const vorrat = await kantenVorrat;
+        const vorrat = await bisFrist(kantenVorrat, frist);
         const seenFroms = new Set<string>();
         for (const { kante: edge, inhalt } of vorrat ?? []) {
           if (edge.edgeType !== 'fixes' || edge.confidence < 0.35) continue;
@@ -4020,7 +4076,7 @@ async function handleBrainToolInner(
         // es die Vektoren, ohne die der Vergleich stumm bliebe.
         // Nicht bei knappem Heap (speicher-wache.ts): dann bleibt der
         // Vergleich mit dem, was schon geladen ist — oder stumm.
-        if (!speicherKnapp()) await vektorbestand.aktualisiere(redis).catch(() => {});
+        if (!speicherKnapp() && !imBau) await bisFrist(vektorbestand.aktualisiere(redis).catch(() => {}), frist);
         const fenster = hybridResults.slice(0, 8).filter((r) => r.key.startsWith('cachly:lesson:best:'));
         for (let i = 0; i < fenster.length; i++) {
           for (let j = i + 1; j < fenster.length; j++) {
@@ -4205,6 +4261,8 @@ async function handleBrainToolInner(
       if (abstention.schweigen) {
         void vermerkeAusgang(redis, instance_id, 'schweigen');
         lines.push(abstentionSatz(abstention));
+        // Ohne die Bedeutungssuche heisst "nichts gefunden" nur "kein gemeinsames Wort".
+        if (lauf.zuSpaet) lines.push('', sinnBudgetZeile());
         // Zweite Stufe (01.12.2026, SINN_LOKAL_HINWEIS_SCHWELLE): kein Beleg,
         // aber eine Lektion liegt nach Bedeutung nah. Statt still zu bleiben,
         // die naechsten als UNBESTAETIGT zeigen. Gilt nur hier, im
@@ -4302,6 +4360,7 @@ async function handleBrainToolInner(
             ? `showing ${gezeigt} of ${hybridResults.length}`
             : hybridResults.length} — ${modeLabel})\n`,
         );
+        if (lauf.zuSpaet) lines.push(`${sinnBudgetZeile()}\n`);
         // Population ausweisen (Karte kdnqoilo1fs7, eligible_seen): wie viele
         // der gezeigten Treffer die Beleg-Schwelle EINZELN passiert haben.
         // Mikhails count:0-Fall an unserem Recall — "gezeigt" ist nicht
@@ -4473,6 +4532,7 @@ async function handleBrainToolInner(
         }
       } else {
         lines.push(`⚠️ No matches found for: "${query}"`);
+        if (lauf.zuSpaet) lines.push('', sinnBudgetZeile());
         // War der EINZIGE Treffer eine verdraengte Fassung, muss ihr
         // Wegweiser trotzdem erscheinen — sonst waere die Verdraengung
         // genau das stille Verschlucken, gegen das sie gebaut ist.

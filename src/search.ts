@@ -4,9 +4,10 @@ import { wortGewichtBerechnen, STANDARD_SCHWELLEN, type WortGewichtSchwellen } f
 import { createHash } from 'node:crypto';
 import { werteMitKopie } from './plattenkopie.js';
 import { zeitpunkt } from './zeitmessung.js';
-import { Zeitscheibe } from './zeitscheibe.js';
+import { Zeitscheibe, gibFrei } from './zeitscheibe.js';
 import { Redis } from 'ioredis';
 import { wartetAufFrischenBestand } from './bestand-frische.js';
+import { ankerVon } from './index-anker.js';
 import { istMehrmandant } from './remote-zugang.js';
 import { nachschlagWoerter } from './cjk-zerlegen.js';
 
@@ -1877,9 +1878,19 @@ export interface Wortbestand {
    * Nachbauen nach WORTBESTAND_FRISCHE_MS liest wieder alles vom Server.
    */
   ausKopie?: boolean;
+  /** Nur beim vorlaeufigen Bestand (kalte-wortsuche.ts): Zahlen fuer das ganze Brain. */
+  schaetzung?: { n: number; lektionen: number; df: (wort: string) => number };
 }
 
 const WORTBESTAND_FRISCHE_MS = 60_000;
+/**
+ * Remote-MCP: ein aelterer Bestand antwortet nicht mehr sofort, die Frage wartet
+ * auf das Nachladen. Solange der Bestand an der Verbindung hing, konnte er nie
+ * aelter werden als sie (REMOTE_POOL_TTL_MS, 10 min). Er ueberlebt sie jetzt
+ * (index-anker.ts), die Grenze fuer veraltete Antworten bleibt dieselbe. Es geht
+ * um Schreibwege ohne Aenderungszaehler, etwa Loeschen im Dashboard.
+ */
+export const WORTBESTAND_HOECHSTALTER_MS = 10 * 60_000;
 
 /**
  * Aenderungszaehler in der Datenbank (02.12.2026, Befund Antigravity).
@@ -1897,7 +1908,11 @@ export const AENDERUNGS_SCHLUESSEL = 'cachly:qstand:lektionen';
 
 /** Schreibpfade rufen das nach dem Speichern: eigener Bestand weg, fremde sehen die neue Zahl. */
 export async function meldeBestandsAenderung(redis: Redis): Promise<void> {
-  wortindexEntwerten();
+  // Nur DIESES Brain. Bis 23.12.2026 stand hier wortindexEntwerten(): im
+  // Remote-MCP warf damit jedes Speichern eines Kunden den Index ALLER Kunden
+  // weg. Gemessen: 4,3 s statt 0,7 s fuer die naechste Frage eines anderen.
+  const a = ankerVon(redis);
+  _entwertungenJe.set(a, (_entwertungenJe.get(a) ?? 0) + 1);
   try { await redis.incr(AENDERUNGS_SCHLUESSEL); } catch { /* Die Meldung darf nie ein Speichern kippen. */ }
 }
 
@@ -1950,6 +1965,12 @@ export function wortindexEntwerten(): void {
  * Ein Zaehler kennt keinen Gleichstand.
  */
 let _entwertungen = 0;
+/** Dasselbe je Brain (Anker): was meldeBestandsAenderung hochzaehlt. */
+const _entwertungenJe = new WeakMap<object, number>();
+/** Beide Zaehler steigen nur, also ist die Summe genau dann gleich, wenn keiner stieg. */
+function standVon(redis: Redis): number {
+  return _entwertungen + (_entwertungenJe.get(ankerVon(redis)) ?? 0);
+}
 
 /** Nur fuer Tests: wie viele Bestaende seit dem letzten Entwerten stehen. */
 export function wortindexStand(): number {
@@ -1970,9 +1991,9 @@ async function bestandHolen(
   patterns: string[],
 ): Promise<Wortbestand | null> {
   const bestandsSchluessel = patterns.slice().sort().join('|');
-  const jeVerbindung = _wortbestand.get(redis as unknown as object);
+  const jeVerbindung = _wortbestand.get(ankerVon(redis));
   const stehend = jeVerbindung?.get(bestandsSchluessel);
-  const eigenGueltig = stehend !== undefined && stehend.stand === _entwertungen;
+  const eigenGueltig = stehend !== undefined && stehend.stand === standVon(redis);
   // Ein fremder Prozess hat geschrieben: wie "entwertet", es wird gewartet.
   let fremdGeaendert = false;
   if (eigenGueltig && stehend.aenderung !== undefined) {
@@ -1988,7 +2009,8 @@ async function bestandHolen(
   // das Nachbauen laeuft im Hintergrund (bestand-frische.ts, 11.11.2026).
   // Nach eigenem Schreiben (entwertet) und im Messmodus wird gewartet.
   const fertig = bestandBauenGeteilt(redis, patterns, bestandsSchluessel);
-  if (gueltig && !wartetAufFrischenBestand()) {
+  const zuAlt = istMehrmandant() && stehend !== undefined && Date.now() - stehend.gebaut >= WORTBESTAND_HOECHSTALTER_MS;
+  if (gueltig && !zuAlt && !wartetAufFrischenBestand()) {
     fertig.catch(() => { /* scheitert das Nachbauen, bleibt der alte Bestand stehen */ });
     return stehend;
   }
@@ -2023,38 +2045,112 @@ export function begrenzeWortbestand(keys: string[], decke = wortbestandDecke()):
 }
 
 /** Laufende Neubauten je Verbindung und Muster — ein zweiter Aufruf wartet auf denselben. */
-const _wortbestandLaufend = new WeakMap<object, Map<string, { stand: number; fertig: Promise<Wortbestand | null> }>>();
+interface LaufenderBau {
+  /** Die Verbindung, ueber die gelesen wird. */
+  von: Redis;
+  stand: number;
+  fertig: Promise<Wortbestand | null>;
+  /** Die gelesenen Eintraege, lange vor dem fertigen Index (kalte-wortsuche.ts). */
+  rohtexte: Promise<Rohtexte>;
+}
+type Rohtexte = Array<{ key: string; content: string }>;
+const _wortbestandLaufend = new WeakMap<object, Map<string, LaufenderBau>>();
+
+function bauGeteilt(
+  redis: Redis,
+  patterns: string[],
+  bestandsSchluessel: string,
+): LaufenderBau {
+  const fach = _wortbestandLaufend.get(ankerVon(redis)) ?? new Map<string, LaufenderBau>();
+  _wortbestandLaufend.set(ankerVon(redis), fach);
+  const laeuft = fach.get(bestandsSchluessel);
+  // Ein Neubau, der VOR dem letzten Entwerten begann, kennt das gerade
+  // Geschriebene nicht — auf ihn zu warten hiesse, es zu uebersehen.
+  const stand = standVon(redis);
+  if (laeuft && laeuft.stand === stand) return laeuft;
+  let meldeRohtexte: (p: Rohtexte) => void = () => {};
+  const gelesen = new Promise<Rohtexte>((r) => { meldeRohtexte = r; });
+  const fertig = bestandNeuBauen(redis, patterns, bestandsSchluessel, stand, meldeRohtexte)
+    .finally(() => { if (fach.get(bestandsSchluessel)?.fertig === fertig) fach.delete(bestandsSchluessel); });
+  // Scheitert schon das Lesen, scheitert auch das Warten auf die Rohtexte.
+  const rohtexte = Promise.race([gelesen, fertig.then(() => [] as Rohtexte)]);
+  rohtexte.catch(() => { /* wer `fertig` abwartet, sieht den Fehler dort */ });
+  const bau = { von: redis, stand, fertig, rohtexte };
+  fach.set(bestandsSchluessel, bau);
+  return bau;
+}
 
 function bestandBauenGeteilt(
   redis: Redis,
   patterns: string[],
   bestandsSchluessel: string,
 ): Promise<Wortbestand | null> {
-  const fach = _wortbestandLaufend.get(redis as unknown as object) ?? new Map();
-  _wortbestandLaufend.set(redis as unknown as object, fach);
-  const laeuft = fach.get(bestandsSchluessel);
-  // Ein Neubau, der VOR dem letzten Entwerten begann, kennt das gerade
-  // Geschriebene nicht — auf ihn zu warten hiesse, es zu uebersehen.
-  if (laeuft && laeuft.stand === _entwertungen) return laeuft.fertig;
-  const stand = _entwertungen;
-  const fertig = bestandNeuBauen(redis, patterns, bestandsSchluessel, stand)
-    .finally(() => { if (fach.get(bestandsSchluessel)?.fertig === fertig) fach.delete(bestandsSchluessel); });
-  fach.set(bestandsSchluessel, { stand, fertig });
-  return fertig;
+  return amGeteiltenBau(redis, patterns, bestandsSchluessel, (bau) => bau.fertig);
 }
+
+/**
+ * Wartet auf den geteilten Bau. Laeuft er ueber eine FREMDE Verbindung (ein
+ * anderer Schluessel desselben Brains, index-anker.ts) und bricht die weg, baut
+ * dieser Aufruf einmal selbst: ein fremder Abbruch darf keine Antwort kosten.
+ */
+async function amGeteiltenBau<T>(
+  redis: Redis,
+  patterns: string[],
+  bestandsSchluessel: string,
+  worauf: (bau: LaufenderBau) => Promise<T>,
+): Promise<T> {
+  const bau = bauGeteilt(redis, patterns, bestandsSchluessel);
+  if (bau.von === redis) return worauf(bau);
+  return worauf(bau).catch(() => worauf(bauGeteilt(redis, patterns, bestandsSchluessel)));
+}
+
+/**
+ * Der stehende Bestand. Gibt es in diesem Prozess noch gar keinen und ist das
+ * Brain groesser als KALT_AB_ZEICHEN, stattdessen die Rohtexte samt laufendem Bau:
+ * der Aufrufer kann damit antworten, ohne auf den Index zu warten.
+ */
+export async function bestandOderRohtexte(redis: Redis, patterns: string[]): Promise<
+  { bestand: Wortbestand } | { rohtexte: Rohtexte; imBau: Promise<Wortbestand | null> } | null
+> {
+  const bestandsSchluessel = patterns.slice().sort().join('|');
+  if (!_wortbestand.get(ankerVon(redis))?.has(bestandsSchluessel)) {
+    return amGeteiltenBau(redis, patterns, bestandsSchluessel, async (bau) => {
+      const rohtexte = await bau.rohtexte;
+      if (zeichenVon(rohtexte) >= KALT_AB_ZEICHEN) {
+        bau.fertig.catch(() => { /* die naechste Frage baut neu */ });
+        return { rohtexte, imBau: bau.fertig };
+      }
+      const bestand = await bau.fertig;
+      return bestand ? { bestand } : null;
+    });
+  }
+  const bestand = await bestandHolen(redis, patterns);
+  return bestand ? { bestand } : null;
+}
+
+/** Unter so viel Text ist der volle Index in Sekundenbruchteilen gebaut: dann wird gewartet. */
+export const KALT_AB_ZEICHEN = 1_000_000;
+const zeichenVon = (paare: Rohtexte): number => paare.reduce((n, p) => n + p.content.length, 0);
+
+/**
+ * So lange wartet ein erster Bau grosser Brains nach dem Lesen. In dieser Zeit
+ * antwortet die vorlaeufige Suche: beide teilen sich sonst den halben Prozessor.
+ */
+const VORRANG_ERSTE_ANTWORT_MS = 200;
 
 async function bestandNeuBauen(
   redis: Redis,
   patterns: string[],
   bestandsSchluessel: string,
   stand: number,
+  meldeRohtexte: (p: Rohtexte) => void = () => {},
 ): Promise<Wortbestand | null> {
   // Zaehlerstand VOR dem Lesen: was danach geschrieben wird, macht den Bestand ungueltig.
   const aenderung = await leseAenderung(redis);
   // Erster Bau in diesem Prozess: die Plattenkopie liefert, was sie hat; vom
   // Server kommt nur, was neu ist. Jeder spaetere Bau liest alles.
   const kopieName = `wort-${createHash('sha1').update(bestandsSchluessel).digest('hex').slice(0, 12)}`;
-  const ersterBau = !_wortbestand.get(redis as unknown as object)?.has(bestandsSchluessel);
+  const ersterBau = !_wortbestand.get(ankerVon(redis))?.has(bestandsSchluessel);
   // ── Step 1: Collect all matching keys — patterns scanned in parallel ──
   const keyBatches = await Promise.all(patterns.map(pattern => {
     const keys: string[] = [];
@@ -2099,12 +2195,17 @@ async function bestandNeuBauen(
     // seine Zerlegung laege sonst ganz im Heap (Vorfall 21.12.2026).
     if (content) paare.push({ key, content: content.length > WORTBESTAND_MAX_ZEICHEN ? content.slice(0, WORTBESTAND_MAX_ZEICHEN) : content });
   }
+  meldeRohtexte(paare);
+  if (ersterBau && istMehrmandant() && zeichenVon(paare) >= KALT_AB_ZEICHEN) {
+    await new Promise((r) => setTimeout(r, VORRANG_ERSTE_ANTWORT_MS));
+  }
   // In Zeitscheiben (zeitscheibe.ts): beim Kaltstart laden die
   // Bedeutungsbestaende ueber dieselbe Verbindung, ihre MGETs laufen gegen die
   // 8-s-Uhr von ioredis. Eine Zerlegung am Stueck hielt deren Antworten fest.
   const scheibe = new Zeitscheibe();
-  const gebauter = await bestandAusDokumentenStueckweise(paare, scheibe);
-  zeitpunkt(`wortbestand: zerlegt (${scheibe.pausen} Pausen)`);
+  const vorher = _wortbestand.get(ankerVon(redis))?.get(bestandsSchluessel);
+  const gebauter = await bestandAusDokumentenStueckweise(paare, scheibe, vorher);
+  zeitpunkt(`wortbestand: zerlegt (${scheibe.pausen} Pausen${vorher ? ', auf dem alten aufgebaut' : ''})`);
   if (!gebauter) return null;
   if (ausKopie.size > 0) gebauter.ausKopie = true;
   // Waehrend des Bauens entwertet: dieser Bestand darf die jetzt Wartenden
@@ -2114,13 +2215,15 @@ async function bestandNeuBauen(
   gebauter.stand = stand;
   gebauter.aenderung = aenderung;
   // Den Index fuer die unscharfe Suche gleich mitbauen, nicht erst in der ersten Frage.
-  fuzzyIndexFuer(gebauter.docFreq);
-  zeitpunkt('wortbestand: Index fuer unscharfe Suche');
+  fuzzyIndexFuer(gebauter.docFreq, vorher && _fuzzyIndex.get(vorher.docFreq));
+  await gibFrei();
+  fundstellenFuer(gebauter);
+  zeitpunkt('wortbestand: Index fuer unscharfe Suche und Fundstellen');
 
-  const fach = _wortbestand.get(redis as unknown as object) ?? new Map<string, Wortbestand>();
+  const fach = _wortbestand.get(ankerVon(redis)) ?? new Map<string, Wortbestand>();
   if (!fach.has(bestandsSchluessel)) _wortbestandZaehler++;
   fach.set(bestandsSchluessel, gebauter);
-  _wortbestand.set(redis as unknown as object, fach);
+  _wortbestand.set(ankerVon(redis), fach);
   return gebauter;
 }
 
@@ -2173,8 +2276,9 @@ class Nachbarpaare {
  */
 export function bestandAusDokumenten(
   paare: Array<{ key: string; content: string }>,
+  vorher?: Pick<Wortbestand, 'docs'>,
 ): Wortbestand | null {
-  const bau = baueBestand(paare);
+  const bau = baueBestand(paare, vorher);
   for (let s = bau.next(); ; s = bau.next()) if (s.done) return s.value;
 }
 
@@ -2187,24 +2291,41 @@ export function bestandAusDokumenten(
 export async function bestandAusDokumentenStueckweise(
   paare: Array<{ key: string; content: string }>,
   scheibe: Zeitscheibe = new Zeitscheibe(),
+  vorher?: Wortbestand,
 ): Promise<Wortbestand | null> {
-  const bau = baueBestand(paare);
+  const bau = baueBestand(paare, vorher);
   for (let s = bau.next(); ; s = bau.next()) {
     if (s.done) return s.value;
     if (scheibe.faellig()) await scheibe.pause();
   }
 }
 
-/** Der Bau selbst. Meldet sich nach jedem Dokument (yield), sonst unveraendert. */
+/**
+ * Der Bau selbst. Meldet sich nach jedem Dokument (yield).
+ *
+ * `vorher` (23.12.2026): ein Eintrag mit demselben Schluessel und demselben
+ * Inhalt hat dieselben Woerter, er wird uebernommen statt neu zerlegt. Das
+ * Nachladen je Minute und der Neubau nach dem Speichern zerlegten bis dahin
+ * jedes Mal den GANZEN Bestand, obwohl sich eine Handvoll Eintraege geaendert
+ * hatte. Das Ergebnis ist dasselbe wie ohne `vorher` (index-anker.test.ts).
+ */
 function* baueBestand(
   paare: Array<{ key: string; content: string }>,
+  vorher?: Pick<Wortbestand, 'docs'>,
 ): Generator<void, Wortbestand | null, void> {
   const docs: DocEntry[] = [];
   let totalTokens = 0;
+  const bekannt = new Map(vorher?.docs.map((d) => [d.key, d]));
 
   for (let i = 0; i < paare.length; i++) {
     if (i > 0) yield;
     const { key, content } = paare[i];
+    const alt = bekannt.get(key);
+    if (alt && alt.content === content) {
+      docs.push(alt);
+      totalTokens += alt.tokens.length;
+      continue;
+    }
 
     // Indiziert wird der ROHE Inhalt, nicht eine Auswahl von Feldern.
     //
@@ -2251,14 +2372,8 @@ function* baueBestand(
   const docFreq = new Map<string, number>();
   for (let d = 0; d < docs.length; d++) {
     if (d % 256 === 255) yield;
-    const doc = docs[d];
-    const seen = new Set<string>();
-    for (const t of doc.tokens) {
-      if (!seen.has(t)) {
-        docFreq.set(t, (docFreq.get(t) ?? 0) + 1);
-        seen.add(t);
-      }
-    }
+    // tokenFreq fuehrt jedes Wort einmal, in der Reihenfolge des ersten Auftretens.
+    for (const t of docs[d].tokenFreq.keys()) docFreq.set(t, (docFreq.get(t) ?? 0) + 1);
   }
   return { docs, avgDL, docFreq, gebaut: Date.now(), stand: _entwertungen };
 }
@@ -2287,12 +2402,34 @@ interface FuzzyIndex {
 const _fuzzyIndex = new WeakMap<object, FuzzyIndex>();
 const FUZZY_GEMERKT_MAX = 20_000;
 
-function fuzzyIndexFuer(docFreq: Map<string, number>): FuzzyIndex {
+/**
+ * Die Wortnummern in Zeichenfolge. Aus dem vorigen Index uebernommen, soweit es
+ * geht: beim Nachladen sind von rund 100.000 Woertern eine Handvoll neu, und
+ * nur die werden sortiert und eingereiht.
+ */
+function sortiereWoerter(terme: string[], indexVon: Map<string, number>, vorher?: FuzzyIndex): number[] {
+  const kleiner = (a: number, b: number): number => (terme[a] < terme[b] ? -1 : terme[a] > terme[b] ? 1 : 0);
+  if (!vorher) return terme.map((_, i) => i).sort(kleiner);
+  const neue: number[] = [];
+  for (let i = 0; i < terme.length; i++) if (!vorher.indexVon.has(terme[i])) neue.push(i);
+  neue.sort(kleiner);
+  const aus: number[] = [];
+  let n = 0;
+  for (const alt of vorher.sortiert) {
+    const i = indexVon.get(vorher.terme[alt]);
+    if (i === undefined) continue; // Wort kommt nicht mehr vor
+    while (n < neue.length && terme[neue[n]] < terme[i]) aus.push(neue[n++]);
+    aus.push(i);
+  }
+  while (n < neue.length) aus.push(neue[n++]);
+  return aus;
+}
+
+function fuzzyIndexFuer(docFreq: Map<string, number>, vorher?: FuzzyIndex): FuzzyIndex {
   const da = _fuzzyIndex.get(docFreq);
   if (da) return da;
   const terme = [...docFreq.keys()];
   const df = terme.map((t) => docFreq.get(t) ?? 0);
-  const sortiert = terme.map((_, i) => i).sort((a, b) => (terme[a] < terme[b] ? -1 : terme[a] > terme[b] ? 1 : 0));
   const nachLaenge = new Map<number, number[]>();
   for (let i = 0; i < terme.length; i++) {
     const l = terme[i].length;
@@ -2308,12 +2445,52 @@ function fuzzyIndexFuer(docFreq: Map<string, number>): FuzzyIndex {
     starts[i] = pos;
     pos += terme[i].length + 1;
   }
+  const sortiert = sortiereWoerter(terme, indexVon, vorher);
   // Ein Wort enthaelt kein Zeilenumbruch (Zerlegung trennt daran); sicherheitshalber
   // prueft der Aufrufer, dass auch das Fragewort keins hat, sonst Einzelpruefung.
   const gross = terme.join('\n');
   const sauber = !terme.some((t) => t.includes('\n'));
   const neu: FuzzyIndex = { terme, df, sortiert, nachLaenge, gemerkt: new Map(), indexVon, gross, starts, sauber };
   _fuzzyIndex.set(docFreq, neu);
+  return neu;
+}
+
+/**
+ * Wort -> Eintraege, die es enthalten (invertierter Index, 23.12.2026).
+ *
+ * Bis dahin lief jede Suche ueber ALLE Eintraege mal ALLE Fragewoerter (samt
+ * ergaenzten Synonymen rund 80) mal bis zu 64 unscharfe Kandidaten. Gemessen
+ * bei 3.000 Lektionen: 84 ms reine Rechenzeit je Frage, mit 0,5 CPU 300 bis
+ * 500 ms. Jetzt werden je Wort nur die Eintraege angefasst, die es enthalten.
+ *
+ * Als Zahlenfelder ausserhalb des Heaps: `von[i]` bis `von[i + 1]` sind die
+ * Fundstellen des Wortes Nummer i (Nummern aus dem FuzzyIndex).
+ */
+interface Fundstellen {
+  von: Uint32Array;
+  eintrag: Uint32Array;
+  haeufigkeit: Uint32Array;
+}
+const _fundstellen = new WeakMap<Wortbestand, Fundstellen>();
+
+function fundstellenFuer(bestand: Wortbestand): Fundstellen {
+  const da = _fundstellen.get(bestand);
+  if (da) return da;
+  const { df, indexVon } = fuzzyIndexFuer(bestand.docFreq);
+  const von = new Uint32Array(df.length + 1);
+  for (let i = 0; i < df.length; i++) von[i + 1] = von[i] + df[i];
+  const eintrag = new Uint32Array(von[df.length]);
+  const haeufigkeit = new Uint32Array(von[df.length]);
+  const naechste = von.slice();
+  for (let d = 0; d < bestand.docs.length; d++) {
+    for (const [t, tf] of bestand.docs[d].tokenFreq) {
+      const p = naechste[indexVon.get(t)!]++;
+      eintrag[p] = d;
+      haeufigkeit[p] = tf;
+    }
+  }
+  const neu: Fundstellen = { von, eintrag, haeufigkeit };
+  _fundstellen.set(bestand, neu);
   return neu;
 }
 
@@ -2541,28 +2718,77 @@ export async function treffeUeberDateipfad(
  * Lektionen steht: sonst wuerde eine Lektion ueber "config" als Alltagswort
  * verschwiegen. Einmal je Bestand berechnet.
  */
-const _lektionenStatistik = new WeakMap<Wortbestand, { n: number; df: Map<string, number> }>();
-function lektionenStatistik(bestand: Wortbestand): { n: number; df: Map<string, number> } {
-  const da = _lektionenStatistik.get(bestand);
-  if (da) return da;
-  const df = new Map<string, number>();
-  let n = 0;
-  for (const doc of bestand.docs) {
-    if (!doc.key.startsWith('cachly:lesson:best:')) continue;
-    n++;
-    for (const t of new Set(doc.tokens)) df.set(t, (df.get(t) ?? 0) + 1);
+const _lektionenZahl = new WeakMap<Wortbestand, number>();
+function lektionenZahl(bestand: Wortbestand): number {
+  let n = _lektionenZahl.get(bestand);
+  if (n === undefined) {
+    n = bestand.docs.reduce((z, d) => z + (d.key.startsWith('cachly:lesson:best:') ? 1 : 0), 0);
+    _lektionenZahl.set(bestand, n);
   }
-  const neu = { n, df };
-  _lektionenStatistik.set(bestand, neu);
-  return neu;
+  return n;
+}
+
+/** Eine Teilfrage, fertig zerlegt: alles, was fuer jeden Eintrag gleich ist. */
+interface Teilfrage {
+  text: string;
+  queryTokens: string[];
+  /** Die Woerter, die der Mensch WIRKLICH getippt hat, ohne Synonyme. */
+  kernTokens: Set<string>;
+  /** Die getippten Woerter, je Wort die Token, in die es zerfaellt. */
+  wortGruppen: string[][];
+  unscharf: Map<string, Array<[string, number]>>;
+}
+
+function bereiteTeilfrageVor(sq: string): Teilfrage | null {
+  const queryTokens = tokenize(sq);
+  if (queryTokens.length === 0) return null;
+
+  // Die Woerter, die der Mensch WIRKLICH getippt hat — ohne Synonyme.
+  //
+  // Gebraucht wird das fuer den Titel-Bonus weiter unten. Der teilte bisher
+  // durch die ERWEITERTE Fragelaenge, und das ist ein Fehler mit Ansage:
+  // eine deutsche Frage wird auf ein Vielfaches aufgeblasen (Englisch,
+  // Japanisch, Chinesisch, Koreanisch, Arabisch, Russisch ...), also sank
+  // der Bonus mit jedem Synonym, das wir der Tabelle hinzufuegten.
+  //
+  // Gemessen am 19.08.2026: "Jeder Build laedt alle Abhaengigkeiten neu ..."
+  // ergab 26 Tokens fuer 12 getippte Woerter. Ein Titeltreffer zaehlte damit
+  // 3/26 statt 3/12 — der Bonus fiel von 1,13 auf 1,06.
+  //
+  // Das ist die unangenehme Sorte Fehler: die Suche zu verbessern (mehr
+  // Synonyme) machte den Titel-Bonus schwaecher. Zwei Stellschrauben, die
+  // gegeneinander arbeiteten, ohne dass es jemandem auffiel.
+  const kernTokens = new Set(tokenize(sq, { crossLingualExpand: false }));
+
+  // Gebraucht fuer `wortGewicht`: "echten" und "echt" sind EIN Wort und
+  // duerfen nicht zweimal als Beleg zaehlen. Token, die in keinem Wort landen,
+  // bilden je eine eigene Gruppe.
+  const wortGruppen: string[][] = [];
+  const verteilt = new Set<string>();
+  for (const wort of sq.split(/[^\p{L}\p{N}]+/u)) {
+    if (!wort) continue;
+    const gr = [...new Set(tokenize(wort, { crossLingualExpand: false }))].filter((t) => kernTokens.has(t));
+    if (gr.length === 0) continue;
+    wortGruppen.push(gr);
+    for (const t of gr) verteilt.add(t);
+  }
+  for (const t of kernTokens) if (!verteilt.has(t)) wortGruppen.push([t]);
+  return { text: sq, queryTokens, kernTokens, wortGruppen, unscharf: new Map() };
 }
 
 /**
  * Die Bewertung selbst — alles, was von der FRAGE abhaengt.
  *
- * Unveraendert aus keywordSearch herausgeloest: dieselbe Reihenfolge,
- * dieselben Formeln. Getrennt wurde nur, was je Bestand gilt, von dem, was je
- * Frage gilt.
+ * ── Zwei Schritte seit 23.12.2026, dieselbe Rangliste ──────────────────────
+ *
+ * 1. Punkte: Wort fuer Wort ueber die Fundstellen (fundstellenFuer) statt
+ *    Eintrag fuer Eintrag ueber alle Fragewoerter. Je Eintrag kommen dieselben
+ *    Summanden in derselben Reihenfolge zusammen (Reihenfolge der Fragewoerter),
+ *    die Gleitkommasumme ist also bitgleich.
+ * 2. Belege (Treffer-Woerter, Wortbeleg, Gewicht) nur fuer die Eintraege, die
+ *    wirklich zurueckgegeben werden. Vorher entstanden sie fuer tausende.
+ *
+ * Bewiesen gegen die eingefrorene Fassung: __tests__/wortsuche-gleichheit.test.ts.
  */
 function keywordSearchMitBestand(
   bestand: Wortbestand,
@@ -2572,10 +2798,23 @@ function keywordSearchMitBestand(
 ): KeywordMatch[] {
   const { docs, avgDL, docFreq } = bestand;
   const N = docs.length;
-  // Nur Lektionen bestimmen, was alltaeglich ist (siehe lektionenStatistik).
+  /** Eintraege im ganzen Brain; beim vorlaeufigen Bestand mehr, als hier liegen. */
+  const gesamt = bestand.schaetzung?.n ?? N;
+  const { indexVon } = fuzzyIndexFuer(docFreq);
+  const { von, eintrag, haeufigkeit } = fundstellenFuer(bestand);
+  // Nur Lektionen bestimmen, was alltaeglich ist (siehe lektionenZahl).
   // Der billige Vorab-Test spart die Zaehlung bei kleinen Bestaenden.
-  const lektStat = N >= gewichtSchwellen.mindestBestand ? lektionenStatistik(bestand) : null;
-  const lektionen = lektStat && lektStat.n >= gewichtSchwellen.mindestBestand ? lektStat : null;
+  const zahl = gesamt >= gewichtSchwellen.mindestBestand ? (bestand.schaetzung?.lektionen ?? lektionenZahl(bestand)) : 0;
+  const lektionen = zahl >= gewichtSchwellen.mindestBestand ? zahl : null;
+  /** In wie vielen Lektionen steht das Wort? */
+  const lektionenMit = (term: string): number => {
+    if (bestand.schaetzung) return bestand.schaetzung.df(term);
+    const i = indexVon.get(term);
+    if (i === undefined) return 0;
+    let n = 0;
+    for (let p = von[i]; p < von[i + 1]; p++) if (docs[eintrag[p]].key.startsWith('cachly:lesson:best:')) n++;
+    return n;
+  };
 
   // Bezugszeitpunkt fuer das Alter. Im Produkt ist es die Uhr. Im Messmodus
   // (CACHLY_RECALL_NUR_LESEN=1) ist es der juengste Zeitstempel im Bestand:
@@ -2586,155 +2825,100 @@ function keywordSearchMitBestand(
     ? docs.reduce((m, d) => (d.timestamp && d.timestamp > m ? d.timestamp : m), 0)
     : Date.now();
 
-  function idf(term: string): number {
-    const df = docFreq.get(term) ?? 0;
-    return Math.log((N - df + 0.5) / (df + 0.5) + 1);
-  }
-
   /**
    * BM25+ score for a term in a document.
    * Classic BM25: TF_norm = tf*(k1+1) / (tf + k1*(1 - b + b*dl/avgdl))
    * BM25+ adds: + δ  (guarantees long docs with the term still score positively)
    */
-  function bm25PlusTerm(term: string, doc: DocEntry): number {
-    const tf = doc.tokenFreq.get(term) ?? 0;
-    if (tf === 0) return 0;
-    const dl = doc.tokens.length;
-    const tfNorm = (tf * (BM25_K1 + 1)) / (tf + BM25_K1 * (1 - BM25_B + BM25_B * (dl / avgDL)));
-    return idf(term) * (tfNorm + BM25_DELTA);
-  }
-
-  // Die frueher hier stehende Funktion `fuzzyMatch(qt, docTermSet)` ist am
-  // 19.08.2026 entfallen. Sie lief je Frage UND je Dokument und durchsuchte den
-  // Wortvorrat des Dokuments bis zu viermal — bei 499 Lektionen rund 540 der
-  // 788 Millisekunden je Frage.
-  //
-  // An ihre Stelle tritt `fuzzyKandidaten(qt)` weiter unten: die passenden
-  // Woerter werden EINMAL je Frage gegen den Gesamtwortschatz bestimmt, danach
-  // ist die Pruefung je Dokument ein Nachschlagen.
+  const jeFundstelle = (term: string, tu: (d: number, punkte: number) => void): void => {
+    const i = indexVon.get(term);
+    if (i === undefined) return;
+    const df = bestand.schaetzung?.df(term) ?? von[i + 1] - von[i];
+    const idf = Math.log((gesamt - df + 0.5) / (df + 0.5) + 1);
+    for (let p = von[i]; p < von[i + 1]; p++) {
+      const d = eintrag[p];
+      const tf = haeufigkeit[p];
+      const dl = docs[d].tokens.length;
+      const tfNorm = (tf * (BM25_K1 + 1)) / (tf + BM25_K1 * (1 - BM25_B + BM25_B * (dl / avgDL)));
+      tu(d, idf * (tfNorm + BM25_DELTA));
+    }
+  };
 
   // ── Step 3: Score each sub-query independently ──
   const subQueries = splitMultiQuery(query);
-  const allMatches = new Map<string, KeywordMatch>();
+  const bestePunkte = new Float64Array(N);
+  const besteFrage: Array<Teilfrage | undefined> = new Array(N);
 
   for (const sq of subQueries) {
-    const queryTokens = tokenize(sq);
-    if (queryTokens.length === 0) continue;
+    const teil = bereiteTeilfrageVor(sq);
+    if (!teil) continue;
+    const { queryTokens, kernTokens, unscharf } = teil;
+    const punkte = new Float64Array(N);
+    // Bei welchem Fragewort wurde dieser Eintrag zuletzt getroffen?
+    const getroffen = new Int32Array(N).fill(-1);
 
-    // ── Unscharfe Treffer einmal aufloesen, nicht je Dokument ──────────────
-    //
-    // Vorher stand im Bewertungsteil `fuzzyMatch(qt, new Set(doc.tokens))` —
-    // pro Frage UND pro Dokument. Bei 499 Lektionen mit je rund 300 Woertern
-    // und 40 Fragewoertern waren das ueber zwanzig Millionen Zeichenvergleiche,
-    // viele davon Levenshtein.
-    //
-    // Gemessen am 19.08.2026: von 788 ms je Frage entfielen 249 ms auf den
-    // Indexaufbau und rund 540 ms auf genau diese Schleife.
-    //
-    // Der Wortschatz ist fuer alle Dokumente derselbe. Also wird je Fragewort
-    // EINMAL bestimmt, welche vorhandenen Woerter dazu passen — danach ist die
-    // Pruefung je Dokument ein Nachschlagen in einer Map.
-    //
-    // Nebeneffekt: das Ergebnis wird VERLAESSLICHER. Vorher nahm fuzzyMatch das
-    // erste passende Wort in der Reihenfolge, in der die Woerter eines
-    // Dokuments zufaellig standen — dasselbe Fragewort konnte in zwei
-    // Dokumenten auf verschiedene Woerter treffen.
-    const fuzzySpeicher = new Map<string, Array<[string, number]>>();
-    const fuzzyKandidaten = (qt: string): Array<[string, number]> => {
-      let da = fuzzySpeicher.get(qt);
-      if (!da) { da = fuzzyKandidatenFuer(docFreq, qt); fuzzySpeicher.set(qt, da); }
-      return da;
-    };
-
-    // Die Woerter, die der Mensch WIRKLICH getippt hat — ohne Synonyme.
-    //
-    // Gebraucht wird das fuer den Titel-Bonus weiter unten. Der teilte bisher
-    // durch die ERWEITERTE Fragelaenge, und das ist ein Fehler mit Ansage:
-    // eine deutsche Frage wird auf ein Vielfaches aufgeblasen (Englisch,
-    // Japanisch, Chinesisch, Koreanisch, Arabisch, Russisch ...), also sank
-    // der Bonus mit jedem Synonym, das wir der Tabelle hinzufuegten.
-    //
-    // Gemessen am 19.08.2026: "Jeder Build laedt alle Abhaengigkeiten neu ..."
-    // ergab 26 Tokens fuer 12 getippte Woerter. Ein Titeltreffer zaehlte damit
-    // 3/26 statt 3/12 — der Bonus fiel von 1,13 auf 1,06.
-    //
-    // Das ist die unangenehme Sorte Fehler: die Suche zu verbessern (mehr
-    // Synonyme) machte den Titel-Bonus schwaecher. Zwei Stellschrauben, die
-    // gegeneinander arbeiteten, ohne dass es jemandem auffiel.
-    const kernTokens = new Set(tokenize(sq, { crossLingualExpand: false }));
-
-    // Die getippten Woerter, je Wort die Token, in die es zerfaellt (Wort und
-    // Stamm, camelCase-Teile). Gebraucht fuer `wortGewicht`: "echten" und
-    // "echt" sind EIN Wort und duerfen nicht zweimal als Beleg zaehlen.
-    // Token, die in keinem Wort landen, bilden je eine eigene Gruppe.
-    const wortGruppen: string[][] = [];
-    {
-      const verteilt = new Set<string>();
-      for (const wort of sq.split(/[^\p{L}\p{N}]+/u)) {
-        if (!wort) continue;
-        const gr = [...new Set(tokenize(wort, { crossLingualExpand: false }))].filter((t) => kernTokens.has(t));
-        if (gr.length === 0) continue;
-        wortGruppen.push(gr);
-        for (const t of gr) verteilt.add(t);
+    for (let q = 0; q < queryTokens.length; q++) {
+      const qt = queryTokens[q];
+      // Ein Wort, das der Mensch getippt hat, zaehlt voll. Ein Synonym, das
+      // WIR ergaenzt haben, zaehlt weniger.
+      //
+      // Grund: die Bruecke von einer Sprache in die andere landet meistens
+      // bei allgemeinen Woertern. `Zugriffsprotokoll` wird ueber `protokoll`
+      // zu `log`, und `log` steht in hunderten Lektionen. Zaehlt das genauso
+      // viel wie ein getipptes seltenes Wort, gewinnt die Breite gegen die
+      // Genauigkeit.
+      const gewicht = kernTokens.has(qt) ? 1 : SYNONYM_GEWICHT;
+      jeFundstelle(qt, (d, p) => { punkte[d] += p * gewicht; getroffen[d] = q; });
+      // Unscharfer Treffer, nur wo das Wort selbst fehlt: der erste Kandidat,
+      // den der Eintrag enthaelt, zaehlt. Die Kandidaten haengen nur am
+      // Wortschatz, nicht am Eintrag, und stehen je Fragewort einmal fest.
+      let kandidaten = unscharf.get(qt);
+      if (!kandidaten) { kandidaten = fuzzyKandidatenFuer(docFreq, qt); unscharf.set(qt, kandidaten); }
+      for (const [term, gewichtung] of kandidaten) {
+        jeFundstelle(term, (d, p) => {
+          if (getroffen[d] === q) return;
+          punkte[d] += p * gewichtung * gewicht;
+          getroffen[d] = q;
+        });
       }
-      for (const t of kernTokens) if (!verteilt.has(t)) wortGruppen.push([t]);
     }
 
-    // Pre-compute query bigrams for proximity boost
+    // Bigram proximity boost: +50% for each adjacent query term pair found in doc
     const queryBigrams = new Set<string>();
     for (let j = 0; j < queryTokens.length - 1; j++) {
       queryBigrams.add(`${queryTokens[j]}|${queryTokens[j + 1]}`);
     }
-
-    for (const doc of docs) {
-      let score = 0;
-      const matchedWords: string[] = [];
-
-      for (const qt of queryTokens) {
-        // Ein Wort, das der Mensch getippt hat, zaehlt voll. Ein Synonym, das
-        // WIR ergaenzt haben, zaehlt weniger.
-        //
-        // Grund: die Bruecke von einer Sprache in die andere landet meistens
-        // bei allgemeinen Woertern. `Zugriffsprotokoll` wird ueber `protokoll`
-        // zu `log`, und `log` steht in hunderten Lektionen. Zaehlt das genauso
-        // viel wie ein getipptes seltenes Wort, gewinnt die Breite gegen die
-        // Genauigkeit.
-        const gewicht = kernTokens.has(qt) ? 1 : SYNONYM_GEWICHT;
-
-        const exactScore = bm25PlusTerm(qt, doc);
-        if (exactScore > 0) {
-          score += exactScore * gewicht;
-          matchedWords.push(qt);
-          continue;
-        }
-        // Unscharfer Treffer — die Kandidaten stehen schon fest, siehe unten.
-        for (const [term, gewichtung] of fuzzyKandidaten(qt)) {
-          if (!doc.tokenFreq.has(term)) continue;
-          score += bm25PlusTerm(term, doc) * gewichtung * gewicht;
-          matchedWords.push(`~${qt}`);
-          break;
+    const nachbarn = new Uint16Array(N);
+    for (const bg of queryBigrams) {
+      // Kandidaten sind nur Eintraege mit dem ersten Wort des Paares. Ein Wort
+      // koennte selbst einen Strich enthalten: dann zaehlt jede Trennstelle, je
+      // Eintrag hoechstens einmal.
+      const gesehen = new Set<number>();
+      for (let s = bg.indexOf('|'); s >= 0; s = bg.indexOf('|', s + 1)) {
+        const i = indexVon.get(bg.slice(0, s));
+        if (i === undefined || !indexVon.has(bg.slice(s + 1))) continue;
+        for (let p = von[i]; p < von[i + 1]; p++) {
+          const d = eintrag[p];
+          if (punkte[d] > 0 && !gesehen.has(d) && docs[d].bigrams.has(bg)) { gesehen.add(d); nachbarn[d]++; }
         }
       }
+    }
 
-      // Bigram proximity boost: +50% for each adjacent query term pair found in doc
-      if (queryBigrams.size > 0) {
-        let bigramHits = 0;
-        for (const bg of queryBigrams) {
-          if (doc.bigrams.has(bg)) bigramHits++;
-        }
-        if (bigramHits > 0) {
-          score *= 1 + 0.5 * (bigramHits / queryBigrams.size);
-        }
-      }
+    const phrase = !process.env.AUS_PHRASE && sq.length >= 4 ? sq.toLowerCase() : null;
+    // Titel-Bonus: nur getippte Woerter aendern den Faktor (Synonyme: mal 1).
+    const kernFolge = queryTokens.filter((t) => kernTokens.has(t));
+
+    for (let d = 0; d < N; d++) {
+      let score = punkte[d];
+      if (score <= 0) continue;
+      const doc = docs[d];
+      if (nachbarn[d] > 0) score *= 1 + 0.5 * (nachbarn[d] / queryBigrams.size);
 
       // Phrase-match boost: if the raw (lowercased) query appears verbatim in content, 2× boost
       // This rewards docs where the exact phrase exists (vs scattered tokens).
-      if (!process.env.AUS_PHRASE && sq.length >= 4 && doc.content.toLowerCase().includes(sq.toLowerCase())) {
-        score *= 2.0;
-      }
+      if (phrase !== null && doc.content.toLowerCase().includes(phrase)) score *= 2.0;
 
-      // Key/title boost: if query terms appear in the Redis key (=title), 1.5× boost
-      // Keys often encode the primary topic (e.g. "deploy:api:server"), so key hits are high-precision.
+      // Key/title boost: if query terms appear in the Redis key (=title), up to 2× boost
       // Der Titel (Redis-Schluessel) ist das dichteste Feld, das wir haben:
       // `ci:node3-disk-full-zombie-deploy` traegt die Antwort im Namen. Ein
       // Treffer dort ist mehr wert als drei im Fliesstext.
@@ -2742,73 +2926,19 @@ function keywordSearchMitBestand(
       // Bezugsgroesse sind deshalb die GETIPPTEN Woerter, nicht die erweiterten
       // — siehe kernTokens oben. Und die Obergrenze ist hoeher (2,0 statt 1,5),
       // weil der bisherige Deckel bei langen Fragen nie erreicht wurde.
-      if (score > 0) {
-        let keyHits = 0;
-        let kernHits = 0;
-        for (const qt of queryTokens) {
-          if (!doc.keyTokens.has(qt)) continue;
-          keyHits++;
-          if (kernTokens.has(qt)) kernHits++;
-        }
-        if (keyHits > 0) {
-          const anteil = kernHits / Math.max(1, kernTokens.size);
-          score *= 1 + 1.0 * Math.min(1, anteil * 2);
-        }
+      let kernHits = 0;
+      for (const qt of kernFolge) if (doc.keyTokens.has(qt)) kernHits++;
+      if (kernHits > 0) {
+        const anteil = kernHits / Math.max(1, kernTokens.size);
+        score *= 1 + 1.0 * Math.min(1, anteil * 2);
       }
 
       // Recency boost
       score *= recencyBoost(doc.timestamp, bezug);
 
-      if (score > 0) {
-        const existing = allMatches.get(doc.key);
-        if (!existing || score > existing.score) {
-          // Absoluter Wortbeleg: wie viele der GETIPPTEN Kernwoerter stehen
-          // wirklich drin? Ergaenzte Synonyme zaehlen hier bewusst nicht mit —
-          // sonst koennte die Bruecke in die andere Sprache einen Beleg
-          // erzeugen, den der Mensch in seiner Frage nie hatte. Der Kommentar
-          // weiter oben sagt, warum: die Bruecke landet bei allgemeinen
-          // Woertern, und `log` steht in hunderten Lektionen.
-          //
-          // Exakt zaehlt 1, unscharf (`~wort`) zaehlt 0,5. Wer "timout" tippt,
-          // meint "timeout" — ihm den Treffer wegen zweier Buchstaben zu
-          // verschweigen waere der teurere Fehler; ihn allein aber auch nicht
-          // als vollen Beleg zu nehmen ist die vorsichtige Mitte.
-          const exakt = new Set<string>();
-          const unscharf = new Set<string>();
-          for (const w of matchedWords) {
-            if (w.startsWith('~')) unscharf.add(w.slice(1));
-            else exakt.add(w);
-          }
-          let wortBelege = 0;
-          for (const kt of kernTokens) {
-            if (exakt.has(kt)) wortBelege += 1;
-            else if (unscharf.has(kt)) wortBelege += 0.5;
-          }
-
-          // Gewicht je getipptem Wort (wort-gewicht.ts). Nur, wenn der Bestand
-          // gross genug ist; das Tor sitzt in wortGewichtBerechnen.
-          const funde: (number | null)[] = lektionen
-            ? wortGruppen.map((gr) => {
-              let kleinsterDf: number | null = null;
-              for (const t of gr) {
-                if (!exakt.has(t)) continue;
-                const df = lektionen.df.get(t) ?? 0;
-                if (kleinsterDf === null || df < kleinsterDf) kleinsterDf = df;
-              }
-              return kleinsterDf;
-            })
-            : [];
-
-          allMatches.set(doc.key, {
-            key: doc.key,
-            content: doc.content,
-            score,
-            matchedWords: [...new Set(matchedWords)],
-            subQuery: subQueries.length > 1 ? sq : undefined,
-            wortBelege,
-            wortGewicht: wortGewichtBerechnen(funde, lektionen?.n ?? 0, gewichtSchwellen),
-          });
-        }
+      if (score > 0 && (besteFrage[d] === undefined || score > bestePunkte[d])) {
+        bestePunkte[d] = score;
+        besteFrage[d] = teil;
       }
     }
   }
@@ -2817,8 +2947,67 @@ function keywordSearchMitBestand(
   // Bei gleicher Punktzahl entscheidet der Schluessel, nicht die Lesereihenfolge
   // des Speichers (gleiche Frage, gleicher Bestand, andere
   // Treffer, sobald der Wortbestand neu gebaut wurde und SCAN anders lieferte).
-  const sorted = [...allMatches.values()].sort((a, b) => (b.score - a.score) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const topResults = sorted.slice(0, topK);
+  const reihenfolge: number[] = [];
+  for (let d = 0; d < N; d++) if (besteFrage[d] !== undefined) reihenfolge.push(d);
+  reihenfolge.sort((a, b) => (bestePunkte[b] - bestePunkte[a])
+    || (docs[a].key < docs[b].key ? -1 : docs[a].key > docs[b].key ? 1 : 0));
+  const topResults: KeywordMatch[] = [];
+  const vergeben = new Set<string>();
+  for (const d of reihenfolge) {
+    if (topResults.length >= topK) break;
+    if (vergeben.has(docs[d].key)) continue;
+    vergeben.add(docs[d].key);
+    topResults.push(belege(docs[d], bestePunkte[d], besteFrage[d]!));
+  }
+
+  /** Was der Treffer ueber sich sagen kann: welche Woerter, wie viel Beleg. */
+  function belege(doc: DocEntry, score: number, teil: Teilfrage): KeywordMatch {
+    const exakt = new Set<string>();
+    const unscharf = new Set<string>();
+    const matchedWords = new Set<string>();
+    for (const qt of teil.queryTokens) {
+      if (doc.tokenFreq.has(qt)) { exakt.add(qt); matchedWords.add(qt); } else if (
+        teil.unscharf.get(qt)?.some(([term]) => doc.tokenFreq.has(term))) { unscharf.add(qt); matchedWords.add(`~${qt}`); }
+    }
+    // Absoluter Wortbeleg: wie viele der GETIPPTEN Kernwoerter stehen
+    // wirklich drin? Ergaenzte Synonyme zaehlen hier bewusst nicht mit —
+    // sonst koennte die Bruecke in die andere Sprache einen Beleg
+    // erzeugen, den der Mensch in seiner Frage nie hatte. Der Kommentar
+    // weiter oben sagt, warum: die Bruecke landet bei allgemeinen
+    // Woertern, und `log` steht in hunderten Lektionen.
+    //
+    // Exakt zaehlt 1, unscharf (`~wort`) zaehlt 0,5. Wer "timout" tippt,
+    // meint "timeout" — ihm den Treffer wegen zweier Buchstaben zu
+    // verschweigen waere der teurere Fehler; ihn allein aber auch nicht
+    // als vollen Beleg zu nehmen ist die vorsichtige Mitte.
+    let wortBelege = 0;
+    for (const kt of teil.kernTokens) {
+      if (exakt.has(kt)) wortBelege += 1;
+      else if (unscharf.has(kt)) wortBelege += 0.5;
+    }
+    // Gewicht je getipptem Wort (wort-gewicht.ts). Nur, wenn der Bestand
+    // gross genug ist; das Tor sitzt in wortGewichtBerechnen.
+    const funde: (number | null)[] = lektionen !== null
+      ? teil.wortGruppen.map((gr) => {
+        let kleinsterDf: number | null = null;
+        for (const t of gr) {
+          if (!exakt.has(t)) continue;
+          const df = lektionenMit(t);
+          if (kleinsterDf === null || df < kleinsterDf) kleinsterDf = df;
+        }
+        return kleinsterDf;
+      })
+      : [];
+    return {
+      key: doc.key,
+      content: doc.content,
+      score,
+      matchedWords: [...matchedWords],
+      subQuery: subQueries.length > 1 ? teil.text : undefined,
+      wortBelege,
+      wortGewicht: wortGewichtBerechnen(funde, lektionen ?? 0, gewichtSchwellen),
+    };
+  }
 
   // ── Step 5: Zero-results logging + Did-You-Mean ───────────────────────────
   // HTTP-Modus (viele Schluessel in einem Prozess): weder die Suchanfrage noch der

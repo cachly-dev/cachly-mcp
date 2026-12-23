@@ -60,6 +60,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { normalisiereAccept, setzeAccept } from './http-accept.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mitFrist, recallFrist, fristText } from './speicher-wache.js';
+import { bindeAnker, zugangsMerkmal } from './index-anker.js';
 import {
   CallToolRequestSchema,
   ErrorCode,
@@ -1214,6 +1215,13 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
   client.on('error', evict);
   client.on('end', evict);
 
+  // Remote: der Suchindex gehoert zum Zugang, nicht zur Verbindung (index-anker.ts).
+  if (remote) {
+    bindeAnker(nutzbar, zugangsMerkmal({
+      instanzId: instance_id, host: weg.host, port: weg.port,
+      username: anmeldung.username, password: anmeldung.password, mitglied: anmeldung.mitglied, raeume: anmeldung.raeume,
+    }));
+  }
   if (remote) remotePool.set(poolKey, nutzbar); else pool.set(instance_id, nutzbar);
   zeitpunkt(anmeldung.mitglied ? 'verbindung: Valkey verbunden (Mitglied)' : 'verbindung: Valkey verbunden');
   return nutzbar;

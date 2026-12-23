@@ -171,6 +171,9 @@ export const VEKTOR_DECKE = 'bedeutung-decke';
 /** Der Heap war knapp; smart_recall suchte nur mit Woertern (speicher-wache.ts). */
 export const SPEICHER_DRUCK = 'speicher-druck';
 
+/** Die Bedeutungssuche riss ihr Zeitbudget; geantwortet hat die Wortsuche (sinn-budget.ts). */
+export const SINN_BUDGET = 'bedeutung-zeitbudget';
+
 // ── Der Vermerk, der einen Neustart ueberlebt ───────────────────────────────
 //
 // meldeEinmal schreibt nach stderr und merkt sich den Grund im
@@ -206,6 +209,7 @@ export function aussetzerErklaerung(grund: string): string {
     case OHNE_SCHREIBVEKTOR: return 'embedding failed while saving a lesson; the lesson is saved but not findable by meaning';
     case VERSUCH_LEER: return 'an experiment is switched on but has no effect';
     case VEKTOR_DECKE: return 'the meaning index reached its size cap; lessons beyond it are found by words only';
+    case SINN_BUDGET: return 'the search by meaning was not ready within its time budget, so that search used words only';
     case SPEICHER_DRUCK: return 'the server was short on memory, so that search used words only';
     default: return grund;
   }
