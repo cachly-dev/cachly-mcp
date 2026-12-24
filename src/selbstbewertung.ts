@@ -33,9 +33,10 @@
  * Bekannte Grenze: getestet und verdrahtet ist nur die Claude-Code-Nutzlast
  * (PostToolUse). Fuer Cursor/Antigravity ist die Nutzlast nicht belegt.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { schreibeSicher } from './datei-sicher.js';
 import { bashErfolg, bashFehlschlag, type BashNutzlast } from './bash-wache.js';
 import type { Wirkungseintrag } from './wirkungsspur.js';
 
@@ -142,7 +143,7 @@ interface Offen {
 const kurz = (s: string): string => s.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'ohne';
 const pfadOffen = (o: string, inst: string, sitzung: string) => join(o, `offen-${kurz(inst).slice(0, 8)}-${kurz(sitzung)}.json`);
 const pfadRate = (o: string, inst: string) => join(o, `rate-${kurz(inst).slice(0, 8)}.json`);
-const pfadAusgang = (o: string, inst: string) => join(o, `ausgang-${kurz(inst).slice(0, 8)}.jsonl`);
+export const pfadAusgang = (o: string, inst: string) => join(o, `ausgang-${kurz(inst).slice(0, 8)}.jsonl`);
 
 function lies<T>(pfad: string, vorgabe: T): T {
   try {
@@ -269,6 +270,31 @@ function gueltig(x: unknown): x is Wirkungseintrag {
     && typeof e.thema === 'string' && !!e.thema && typeof e.platz === 'number' && typeof e.ts === 'string';
 }
 
+/** Laeuft der Prozess noch? Im Zweifel ja. */
+function lebt(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; }
+}
+
+/**
+ * Holt zurueck, was ein abgebrochener Lauf in seiner Arbeitsdatei liegen liess
+ * (Absturz, volle Platte). Die Arbeitsdatei eines anderen lebenden Prozesses
+ * bleibt seine. Was der tote Lauf schon gemeldet hatte, geht ein zweites Mal
+ * hinaus: besser doppelt als verloren.
+ */
+function holeAbgebrochenes(pfad: string): void {
+  const anfang = `${basename(pfad)}.`;
+  for (const name of readdirSync(dirname(pfad))) {
+    const pid = name.startsWith(anfang) ? /^(\d+)\.work$/.exec(name.slice(anfang.length))?.[1] : undefined;
+    if (!pid || (Number(pid) !== process.pid && lebt(Number(pid)))) continue;
+    const arbeit = join(dirname(pfad), name);
+    appendFileSync(pfad, readFileSync(arbeit, 'utf8'), { encoding: 'utf8', mode: 0o600 });
+    rmSync(arbeit, { force: true });
+  }
+}
+
+/** Uebertragungen dieses Prozesses, die gerade laufen. */
+const laufend = new Set<string>();
+
 /**
  * Schreibt den Ausgangskorb dieser Instanz ueber `schreibe` (im Server:
  * rpush auf cachly:wirkung:<instanz>) und leert ihn. Schlaegt `schreibe` fehl,
@@ -279,10 +305,13 @@ export async function uebertrageAusgang(
   schreibe: (e: Wirkungseintrag) => Promise<void>,
   o: { ordner?: string; einstellungen?: SbEinstellungen } = {},
 ): Promise<number> {
+  const ordner = o.ordner ?? selbstbewertungOrdner();
+  const pfad = pfadAusgang(ordner, instanz);
+  if (laufend.has(pfad)) return 0;
+  laufend.add(pfad);
   try {
-    const ordner = o.ordner ?? selbstbewertungOrdner();
-    if (!(o.einstellungen ?? selbstbewertungEinstellungen(process.env, ordner)).aktiv) return 0;
-    const pfad = pfadAusgang(ordner, instanz);
+    if (!(o.einstellungen ?? selbstbewertungEinstellungen(process.env, ordner)).aktiv || !existsSync(ordner)) return 0;
+    holeAbgebrochenes(pfad);
     if (!existsSync(pfad)) return 0;
     const arbeit = `${pfad}.${process.pid}.work`;
     renameSync(pfad, arbeit); // atomar: neue Signale landen in einer frischen Datei
@@ -301,11 +330,14 @@ export async function uebertrageAusgang(
         rest.push(z);
       }
     }
-    rmSync(arbeit, { force: true });
+    // Erst sichern, dann loeschen. Scheitert das Sichern, bleibt die Arbeitsdatei fuer den naechsten Lauf liegen.
     if (rest.length) appendFileSync(pfad, rest.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    rmSync(arbeit, { force: true });
     return n;
   } catch {
     return 0;
+  } finally {
+    laufend.delete(pfad);
   }
 }
 
@@ -383,7 +415,7 @@ export function installiereSelbstbewertung(
     if (!m.changed) return { settings: 'unchanged' };
     mkdirSync(resolve(projektDir, '.claude'), { recursive: true });
     const einzug = /^([ \t]+)"/m.exec(roh)?.[1] ?? 2;
-    writeFileSync(pfad, JSON.stringify(m.settings, null, einzug) + '\n', 'utf8');
+    schreibeSicher(pfad, JSON.stringify(m.settings, null, einzug) + '\n');
     return { settings: !an ? 'removed' : roh.trim() ? 'merged' : 'written' };
   } catch (e) {
     return { settings: 'skipped', grund: e instanceof SyntaxError ? 'is not valid JSON' : 'could not be updated' };

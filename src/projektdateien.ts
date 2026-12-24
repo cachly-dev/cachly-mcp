@@ -218,7 +218,9 @@ export function sollSchreiben(d: AnweisungsDatei, projekt: string, heim: string,
  * Datei einfach neu — eine vorhandene CLAUDE.md war danach weg (16.10.2026).
  */
 export async function setzeAnweisungsblock(datei: string, block: string, prefix?: string): Promise<BlockErgebnis> {
-  const { writeFile, appendFile, readFile, mkdir } = await import('node:fs/promises');
+  const { readFile, mkdir } = await import('node:fs/promises');
+  // Die Datei gehoert dem Nutzer: bei voller Platte bleibt sie, wie sie war, nie halb und nie leer.
+  const { schreibeSicher } = await import('./datei-sicher.js');
   const { existsSync } = await import('node:fs');
   const { dirname } = await import('node:path');
   await mkdir(dirname(datei), { recursive: true });
@@ -230,13 +232,13 @@ export async function setzeAnweisungsblock(datei: string, block: string, prefix?
       // cli-7 (03.11.2026): gleicher Inhalt = nicht schreiben. Sonst aenderte jeder
       // init-Lauf die Dateizeit, Editoren luden neu, und "Updated" stimmte nicht.
       if (neu === vorhanden) return 'unchanged';
-      await writeFile(datei, neu, 'utf-8');
+      schreibeSicher(datei, neu);
       return 'updated';
     }
-    await appendFile(datei, '\n' + block + '\n', 'utf-8');
+    schreibeSicher(datei, vorhanden + '\n' + block + '\n');
     return 'appended';
   }
-  await writeFile(datei, (prefix ?? '') + block + '\n', 'utf-8');
+  schreibeSicher(datei, (prefix ?? '') + block + '\n');
   return 'written';
 }
 

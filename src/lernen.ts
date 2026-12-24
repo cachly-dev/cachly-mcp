@@ -601,7 +601,7 @@ export async function belohnungMelden(
       rmSync(pfad, { force: true });
     } else {
       // Bewertung behalten; der Nebenlauf meldet die Datei, sobald sie ruht.
-      writeFileSync(pfad, saetze.map((s) => JSON.stringify(s)).join('\n') + '\n', { mode: 0o600 });
+      schreibeGanz(pfad, saetze.map((s) => JSON.stringify(s)).join('\n') + '\n');
     }
     return bewertung;
   } catch {
