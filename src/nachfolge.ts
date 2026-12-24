@@ -31,7 +31,7 @@ export type Nachfolge =
   | { art: 'geloescht'; topic: string }
   /** Markiert vom Türsteher: eine verdächtige Lektion verdrängt keine unverdächtige. */
   | { art: 'verdacht' }
-  /** Die Verweise laufen im Kreis: keine Reihenfolge, also bleibt die alte stehen. */
+  /** Die Verweise laufen im Kreis zurueck zum Anfang: keine gueltige Fassung. */
   | { art: 'ring' };
 
 export interface NachfolgeUmgebung {
@@ -70,7 +70,7 @@ export async function findeNachfolger(
     const weiter: Lauf[] = [];
     for (const l of offen) {
       const ende = (n: Nachfolge) => fertig.set(l.start, l.bisher ?? n);
-      if (l.gesehen.has(l.ziel)) { fertig.set(l.start, { art: 'ring' }); continue; }
+      if (l.gesehen.has(l.ziel)) { fertig.set(l.start, l.ziel === l.start ? { art: 'ring' } : (l.bisher ?? { art: 'ring' })); continue; }
       const inhalt = geladen.get(l.ziel) ?? null;
       if (inhalt === null) { ende({ art: 'geloescht', topic: l.ziel }); continue; }
       // Reihenfolge zählt: eine unsichtbare Fassung verrät auch nicht, dass sie markiert ist.

@@ -15,7 +15,7 @@ const P = 'cachly:lesson:best:';
 describe('findeNachfolger', () => {
   const bestand: Record<string, unknown> = {
     a: { ersetzt_durch: 'b' }, b: { ersetzt_durch: 'c' }, c: {},
-    r1: { ersetzt_durch: 'r2' }, r2: { ersetzt_durch: 'r3' }, r3: { ersetzt_durch: 'r1' },
+    r1: { ersetzt_durch: 'r2' }, r2: { ersetzt_durch: 'r3' }, r3: { ersetzt_durch: 'r2' },
     privat: { visibility: 'private' }, gift: { tags: ['tuersteher:verdacht'] },
     'vor-gift': { ersetzt_durch: 'gift' },
   };
@@ -30,8 +30,8 @@ describe('findeNachfolger', () => {
   it('folgt der Kette bis zur gueltigen Fassung', async () => {
     expect(await eine('b', 'a')).toMatchObject({ art: 'gueltig', topic: 'c' });
   });
-  it('ein Ring ist keine Reihenfolge', async () => {
-    expect(await eine('r2', 'r1')).toEqual({ art: 'ring' });
+  it('ein Ring behaelt die letzte gueltige Fassung', async () => {
+    expect(await eine('r2', 'r1')).toMatchObject({ art: 'gueltig', topic: 'r3' });
   });
   it('geloescht, privat, verdaechtig: die alte Fassung bleibt', async () => {
     expect(await eine('weg')).toEqual({ art: 'geloescht', topic: 'weg' });
