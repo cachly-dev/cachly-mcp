@@ -117,9 +117,7 @@ const MUSTER: Muster[] = [
   // Seed des zweiten Faktors: Base32, mindestens 16 Zeichen.
   {
     name: 'TOTP-Seed',
-    // Der Leerraum vor `:` haengt am `:`. Zwei `\s*` hintereinander teilten langen Leerraum
-    // auf jede moegliche Weise auf (100 KB: eine Minute, Audit 12/2026).
-    re: /\b(?:totp|otp|mfa|2fa)[-_ ]?(?:seed|secret|key|schluessel)(?:\s*[:=])?\s*["']?([A-Z2-7]{16,}=*)/gi,
+    re: /\b(?:totp|otp|mfa|2fa)[-_ ]?(?:seed|secret|key|schluessel)\s*[:=]?\s*["']?([A-Z2-7]{16,}=*)/gi,
     gruppe: 1,
     // Ein langes Wort in Kleinbuchstaben ist kein Seed.
     ausser: (w) => /^[a-z]+$/.test(w),

@@ -35,8 +35,7 @@ const HARTE_MUSTER: { name: string; re: RegExp }[] = [
   { name: 'Port', re: /:\d{2,5}\b/ },
   { name: 'Zahl', re: /\b\d+(?:[.,]\d+)?\s*(?:%|s|ms|m|h|d|MB|GB|TB|KB|k|x|×|EUR|€|\$)?\b/ },
   { name: 'Pfad', re: /(?:^|\s)(?:\/[\w.-]+){2,}|[A-Za-z]:\\[\w\\.-]+/ },
-  // Der Name ist begrenzt: `a-a-a-...` kostete sonst je Wortgrenze den ganzen Rest (Audit 12/2026).
-  { name: 'Befehl oder Datei', re: /`[^`]+`|\b[\w-]{1,128}\.(?:ts|tsx|go|js|mjs|py|sh|yml|yaml|json|sql|env)\b/ },
+  { name: 'Befehl oder Datei', re: /`[^`]+`|\b[\w-]+\.(?:ts|tsx|go|js|mjs|py|sh|yml|yaml|json|sql|env)\b/ },
   // Ein Name in Grossbuchstaben mit mindestens zwei Unterstrichen ist in der
   // Praxis immer eine Umgebungsvariable oder ein Schalter — also etwas zum
   // Abschreiben. Zwei Unterstriche, damit nicht jedes betonte Wort greift.

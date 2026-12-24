@@ -9,7 +9,6 @@
 
 ## [Unreleased]
 
-- **Security, remote server (`mcp.cachly.dev`)**: crafted text in a tool call or a stored lesson could block the shared process for seconds to minutes (regular expressions with exponential or quadratic run time in the gatekeeper, the secret filter, dates, sentences and search). All of them are linear now, with the same results.
 - **Fix: a shortened emoji no longer breaks the session.** Tool answers and hook output could end in half an emoji. The Claude API rejects such a request, and because the answer stays in the history, every following request failed too.
 - **Fix: dates in lessons.** On the 31st, "last month" named the current month. "every morning", "this morning" and "good morning" in German (`Morgen`) got tomorrow's date. `übermorgen` was never resolved.
 - **Fix: files with umlauts or other non-ASCII names.** `brain_from_git` stored them as `"\303\274ber.ts"`, and the warning "files of this lesson changed" never appeared for them.
