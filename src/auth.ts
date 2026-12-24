@@ -211,6 +211,13 @@ export function handleApiError(status: number, detail: string, reason?: string, 
       `cachly API error 400: ${detail}\n\nTip: omit the instance_id parameter entirely — the configured instance of this session is used automatically. Never guess an id.`,
     );
   }
+  // Diese 429 gilt dem Schluessel, nicht der Menge: zu viele Versuche mit einem falschen.
+  if (status === 429 && reason === 'too_many_failures') {
+    const weiter = gehostet
+      ? `Reconnect cachly in your AI client to sign in again, or put a new key in the Authorization header: ${SETUP_URL}`
+      : rettungsZeilen(reason);
+    throw new McpError(ErrorCode.InvalidRequest, `cachly API error 429: ${detail}\n\n${weiter}`);
+  }
   if (status === 429) {
     const s = Number(retryAfter);
     const warten = Number.isFinite(s) && s > 0 ? `Wait ${Math.ceil(s)} s` : 'Wait about a minute';

@@ -26,8 +26,10 @@ export function klassiereArgument(arg: string | undefined, stdinIstTerminal: boo
   return stdinIstTerminal ? 'unbekannt' : 'server';
 }
 
-/** Wert eines `--name <wert>`-Flags, oder undefined, wenn er fehlt. Ein folgendes `--flag` ist kein Wert. */
+/** Wert von `--name <wert>` oder `--name=<wert>`, sonst undefined. Ein folgendes `--flag` ist kein Wert. */
 export function leseFlag(argv: readonly string[], name: string): string | undefined {
+  const gleich = argv.find((a) => a.startsWith(`--${name}=`));
+  if (gleich !== undefined) return gleich.slice(name.length + 3) || undefined;
   const i = argv.indexOf(`--${name}`);
   if (i === -1) return undefined;
   const wert = argv[i + 1];
@@ -36,7 +38,15 @@ export function leseFlag(argv: readonly string[], name: string): string | undefi
 
 /** Flags, die in argv stehen, aber keinen Wert haben (z. B. `--instance-id --api-key abc`). */
 export function flagsOhneWert(argv: readonly string[], namen: readonly string[]): string[] {
-  return namen.filter((n) => argv.includes(`--${n}`) && leseFlag(argv, n) === undefined);
+  return namen.filter((n) => (argv.includes(`--${n}`) || argv.includes(`--${n}=`)) && leseFlag(argv, n) === undefined);
+}
+
+/**
+ * Das erste Argument, das weder Schalter noch Wert eines Schalters aus `mitWert` ist.
+ * `index --instance-id <id>` nahm bis 24.12.2026 die ID als Projektordner.
+ */
+export function ersterFreierWert(argv: readonly string[], mitWert: readonly string[]): string | undefined {
+  return argv.find((a, i) => !a.startsWith('--') && !mitWert.some((n) => argv[i - 1] === `--${n}`));
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

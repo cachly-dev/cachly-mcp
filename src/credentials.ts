@@ -3,6 +3,7 @@
 // environment or a file in the user's home directory.
 
 import { existsSync, mkdirSync, writeFileSync, renameSync, chmodSync, readFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { resolve, dirname } from 'node:path';
 
 export interface CredentialsHomeOptions {
@@ -17,8 +18,15 @@ export interface ResolveApiKeyOptions extends CredentialsHomeOptions {
   env?: Record<string, string | undefined>;
 }
 
-function defaultHome(): string {
-  return process.env.HOME ?? process.env.USERPROFILE ?? process.env.APPDATA ?? '';
+/**
+ * Der Heimordner. Ohne HOME (cron, systemd, Container) der des Kontos: ein leerer
+ * Text loeste sich zum Projektordner auf, und der Schluessel lag im Repository.
+ */
+export function heimOrdner(): string {
+  const { HOME, USERPROFILE, APPDATA } = process.env;
+  if (HOME || USERPROFILE || APPDATA) return (HOME || USERPROFILE || APPDATA)!;
+  // homedir() gibt bei HOME='' ebenfalls '' zurueck; userInfo fragt die Kontodatenbank.
+  try { return homedir() || userInfo().homedir; } catch { return ''; }
 }
 
 /**
@@ -62,7 +70,7 @@ function nonEmpty(value: string | undefined | null): string | undefined {
  * already uses for `~/.claude/mcp.json`.
  */
 export function credentialsPath(opts: CredentialsHomeOptions = {}): string {
-  const home = opts.home ?? defaultHome();
+  const home = opts.home ?? heimOrdner();
   return resolve(home, '.cachly', 'credentials.json');
 }
 
@@ -137,13 +145,14 @@ function readCredentialsFile(opts: CredentialsHomeOptions): CredentialsFile | nu
 /** Temp file + rename, owner-only. Best-effort: never throws. */
 function writeCredentialsFile(inhalt: CredentialsFile, opts: CredentialsHomeOptions): void {
   try {
+    if (!(opts.home ?? heimOrdner())) return; // kein Heimordner: nie ersatzweise ins Projekt
     const target = credentialsPath(opts);
     mkdirSync(dirname(target), { recursive: true });
     const tmp = `${target}.${process.pid}-${Date.now()}.tmp`;
     // Zeilenende wie mitZeilenende (zeilenende.ts), aber ohne Import: diese Datei
     // importiert nur node:*, weil scripts/__tests__/schluessel-nie-ins-projekt.test.mjs
     // sie ungebaut mit --experimental-strip-types laedt (dort gibt es kein ./x.js).
-    writeFileSync(tmp, JSON.stringify(inhalt, null, 2) + '\n', 'utf8');
+    writeFileSync(tmp, JSON.stringify(inhalt, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
     try { chmodSync(tmp, 0o600); } catch { /* e.g. Windows — best-effort */ }
     renameSync(tmp, target);
   } catch { /* best-effort — a failed persist must not break the caller */ }

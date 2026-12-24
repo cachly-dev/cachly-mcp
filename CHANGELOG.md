@@ -18,6 +18,25 @@
 - **New command `team-pack`**: writes the team setup from the Brain into the repo as one declarative pack (`cachly-team-pack.json`: rules, skills, hooks, MCP entry) plus the files it describes. `team-pack --check` changes nothing and lists every difference to the Brain and to the files. Exit 0: in sync, 1: drift, 2: could not check. No key and no personal skill goes into the pack.
 - **New command `snapshot`**: saves the approved lessons to `~/.cachly` (owner-only file, secrets redacted). `snapshot search "<query>"` searches them without network, with the word search of the product. Every output starts with `Offline snapshot (as of <date>) — not live`. `uninstall --global` removes the file.
 
+## [0.14.78] - 2026-12-24 - *"Every refusal names the next step."*
+
+- **Clear messages when the server says no.** `status` printed `stats HTTP 401`, `fetch failed` or `Unexpected token '<'`. It now says what happened (key, Brain, rate limit, server, network, Wi-Fi login page) and what to do next.
+- **`init` says so when nobody could check your key** (HTTP 429, a server error, a Wi-Fi login page). It used to report success only.
+- **Tool calls pass on the next step the API names**, such as the link after a trial ended.
+- **`doctor`**: a Wi-Fi login page no longer counts as "reachable", and 429 or a server error no longer reads as a problem with your key.
+- **Fix: a key rejected too often no longer reads "Your key is fine".** After many failed sign-ins the API answers 429. The message now says to sign in again.
+- **Fix: the first successful call is counted** even when the editor closes right after it. The server now waits up to 1.5 s for the message to go out.
+- **Security fix, self-hosted servers**: hooks written by `init`/`setup --api-url` did not know your address. They sent the prompt and your key to `api.cachly.dev`. The address is now part of the hook script. Self-hosted: run `init` once more.
+- **Security fix**: without `HOME` (cron, systemd, some containers) the key was written to `.cachly/credentials.json` in the current project. It now goes to the home folder of the account, or nowhere.
+- **Fix: `init`, `setup` and `join` no longer drop your other MCP servers.** A file with a byte order mark, comments or a trailing comma counted as broken and was replaced by one with only cachly in it. All servers stay now; if comments are lost, the original is kept as `.bak`, and an older `.bak` is never overwritten.
+- **Fix: no double hooks in Claude Code** when you added your own hook to the cachly group in `.claude/settings.json`.
+- **Fix: other tables in `.codex/config.toml` and `.grok/config.toml` stay**, also with a comma or bracket in the name (`[projects."/srv/Smith, Partner"]`).
+- **Fix: your own fields on the cachly entry stay** (`alwaysAllow`, `disabled`, `timeout`).
+- **Fix: a full disk no longer empties `.claude/settings.json` and the hook files of the other editors.**
+- **Fix, command line**: `--name=value` works like `--name value` (it was ignored, `--api-url=…` included). `index` and `learn-git` no longer take the value of `--instance-id` as the folder. A missing value stops the command. A crash exits with 1, not 0. `setup --instance-id <short id>` no longer asks for a second sign-in.
+- **Fix: a key renewed shortly before it expires survives a restart.**
+- **Fix, Antigravity**: hooks run in folders with `&`, `;`, `(` or `'` in the path.
+
 ## [0.14.77] - 2026-12-24 - *"Nothing saved is not a claim."*
 
 - **Fix: the save check no longer objects to "nothing was saved".** The Stop hook sends an answer back when it claims a saved lesson without a write. It also did so for the opposite, such as "the lesson was not stored" or "im Brain ist nichts eingetragen", and repeated it after every background message. Now the part of a sentence that negates the saving is ignored. A negation next to a real claim changes nothing: "saved to the brain so it does not happen again" is still checked.

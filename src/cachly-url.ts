@@ -15,6 +15,8 @@ export type UrlQuelle =
   | 'demo'
   /** `cachly health` — the quick inline credential/instance check. */
   | 'health'
+  /** `cachly status`: a failed status call that points to the next step. */
+  | 'status'
   /** `cachly doctor` — the longer, step-by-step setup diagnosis. */
   | 'doctor'
   /** `cachly digest` — the weekly git-history summary. */

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -93,9 +93,9 @@ describe('CLI: von autopilot bis zum ersten Aufruf (echte Prozesse)', () => {
   }
 
   /** Startet den Server so, wie es der Editor aus .mcp.json tut, und ruft einmal smart_recall. */
-  async function editorFragt(h: string): Promise<void> {
+  async function editorFragt(h: string, mehr: Record<string, string> = {}): Promise<void> {
     const mcp = JSON.parse(readFileSync(join(h, '.mcp.json'), 'utf8')) as { mcpServers: { cachly: { env: Record<string, string> } } };
-    const server = starte([], h, { ...mcp.mcpServers.cachly.env, CACHLY_TRANSPORT: 'https', CACHLY_REMOTE_MCP_URL: 'off' });
+    const server = starte([], h, { ...mcp.mcpServers.cachly.env, CACHLY_TRANSPORT: 'https', CACHLY_REMOTE_MCP_URL: 'off', ...mehr });
     const sende = (o: object) => server.kind.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
     sende({ id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } });
     sende({ method: 'notifications/initialized' });
@@ -146,6 +146,26 @@ describe('CLI: von autopilot bis zum ersten Aufruf (echte Prozesse)', () => {
     expect(l.meldungen.map((m) => m.event)).not.toContain('first_call_success');
     l.recallStatus = 200;
     await editorFragt(h);
+    expect(l.meldungen.filter((m) => m.event === 'first_call_success')).toHaveLength(1);
+  }, 120_000);
+
+  // 24.12.2026: Der Editor schliesst gleich nach der ersten Antwort. Der Server ging, bevor die
+  // Meldung hinaus war; der Merker auf der Platte stand schon, also kam sie nie mehr.
+  it('erster Aufruf wird gemeldet, auch wenn der Editor sofort schliesst und das Netz langsam ist', async () => {
+    const l = await api();
+    const h = ordner();
+    l.freigegeben = true;
+    const setup = starte(['autopilot'], h, { CACHLY_API_URL: l.url });
+    setup.kind.stdin.end();
+    expect(await setup.ende, setup.text()).toBe(0);
+
+    const langsam = join(h, 'langsam.mjs');
+    writeFileSync(langsam, `const echt = globalThis.fetch;
+globalThis.fetch = async (u, o) => {
+  if (String(u).endsWith('/telemetry/mcp')) await new Promise((r) => setTimeout(r, 300));
+  return echt(u, o);
+};`);
+    await editorFragt(h, { NODE_OPTIONS: `--import=${pathToFileURL(langsam).href}` });
     expect(l.meldungen.filter((m) => m.event === 'first_call_success')).toHaveLength(1);
   }, 120_000);
 });

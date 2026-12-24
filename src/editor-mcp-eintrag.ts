@@ -23,6 +23,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { GEMINI_SETTINGS_DATEI } from './ambient-hooks.js';
+import { eigeneFelder } from './mcp-json-lesen.js';
 import { mitZeilenende } from './zeilenende.js';
 import { legeOrdnerAn, schreibeSicher } from './datei-sicher.js';
 
@@ -141,11 +142,12 @@ function envZeile(env: Record<string, string>): string {
 }
 
 /**
- * Eine Tabellen-Kopfzeile: `[a.b]`, `[[a.b]]` oder `[projects.'C:\x']` — innen
- * keine Klammer und kein Komma, danach hoechstens ein Kommentar. Eine
- * Fortsetzungszeile eines Arrays (`"a", "b"],`) ist damit keine.
+ * Eine Tabellen-Kopfzeile: `[a.b]`, `[[a.b]]` oder `[projects.'C:\x']`, danach
+ * hoechstens ein Kommentar. Komma und Klammer nur in Anfuehrungszeichen
+ * (`[projects."/srv/Meier, Partner"]`): sonst galt die fremde Tabelle als Teil von
+ * cachly und wurde geloescht. Eine Fortsetzungszeile eines Arrays (`"a", "b"],`) ist keine.
  */
-const KOPFZEILE = /^\s*\[\[?[^[\],]+\]\]?\s*(?:#.*)?$/;
+const KOPFZEILE = new RegExp(String.raw`^\s*\[\[?\s*${TOML_KEY}(?:\s*\.\s*${TOML_KEY})*\s*\]\]?\s*(?:#.*)?$`);
 /** Die Tabelle des cachly-Servers samt Untertabellen (`[mcp_servers.cachly.env]` schreibt `codex mcp add`). */
 const CACHLY_KOPF = /^\s*\[\s*mcp_servers\s*\.\s*(?:cachly|"cachly"|'cachly')\s*(?:\.[^\]]*)?\]\s*(?:#.*)?$/;
 /** cachly in einer Form, die hier nicht verlustfrei umgeschrieben wird (Inline-Tabelle, gepunkteter Schluessel). */
@@ -390,7 +392,9 @@ async function schreibeMcpServersJson(
   }
   const vorhanden = (d.mcpServers as Record<string, unknown> | undefined)?.cachly;
   // Startbefehl und env eines vorhandenen Eintrags bleiben (behalteStarter, behalteEnv).
+  // Eigene Felder des Nutzers (alwaysAllow, disabled, timeout) ebenso.
   eintrag = {
+    ...eigeneFelder(vorhanden),
     ...eintrag,
     ...behalteStarter(vorhanden, { command: eintrag.command, args: eintrag.args }),
     env: behalteEnv(istObjekt(vorhanden) ? vorhanden.env : undefined, eintrag.env),

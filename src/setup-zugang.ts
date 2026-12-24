@@ -15,6 +15,7 @@
  * 3. Eine 429 der API (Bremse je IP) galt in setup und join als endgueltiger
  *    Fehler. Im Werkzeugpfad war das seit 18.12.2026 behoben.
  */
+import { findeInstanz } from './cli-argumente.js';
 
 export interface TokenAntwort {
   access_token?: string;
@@ -71,8 +72,8 @@ export async function pruefeGespeichertenSchluessel(
     if (res.status === 401 || res.status === 403) return 'abgelehnt';
     if (!res.ok) return 'unklar';
     if (!wunschInstanz) return 'gueltig';
-    const body = await res.json() as { data?: Array<{ id?: string }> };
-    return (body.data ?? []).some((i) => i.id === wunschInstanz) ? 'gueltig' : 'anderes-konto';
+    const body = await res.json() as { data?: Array<{ id: string }> };
+    return findeInstanz(body.data ?? [], wunschInstanz) ? 'gueltig' : 'anderes-konto';
   } catch {
     return 'unklar';
   }

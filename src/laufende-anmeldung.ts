@@ -21,6 +21,7 @@
  */
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { heimOrdner } from './credentials.js';
 
 export interface GemerkteAnmeldung {
   deviceCode: string;
@@ -49,7 +50,7 @@ export interface AnmeldungOptionen {
 export const MINDEST_RESTZEIT_MS = 2 * 60_000;
 
 function heim(opts: AnmeldungOptionen): string {
-  return opts.home ?? process.env.HOME ?? process.env.USERPROFILE ?? process.env.APPDATA ?? '';
+  return opts.home ?? heimOrdner();
 }
 
 export function anmeldungPfad(opts: AnmeldungOptionen = {}): string {
@@ -99,10 +100,11 @@ export function ladeLaufendeAnmeldung(apiUrl: string, opts: AnmeldungOptionen = 
 /** Merkt die Anmeldung (Temp-Datei + Umbenennen, 0600). Wirft nie. */
 export function merkeAnmeldung(a: GemerkteAnmeldung, opts: AnmeldungOptionen = {}): void {
   try {
+    if (!heim(opts)) return; // kein Heimordner: nie ersatzweise ins Projekt
     const ziel = anmeldungPfad(opts);
     mkdirSync(dirname(ziel), { recursive: true });
     const tmp = `${ziel}.${process.pid}-${Date.now()}.tmp`;
-    writeFileSync(tmp, JSON.stringify(a, null, 2), 'utf8');
+    writeFileSync(tmp, JSON.stringify(a, null, 2), { encoding: 'utf8', mode: 0o600 });
     try { chmodSync(tmp, 0o600); } catch { /* Windows */ }
     renameSync(tmp, ziel);
   } catch { /* Merken ist Bequemlichkeit; die Anmeldung laeuft auch ohne */ }

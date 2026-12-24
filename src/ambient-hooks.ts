@@ -26,6 +26,7 @@ import { CODEX_FLAG, CODEX_HOOK_EVENTS, type CodexEreignis } from './codex-hook.
 import { GEMINI_FLAG, GEMINI_HOOK_EVENTS, type GeminiEreignis } from './gemini-hook.js';
 import { ANTIGRAVITY_FLAG, ANTIGRAVITY_GLOBAL_FLAG, ANTIGRAVITY_HOOK_EVENTS, type AntigravityEreignis } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_HOOK_EVENTS, GROK_SCHREIB_WERKZEUGE, type GrokEreignis } from './grok-hook.js';
+import { schreibeSicher } from './datei-sicher.js';
 import { istCachlyEintrag } from './hook-zugang.js';
 import { istPluginAktiv } from './plugins/registry.js';
 
@@ -80,6 +81,23 @@ export interface AmbientHookOptions {
    * script (GROW-015): the hook resolves its key at run time (hook-zugang.ts).
    */
   apiKey?: string;
+  /** Adresse der API. Vorgabe: CACHLY_API_URL beim Einrichten. '' = keine Zeile (Vorlage). */
+  apiUrl?: string;
+}
+
+/**
+ * Die Zeile mit der eigenen API-Adresse (`--api-url`). Claude Code startet Hooks ohne
+ * das env aus .mcp.json: ohne die Zeile gingen Prompt und Schluessel eines
+ * selbst betriebenen Servers an api.cachly.dev (belegt 24.12.2026).
+ */
+function apiZeile(apiUrl: string | undefined): string[] {
+  try {
+    const u = new URL((apiUrl ?? process.env.CACHLY_API_URL ?? '').trim());
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.origin === 'https://api.cachly.dev') return [];
+    return [`process.env.CACHLY_API_URL ||= '${jsString(u.href.replace(/\/+$/, ''))}';`];
+  } catch {
+    return [];
+  }
 }
 
 /** Escape a value for embedding inside a single-quoted JS string literal. */
@@ -102,6 +120,7 @@ function buildHook(event: AmbientHookEvent, opts: AmbientHookOptions): string {
     `// the agent: every failure path exits 0 with no output (graceful degrade).`,
     `// Runs the hook bundle next to this file (${HOOK_BUENDEL}) in this process.`,
     `process.env.CACHLY_BRAIN_INSTANCE_ID = '${jsString(opts.instanceId)}';`,
+    ...apiZeile(opts.apiUrl),
     `process.env.CACHLY_HOOK_EVENT = '${jsString(event)}';`,
     `process.argv.splice(2, process.argv.length, '${jsString(event)}');`,
     `try {`,
@@ -126,7 +145,7 @@ export const HOOK_VORLAGE = 'cachly-ambient-vorlage.mjs';
 
 /** Das Projekt-Skript mit Platzhaltern statt Ereignis und Instanz. */
 export function buildAmbientHookVorlage(): string {
-  return buildHook(VORLAGE_EREIGNIS as AmbientHookEvent, { instanceId: VORLAGE_INSTANZ });
+  return buildHook(VORLAGE_EREIGNIS as AmbientHookEvent, { instanceId: VORLAGE_INSTANZ, apiUrl: '' });
 }
 
 /**
@@ -325,23 +344,17 @@ interface ClaudeSettings {
   [k: string]: unknown;
 }
 
-/** True when this matcher group only wires cachly-ambient scripts. */
-function isAmbientGroup(g: HookCommandEntry, currentPaths: Set<string>): boolean {
-  const hooks = g.hooks ?? [];
+/** True when this hook runs a cachly-ambient script. */
+function isAmbientHook(h: unknown, currentPaths: Set<string>): boolean {
+  const cmd = String((h as { command?: unknown } | null)?.command ?? '');
+  // Matches v1/v2 entries (bare script path), v3 entries (`node "<path>"`),
+  // and marker-less test/custom paths passed as the current fragment.
+  // Windows paths carry `\`: without the swap, an entry from another checkout
+  // location was not recognised and the next run added a second one.
   return (
-    hooks.length > 0 &&
-    hooks.every((h) => {
-      const cmd = h.command ?? '';
-      // Matches v1/v2 entries (bare script path), v3 entries (`node "<path>"`),
-      // and marker-less test/custom paths passed as the current fragment.
-      // Windows paths carry `\`: without the swap, an entry from another checkout
-      // location was not recognised and the next run added a second one.
-      return (
-        cmd.replace(/\\/g, '/').includes(AMBIENT_SCRIPT_MARKER) ||
-        currentPaths.has(cmd) ||
-        [...currentPaths].some((p) => cmd.includes(`"${p}"`))
-      );
-    })
+    cmd.replace(/\\/g, '/').includes(AMBIENT_SCRIPT_MARKER) ||
+    currentPaths.has(cmd) ||
+    [...currentPaths].some((p) => cmd.includes(`"${p}"`))
   );
 }
 
@@ -365,9 +378,10 @@ export function mergeAmbientSettings(
   );
 
   for (const [event, ourGroups] of Object.entries(fragment)) {
-    const foreign = (Array.isArray(hooks[event]) ? hooks[event] : []).filter(
-      (g) => !isAmbientGroup(g, currentPaths),
-    );
+    pruefeListe(hooks[event], event);
+    // Einzeln, nicht je Gruppe: haengt der Nutzer seinen Hook in unsere Gruppe,
+    // blieb sie sonst ganz stehen und unser Hook lief doppelt.
+    const foreign = ohneEigene(hooks[event] ?? [], (h) => isAmbientHook(h, currentPaths)) as HookCommandEntry[];
     hooks[event] = [...foreign, ...ourGroups];
   }
   const changed = JSON.stringify(next) !== JSON.stringify(existing);
@@ -442,7 +456,17 @@ export async function installAmbientHooks(
   // made it `{}`: the user's permissions and own hooks were gone, no backup.
   const settingsPath = resolve(projectDir, options.settingsDatei ?? CLAUDE_SETTINGS_DATEI);
   const settingsExisted = existsSync(settingsPath);
-  let existingSettings: ClaudeSettings = {};
+  const commandFor = (e: AmbientHookEvent) =>
+    options.portable !== false ? `\${CLAUDE_PROJECT_DIR}/${CLAUDE_HOOK_DIR}/${SCRIPT_NAMES[e]}` : pathFor(e);
+  const mische = (vorhanden: ClaudeSettings) => mergeAmbientSettings(vorhanden, {
+    sessionStart: commandFor('SessionStart'),
+    userPromptSubmit: commandFor('UserPromptSubmit'),
+    preToolUse: commandFor('PreToolUse'),
+    stop: commandFor('Stop'),
+    // Opt-in: nur wenn CACHLY_PLUGINS=guardrails beim Installieren gesetzt ist (plugins/registry.ts).
+    ...((options.guardrails ?? istPluginAktiv('guardrails')) ? { guardrails: true } : {}),
+  });
+  let zusammen = mische({});
   if (settingsExisted) {
     const roh = await readIf(settingsPath);
     try {
@@ -451,7 +475,7 @@ export async function installAmbientHooks(
       const p = ohneBom.trim() ? (JSON.parse(ohneBom) as unknown) : {};
       if (!istObjekt(p)) throw new NichtZusammenfuehrbar('is not a JSON object');
       if (p.hooks !== undefined && !istObjekt(p.hooks)) throw new NichtZusammenfuehrbar('has a "hooks" field that is not an object');
-      existingSettings = p as ClaudeSettings;
+      zusammen = mische(p as ClaudeSettings);
     } catch (e) {
       const grund = e instanceof NichtZusammenfuehrbar ? e.message
         : /^\s*\/\/|\/\*/m.test(roh) ? 'has comments, and cachly only rewrites plain JSON'
@@ -495,23 +519,14 @@ export async function installAmbientHooks(
   // These are SCRIPT PATHS — buildAmbientSettingsHooks wraps them as
   // `node "<path>"`, so the portable var sits inside the double quotes and is
   // expanded by the shell at hook time.
-  const commandFor = (e: AmbientHookEvent) =>
-    options.portable !== false ? `\${CLAUDE_PROJECT_DIR}/${CLAUDE_HOOK_DIR}/${SCRIPT_NAMES[e]}` : pathFor(e);
-  const { settings, changed } = mergeAmbientSettings(existingSettings, {
-    sessionStart: commandFor('SessionStart'),
-    userPromptSubmit: commandFor('UserPromptSubmit'),
-    preToolUse: commandFor('PreToolUse'),
-    stop: commandFor('Stop'),
-    // Opt-in: nur wenn CACHLY_PLUGINS=guardrails beim Installieren gesetzt ist (plugins/registry.ts).
-    ...((options.guardrails ?? istPluginAktiv('guardrails')) ? { guardrails: true } : {}),
-  });
+  const { settings, changed } = zusammen;
   let settingsStatus: AmbientInstallResult['settings'];
   if (!settingsExisted) settingsStatus = 'written';
   else if (!changed) settingsStatus = 'unchanged';
   else settingsStatus = 'merged';
   if (settingsStatus !== 'unchanged') {
     await mkdir(resolve(projectDir, '.claude'), { recursive: true });
-    await writeFile(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf-8');
+    schreibeSicher(settingsPath, JSON.stringify(settings, null, 2) + '\n'); // volle Platte: die alte Datei bleibt
   }
 
   return {
@@ -562,6 +577,7 @@ export function buildEditorHook(editor: string, flag: string, ereignisse: readon
     `// Blockiert nie: jeder Fehler endet mit Exit 0. Ruft das Buendel daneben`,
     `// (${HOOK_BUENDEL}) in diesem Prozess.`,
     `process.env.CACHLY_BRAIN_INSTANCE_ID = '${jsString(opts.instanceId)}';`,
+    ...apiZeile(opts.apiUrl),
     `process.argv.push(${[flag, ...zusatz].map((f) => `'${f}'`).join(', ')});`,
     `try {`,
     `  await import('./${HOOK_BUENDEL}');`,
@@ -637,6 +653,17 @@ export interface HookGruppe {
   [k: string]: unknown;
 }
 
+/** Matcher-Gruppen ohne unsere Hooks. Fremde Hooks bleiben; eine leer gewordene Gruppe faellt weg. */
+function ohneEigene(gruppen: unknown[], istEigener: (h: unknown) => boolean): unknown[] {
+  return gruppen.flatMap((g) => {
+    const liste = (g as HookGruppe | null)?.hooks;
+    if (!Array.isArray(liste)) return [g];
+    const rest = liste.filter((h) => !istEigener(h));
+    if (rest.length === liste.length) return [g];
+    return rest.length ? [{ ...(g as HookGruppe), hooks: rest }] : [];
+  });
+}
+
 /**
  * Zusammenfuehren fuer Dateien mit Matcher-Gruppen (Codex, Gemini). Aus jeder
  * Gruppe fallen nur die cachly-Eintraege; eine Gruppe, die dadurch leer wird,
@@ -651,13 +678,7 @@ function mergeGruppen<T extends { hooks?: Record<string, unknown>; [k: string]: 
   const hooks: Record<string, unknown> = { ...(existing.hooks ?? {}) };
   for (const [e, gruppen] of Object.entries(unsere)) {
     pruefeListe(hooks[e], e);
-    const fremd = ((hooks[e] ?? []) as unknown[]).flatMap((g) => {
-      const liste = (g as HookGruppe | null)?.hooks;
-      if (!Array.isArray(liste)) return [g];
-      const rest = liste.filter((h) => !istCachlyEintrag(h));
-      if (rest.length === liste.length) return [g];
-      return rest.length ? [{ ...(g as HookGruppe), hooks: rest }] : [];
-    });
+    const fremd = ohneEigene((hooks[e] ?? []) as unknown[], istCachlyEintrag);
     hooks[e] = [...fremd, ...gruppen];
   }
   const datei = { ...existing, hooks } as T;
@@ -756,7 +777,7 @@ export async function installiereHookDateien(d: HookDateien): Promise<EditorInst
     // Den Einzug des Nutzers behalten (4 Leerzeichen, Tabs); neu: 2.
     const einzug = /^([ \t]+)"/m.exec(roh)?.[1] ?? 2;
     await mkdir(dirname(hooksPath), { recursive: true });
-    await writeFile(hooksPath, JSON.stringify(zusammen.datei, null, einzug) + '\n', 'utf-8');
+    schreibeSicher(hooksPath, JSON.stringify(zusammen.datei, null, einzug) + '\n');
   }
 
   return { scriptPath, bundlePath, hooksPath, scripts, hooks };
@@ -1034,7 +1055,8 @@ export function buildAntigravityHook(opts: AmbientHookOptions): string {
 /** Der Befehl: `node <absoluter Pfad> <Ereignis>`, Pfad mit Vorwaertsschraegstrichen. */
 export function antigravityBefehl(skriptPfad: string, e: AntigravityEreignis): string {
   const pfad = skriptPfad.replace(/\\/g, '/');
-  return `node ${/\s/.test(pfad) ? `"${pfad}"` : pfad} ${e}`;
+  // Auch ohne Leerzeichen: `&`, `;`, `(` und `'` haetten den Befehl zerlegt (…/R&D/…).
+  return `node ${/[^\p{L}\p{N}/:._~-]/u.test(pfad) ? `"${pfad}"` : pfad} ${e}`;
 }
 
 /** Der Wert unter dem Schluessel `cachly` in .agents/hooks.json. */
@@ -1204,6 +1226,7 @@ export function buildGrokHook(opts: AmbientHookOptions): string {
     `import { tmpdir } from 'node:os';`,
     `import { join } from 'node:path';`,
     `process.env.CACHLY_BRAIN_INSTANCE_ID = '${jsString(opts.instanceId)}';`,
+    ...apiZeile(opts.apiUrl),
     `const SCHREIB = ${JSON.stringify(GROK_SCHREIB_WERKZEUGE)};`,
     `const ende = () => process.stdout.write('{}', () => process.exit(0));`,
     `let roh = '';`,

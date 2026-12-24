@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { installAmbientHooks, installCursorHooks } from '../ambient-hooks.js';
 import { installCodexMcp, installGeminiMcp } from '../editor-mcp-eintrag.js';
 import { installOpencodeMcp } from '../opencode.js';
 
@@ -70,6 +71,19 @@ describe('Editor-Konfigurationen bei vollem Datentraeger', () => {
     platte.voll = null;
     expect(readFileSync(pfad, 'utf8')).toBe(inhalt);
     expect(readdirSync(dirname(pfad)).filter((n) => n.includes('cachly-tmp'))).toEqual([]);
+  });
+});
+
+describe('Hook-Einstellungen bei vollem Datentraeger', () => {
+  it.each([
+    ['Claude Code', '.claude/settings.json', '{"permissions":{"allow":["Bash(ls)"]}}\n', installAmbientHooks],
+    ['Cursor', '.cursor/hooks.json', '{"version":1,"hooks":{"stop":[{"command":"meins"}]}}\n', installCursorHooks],
+  ] as const)('%s: die vorhandene Datei bleibt ganz', async (_n, datei, inhalt, schreibe) => {
+    const { projekt, pfad } = projektMit(datei, inhalt);
+    platte.voll = (p) => p.startsWith(pfad);
+    await expect(schreibe(projekt, ENV.CACHLY_BRAIN_INSTANCE_ID)).rejects.toThrow('ENOSPC');
+    platte.voll = null;
+    expect(readFileSync(pfad, 'utf8')).toBe(inhalt);
   });
 });
 

@@ -72,12 +72,20 @@ export function checkCredential(jwt: string): DoctorCheck {
   return { name: 'Credential', status: 'ok', detail: looksApiKey ? 'API key (cky_…)' : 'JWT' };
 }
 
-type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status: number }>;
+type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; headers?: { get(name: string): string | null } }>;
 
 /** API reachable at all (public /health — no auth involved). */
 export async function checkApiReachable(apiUrl: string, fetchFn: FetchLike = fetch): Promise<DoctorCheck> {
   try {
     const res = await fetchFn(`${apiUrl}/health`, { signal: AbortSignal.timeout(5000) });
+    if (res.ok && (res.headers?.get('content-type') ?? '').includes('text/html')) {
+      return {
+        name: 'API',
+        status: 'fail',
+        detail: `${apiUrl} answered with a web page instead of data`,
+        hint: 'A Wi-Fi login page or a proxy may be in between, or CACHLY_API_URL is wrong.',
+      };
+    }
     if (res.ok) return { name: 'API', status: 'ok', detail: `${apiUrl} reachable` };
     return {
       name: 'API',
@@ -114,7 +122,10 @@ export async function checkAuthAccepted(apiUrl: string, jwt: string, fetchFn: Fe
         hint: 'The key is expired or revoked. Create a new one in the dashboard, or re-run autopilot.',
       };
     }
-    return { name: 'Auth', status: 'warn', detail: `unexpected HTTP ${res.status} from /api/v1/instances` };
+    if (res.status === 429) {
+      return { name: 'Auth', status: 'warn', detail: 'not checked, too many requests (HTTP 429)', hint: 'Wait about a minute, then run doctor again. If it stays, the key was rejected too often: create a new one in the dashboard.' };
+    }
+    return { name: 'Auth', status: 'warn', detail: `not checked, the server answered HTTP ${res.status}`, hint: 'This says nothing about your key. Try again in a minute.' };
   } catch {
     return { name: 'Auth', status: 'warn', detail: 'could not verify (network error)' };
   }
@@ -135,7 +146,7 @@ export async function checkVectorCoverage(
   fetchFn: FetchLike = fetch,
 ): Promise<DoctorCheck> {
   if (!jwt || !instanceId) {
-    return { name: 'Vektoren', status: 'warn', detail: 'skipped — no credential or instance' };
+    return { name: 'Vectors', status: 'warn', detail: 'skipped — no credential or instance' };
   }
   try {
     const res = await (fetchFn as unknown as typeof fetch)(
@@ -144,28 +155,28 @@ export async function checkVectorCoverage(
     );
     if (!res.ok) {
       // Der dritte Ausgang: nicht erreichbar heisst NICHT GEMESSEN, nie "0 %".
-      return { name: 'Vektoren', status: 'warn', detail: `coverage not measured (HTTP ${res.status})` };
+      return { name: 'Vectors', status: 'warn', detail: `coverage not measured (HTTP ${res.status})` };
     }
     const j = await res.json() as { lessons: number; vectors: number; percent: number; status: string };
-    if (j.status === 'leer') return { name: 'Vektoren', status: 'ok', detail: 'no lessons yet' };
-    if (j.status === 'nicht-gemessen') return { name: 'Vektoren', status: 'warn', detail: 'instance not running — not measured' };
+    if (j.status === 'leer') return { name: 'Vectors', status: 'ok', detail: 'no lessons yet' };
+    if (j.status === 'nicht-gemessen') return { name: 'Vectors', status: 'warn', detail: 'instance not running — not measured' };
     if (j.status === 'aus') {
       return {
-        name: 'Vektoren', status: 'fail',
+        name: 'Vectors', status: 'fail',
         detail: `semantic search is OFF: ${j.lessons} lessons, 0 vectors`,
         hint: 'Embeddings never ran for this instance. Check the embed provider; recall runs word-only until fixed.',
       };
     }
     if (j.status === 'luecke') {
       return {
-        name: 'Vektoren', status: 'warn',
+        name: 'Vectors', status: 'warn',
         detail: `${j.vectors}/${j.lessons} lessons have vectors (${j.percent.toFixed(0)}%)`,
         hint: 'Some lessons are invisible to semantic search. Large writes under the rate limit can skip embedding.',
       };
     }
-    return { name: 'Vektoren', status: 'ok', detail: `${j.vectors}/${j.lessons} vectors (${j.percent.toFixed(0)}%)` };
+    return { name: 'Vectors', status: 'ok', detail: `${j.vectors}/${j.lessons} vectors (${j.percent.toFixed(0)}%)` };
   } catch {
-    return { name: 'Vektoren', status: 'warn', detail: 'could not verify (network error)' };
+    return { name: 'Vectors', status: 'warn', detail: 'could not verify (network error)' };
   }
 }
 

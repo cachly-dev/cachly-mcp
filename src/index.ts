@@ -150,6 +150,13 @@ function standardInstanz(): string {
 function cliSchluessel(): string {
   return JWT || resolveApiKey() || '';
 }
+/** Ein Schalter ohne Wert (`--out` am Zeilenende) bricht ab, statt still die Vorgabe zu nehmen. */
+function verlangeWerte(argv: readonly string[], namen: readonly string[]): void {
+  const fehlt = flagsOhneWert(argv, namen);
+  if (fehlt.length === 0) return;
+  console.error(`\nMissing value for ${fehlt.map((n) => `--${n}`).join(', ')}. Nothing was done.\n`);
+  process.exit(1);
+}
 function cliInstanz(): string {
   const wunsch = instanzAusArgumenten(process.argv.slice(3));
   if (wunsch === '') {
@@ -441,7 +448,7 @@ async function persistApiKeyToConfig(apiKey: string): Promise<void> {
     const { readFile } = await import('node:fs/promises');
     const { existsSync } = await import('node:fs');
     const { resolve } = await import('node:path');
-    const home = process.env.HOME ?? process.env.USERPROFILE ?? process.env.APPDATA ?? '';
+    const home = heimOrdner();
     if (!home) return;
 
     // Update CACHLY_JWT wherever cachly is already configured.
@@ -455,7 +462,7 @@ async function persistApiKeyToConfig(apiKey: string): Promise<void> {
       if (!existsSync(p)) return;
       try {
         const raw = await readFile(p, 'utf-8');
-        const sc = JSON.parse(raw) as { mcpServers?: Record<string, { env?: Record<string, string> }> };
+        const sc = JSON.parse(raw.replace(/^\uFEFF/, '')) as { mcpServers?: Record<string, { env?: Record<string, string> }> };
         const entry = sc?.mcpServers?.['cachly'];
         if (entry?.env) {
           entry.env['CACHLY_JWT'] = apiKey;
@@ -480,7 +487,7 @@ async function persistInstanceIdToConfig(instanceId: string): Promise<void> {
     const { readFile } = await import('node:fs/promises');
     const { existsSync } = await import('node:fs');
     const { resolve } = await import('node:path');
-    const home = process.env.HOME ?? process.env.USERPROFILE ?? process.env.APPDATA ?? '';
+    const home = heimOrdner();
     if (!home) return;
     const configPaths = [
       resolve(home, '.claude', 'mcp.json'),
@@ -490,7 +497,7 @@ async function persistInstanceIdToConfig(instanceId: string): Promise<void> {
     await Promise.allSettled(configPaths.map(async (p) => {
       if (!existsSync(p)) return;
       try {
-        const cfg = JSON.parse(await readFile(p, 'utf-8')) as { mcpServers?: Record<string, { env?: Record<string, string> }> };
+        const cfg = JSON.parse((await readFile(p, 'utf-8')).replace(/^\uFEFF/, '')) as { mcpServers?: Record<string, { env?: Record<string, string> }> };
         const entry = cfg?.mcpServers?.['cachly'];
         if (entry?.env) {
           entry.env['CACHLY_BRAIN_INSTANCE_ID'] = instanceId;
@@ -516,6 +523,10 @@ async function refreshApiKey(): Promise<boolean> {
     if (!keyRes.ok) return false;
     const body = await keyRes.json() as { key?: string };
     if (!body.key) return false;
+    // Auch in ~/.cachly/credentials.json: dort lesen Server und Hooks nach dem
+    // Neustart. Ohne das war der neue Schluessel weg. Ein fremder bleibt liegen.
+    const gespeichert = readSavedApiKey();
+    if (!gespeichert || gespeichert === JWT) saveApiKey(body.key);
     JWT = body.key;
     setEmbedJwt(body.key);
     void persistApiKeyToConfig(body.key);
@@ -1314,17 +1325,22 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
       if (healed) return apiFetch<T>(path, options, true);
     }
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    const detail = (body as { error?: string }).error ?? res.statusText;
+    // Nennt die API selbst den naechsten Schritt (hint, renew_url nach Ablauf der Testzeit), kommt er mit.
+    const { hint, renew_url: weiter } = body as { hint?: unknown; renew_url?: unknown };
+    const schritt = typeof hint === 'string' && hint ? ` ${hint}`
+      : typeof weiter === 'string' && weiter ? `\n\nContinue here: ${weiter}` : '';
+    const detail = `${(body as { error?: string }).error ?? res.statusText}${schritt}`;
     // Stufe 2: Status und Code der Antwort (z. B. 409 member_access_unavailable,
     // 403 role_viewer) reisen am Fehler mit (rolle.ts, apiFehler).
     const reason = (body as { reason?: string }).reason;
     try { handleApiError(res.status, detail, reason, istMehrmandant(), res.headers.get('retry-after')); } catch (e) { throw markiereApiFehler(e, res.status, body); }
   }
   if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  return leseDaten<T>(res, API_URL);
 }
 
 import { pruefeApiPfad } from './api-pfad.js';
+import { absageZuFehler, absageZuStatus, leseDaten } from './cli-absage.js';
 import { handleBrainTool, waermeRecallVor } from './handlers/brain.js';
 import { alsListe, alsNachricht, holePrompts, zaehleAbruf } from './prompts-ausliefern.js';
 import { holeRegeln, regelAbrufMitFetch, regelAnweisungsZeile, regelHinweisEinmal, regelStandImSpeicher, REGEL_FRISCH_MS, type RegelAbruf } from './firmenregeln.js';
@@ -1347,7 +1363,7 @@ import {
   globaleMcpDatei, globalerEditorDa, antigravityDa, diesesHeim, mcpZiel,
 } from './projektdateien.js';
 import { SKILLS_ZEILE } from './konto-bruecke.js';
-import { findeInstanz, instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
+import { BEKANNTE_BEFEHLE, ersterFreierWert, findeInstanz, instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 import { brainKommtNoch, brainNichtBereitText, mitAusdauer, OffeneMeldungen } from './setup-ausdauer.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
 // Die Gleichheitstests in web, sdk/vscode und sdk/intellij lesen die Funktion dort.
@@ -1385,11 +1401,13 @@ import { GROK_FREIGABE_HINWEIS } from './grok-hook.js';
 import { behalteEnv, behalteStarter, istVariablenVerweis } from './editor-mcp-eintrag.js';
 import { mitZeilenende } from './zeilenende.js';
 import { legeOrdnerAn, schreibeSicher } from './datei-sicher.js';
+import { eigeneFelder, istObjekt, leseMcpJson, sichereMcpDatei } from './mcp-json-lesen.js';
 import { autoIndexErlaubt, gitSperre, indexSperre } from './index-ordner.js';
 import { entferneIndex } from './index-entfernen.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
   resolveApiKey, credentialsPath, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
+  heimOrdner,
 } from './credentials.js';
 import {
   istSofortTestSchluessel, ersetzeInstanceId, istBekanntWeg, merkeWeg, nimmHinweisEinmal, legeEinmalAn, ist404,
@@ -3095,6 +3113,7 @@ async function beendeGeordnet(): Promise<void> {
   setTimeout(() => process.exit(0), 5_000).unref();
   await autoEndSession().catch(() => undefined);
   await Promise.all([...alleVerbindungen()].map((client) => client.quit().catch(() => undefined)));
+  await _offeneMeldungen.abwarten();
   process.exit(0);
 }
 process.on('SIGTERM', () => { void beendeGeordnet(); });
@@ -3127,6 +3146,8 @@ process.on('unhandledRejection', (reason) => {
 process.on('uncaughtException', (err) => {
   if (istPipeBruch(err)) return;
   schreibeStderr(`[cachly-mcp] uncaughtException: ${(err as Error)?.stack ?? String(err)}\n`);
+  // Ein CLI-Befehl, der abstuerzt, ist gescheitert. Mit Exit 0 lief CI weiter.
+  if (BEKANNTE_BEFEHLE.includes(process.argv[2] ?? '')) process.exitCode = 1;
 });
 
 // The single most common stdio-MCP killer: the editor closes the read side of
@@ -3363,16 +3384,24 @@ export async function mergeMcpConfig(
 
   if (!fsOps.existsSync(configPath)) return buildMcpConfig(apiKey, instanceId, editor, teamVorgaben);
 
-  let existing: Record<string, unknown> = {};
-  try {
-    existing = JSON.parse(await fsOps.readFile(configPath, 'utf-8')) as Record<string, unknown>;
-  } catch {
-    // Corrupt or unreadable JSON — back it up by appending .bak, then start fresh
-    try {
-      const { rename } = await import('node:fs/promises');
-      await rename(configPath, configPath + '.bak');
-      process.stderr.write(`⚠️  ${configPath} was not valid JSON — backed up to ${configPath}.bak\n`);
-    } catch { /* backup failed — still safe to overwrite with valid config */ }
+  const roh = await fsOps.readFile(configPath, 'utf-8').catch(() => '');
+  const gelesen = leseMcpJson(roh);
+  const existing = gelesen.inhalt;
+  let verlust = gelesen.verlust;
+  // Der Behaelter, in den cachly kommt. Ist er kein Objekt (`"servers": []`), ginge der
+  // Eintrag beim Schreiben still verloren, obwohl init Erfolg meldet.
+  const behaelterFeld = editor === 'continue' ? 'experimental' : editor === 'zed' ? 'context_servers' : nutztVsCodeFormat(editor) ? 'servers' : 'mcpServers';
+  if (existing[behaelterFeld] !== undefined && !istObjekt(existing[behaelterFeld])) {
+    if (existing[behaelterFeld] !== null) verlust = 'kaputt';
+    delete existing[behaelterFeld];
+  }
+  if (verlust !== 'nichts') {
+    const kopie = sichereMcpDatei(configPath, roh);
+    if (kopie) {
+      process.stderr.write(verlust === 'kommentare'
+        ? `ℹ️  ${configPath} had comments. All servers stay; the original with comments is in ${kopie}\n`
+        : `⚠️  ${configPath} was not a valid MCP config — backed up to ${kopie}\n`);
+    }
   }
 
   if (editor === 'continue') {
@@ -3404,7 +3433,7 @@ export async function mergeMcpConfig(
     const legacyKey = previousCachly?.command?.env?.['CACHLY_JWT'];
     if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
     const zedStarter = behalteStarter({ command: previousCachly?.command?.path, args: previousCachly?.command?.args }, standardStarter);
-    cs['cachly'] = { command: { path: zedStarter.command, args: zedStarter.args, env: behalteEnvMitTeamVorgaben(previousCachly?.command?.env, cachlyEntry.env, teamVorgaben) }, settings: {} };
+    cs['cachly'] = { ...eigeneFelder(previousCachly), command: { path: zedStarter.command, args: zedStarter.args, env: behalteEnvMitTeamVorgaben(previousCachly?.command?.env, cachlyEntry.env, teamVorgaben) }, settings: (previousCachly as { settings?: unknown } | undefined)?.settings ?? {} };
     existing['context_servers'] = cs;
     return mitZeilenende(JSON.stringify(existing, null, 2));
   }
@@ -3428,9 +3457,8 @@ export async function mergeMcpConfig(
     // Die VS-Code-Erweiterung legt den Schluessel per `envFile` daneben
     // (~/.cachly/vscode-mcp.env). Der Verweis bleibt erhalten.
     const vsEintrag = { ...cachlyEntry, ...behalteStarter(bisher ?? altCachly, standardStarter), env: behalteEnvMitTeamVorgaben(bisher?.env ?? altCachly?.env, cachlyEntry.env, teamVorgaben) };
-    vsServer['cachly'] = bisher?.envFile
-      ? { type: 'stdio', ...vsEintrag, envFile: bisher.envFile }
-      : { type: 'stdio', ...vsEintrag };
+    // `envFile` und alle anderen Felder des Nutzers bleiben.
+    vsServer['cachly'] = { ...eigeneFelder(bisher), type: 'stdio', ...vsEintrag };
     existing['servers'] = vsServer;
     return mitZeilenende(JSON.stringify(existing, null, 2));
   }
@@ -3440,7 +3468,8 @@ export async function mergeMcpConfig(
   const previousCachly = servers['cachly'] as { command?: string; args?: string[]; env?: Record<string, string> } | undefined;
   const legacyKey = previousCachly?.env?.['CACHLY_JWT'];
   if (legacyKey) uebernimmProjektSchluessel(legacyKey, credOpts);
-  servers['cachly'] = { ...cachlyEntry, ...behalteStarter(previousCachly, standardStarter), env: behalteEnvMitTeamVorgaben(previousCachly?.env, cachlyEntry.env, teamVorgaben) };
+  // Eigene Felder des Nutzers (alwaysAllow, disabled, timeout) bleiben.
+  servers['cachly'] = { ...eigeneFelder(previousCachly), ...cachlyEntry, ...behalteStarter(previousCachly, standardStarter), env: behalteEnvMitTeamVorgaben(previousCachly?.env, cachlyEntry.env, teamVorgaben) };
   existing['mcpServers'] = servers;
   return mitZeilenende(JSON.stringify(existing, null, 2));
 }
@@ -3618,7 +3647,7 @@ if (process.argv[2] === 'export') {
   const { writeFile, mkdir } = await import('node:fs/promises');
   const { resolve } = await import('node:path');
   const argv = process.argv.slice(3);
-  const flag = (name: string) => { const i = argv.indexOf(`--${name}`); return i !== -1 ? argv[i + 1] : undefined; };
+  const flag = (name: string) => leseFlag(argv, name);
 
   // Vor Schluessel und Netz: pruefen kann jeder, der den Ordner hat.
   if (argv.some((a) => a === '--verify' || a.startsWith('--verify='))) {
@@ -3660,6 +3689,7 @@ if (process.argv[2] === 'export') {
     process.exit(erg.code);
   }
 
+  verlangeWerte(argv, ['format', 'out', 'instance-id']);
   const format = flag('format') ?? 'both';
   if (format !== 'md' && format !== 'jsonl' && format !== 'both') {
     console.log(`\n❌ Unknown --format "${format}" — use md, jsonl, or both.\n`);
@@ -4382,16 +4412,18 @@ if (process.argv[2] === 'join') {
       await mkJ(dir, { recursive: true });
       let cfg: Record<string, unknown> = {};
       if (exJ(ePath)) {
-        try {
-          cfg = JSON.parse(await rfJ(ePath, 'utf-8')) as Record<string, unknown>;
-        } catch {
-          try { await (await import('node:fs/promises')).rename(ePath, ePath + '.bak'); } catch { /* backup failed */ }
+        const roh = await rfJ(ePath, 'utf-8');
+        const gelesen = leseMcpJson(roh);
+        cfg = gelesen.inhalt;
+        if (gelesen.verlust !== 'nichts') {
+          const kopie = sichereMcpDatei(ePath, roh);
+          if (kopie) console.log(`  ℹ️  ${eLabel}: original kept in ${kopie}`);
         }
       }
       // Update or create the cachly entry with the shared instance ID
       // VS Code `.vscode/mcp.json` uses top-level `servers` + `type: "stdio"`, not `mcpServers`.
       const topKey = vsCode ? 'servers' : 'mcpServers';
-      const servers = (cfg[topKey] ?? {}) as Record<string, unknown>;
+      const servers = istObjekt(cfg[topKey]) ? cfg[topKey] : {};
       const existing = (servers['cachly'] ?? {}) as Record<string, unknown>;
       const env = (existing['env'] ?? {}) as Record<string, string>;
       env['CACHLY_BRAIN_INSTANCE_ID'] = instance_id;
@@ -4409,7 +4441,7 @@ if (process.argv[2] === 'join') {
         env,
       };
       cfg[topKey] = servers;
-      await wfJ(ePath, mitZeilenende(JSON.stringify(cfg, null, 2)), 'utf-8');
+      schreibeSicher(ePath, mitZeilenende(JSON.stringify(cfg, null, 2)));
       console.log(`  ✅ ${eLabel}`);
       written++;
     } catch (joinWriteErr) {
@@ -4849,8 +4881,7 @@ if (process.argv[2] === 'publish') {
     process.exit(1);
   }
 
-  const titleIdx = process.argv.indexOf('--title');
-  const publishTitle = titleIdx !== -1 ? (process.argv[titleIdx + 1] ?? 'My Brain Snapshot') : 'My Brain Snapshot';
+  const publishTitle = leseFlag(process.argv, 'title') ?? 'My Brain Snapshot';
   const isPublic = process.argv.includes('--public');
 
   process.stdout.write('\n🧠 Publishing Brain snapshot...\n');
@@ -5256,7 +5287,8 @@ if (process.argv[2] === 'init') {
   const projectDir = resolve(flag('project-dir') ?? '.');
   // Self-hosting: --api-url overrides the backend baked into the written config.
   const apiUrlFlag = flag('api-url');
-  if (apiUrlFlag) { API_URL = apiUrlFlag.replace(/\/+$/, ''); }
+  // Auch in die Umgebung: die Hook-Skripte uebernehmen die Adresse von dort (ambient-hooks.ts).
+  if (apiUrlFlag) { API_URL = apiUrlFlag.replace(/\/+$/, ''); process.env.CACHLY_API_URL = API_URL; }
 
   if (pairCode && !flag('api-key')) {
     const eingeloest = await loesePairingCodeEin(API_URL, pairCode);
@@ -5299,7 +5331,7 @@ if (process.argv[2] === 'init') {
   if (!instanceId || !apiKey) {
     try {
       const { existsSync } = await import('node:fs');
-      const home = process.env.HOME ?? process.env.USERPROFILE ?? '';
+      const home = heimOrdner();
       const savedPath = home ? resolve(home, '.claude', 'mcp.json') : '';
       if (savedPath && existsSync(savedPath)) {
         const saved = JSON.parse(await readFile(savedPath, 'utf-8')) as {
@@ -5341,8 +5373,16 @@ if (process.argv[2] === 'init') {
       console.error(`Get your credentials from: ${cachlyUrl('/setup-ai', 'init')}\n`);
       process.exit(1);
     }
+    // Jede andere Absage sagt nichts ueber den Schluessel. Bis 24.12.2026 meldete init dann
+    // Erfolg, ohne zu sagen, dass niemand den Schluessel geprueft hat.
+    if (!antwort.ok || (antwort.headers.get('content-type') ?? '').includes('text/html')) {
+      const was = antwort.ok ? 'a web page instead of data, maybe a Wi-Fi login page' : `HTTP ${antwort.status}`;
+      console.log(`⚠️  The key could not be checked right now (${was}). Writing the config anyway.`);
+      console.log('   → Check it later with: npx -y @cachly-dev/mcp-server@latest doctor');
+    }
   } catch {
-    console.log('⚠️  Could not reach the server to check the key — writing the config anyway.');
+    console.log('⚠️  Could not reach the server to check the key. Writing the config anyway.');
+    console.log('   → Check it later with: npx -y @cachly-dev/mcp-server@latest doctor');
   }
   const sichereSchluessel = () => {
     saveApiKey(apiKey);
@@ -5559,8 +5599,11 @@ if (process.argv[2] === 'status') {
       }),
     ]);
 
-    if (!statsRes.ok) throw new Error(`stats HTTP ${statsRes.status}`);
-    const stats = await statsRes.json() as {
+    if (!statsRes.ok) {
+      console.log(`\n❌ ${absageZuStatus(statsRes.status, 'status')}\n`);
+      process.exit(1);
+    }
+    const stats = await leseDaten(statsRes, API_URL) as {
       lesson_count?: number; total_recall_count?: number;
       iq_boost_pct?: number; team_authors?: string[];
     };
@@ -5611,7 +5654,7 @@ if (process.argv[2] === 'status') {
       console.log('');
     }
   } catch (e) {
-    console.log(`\n❌ Could not fetch status: ${(e as Error).message}\n`);
+    console.log(`\n❌ ${absageZuFehler(e, API_URL)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -5867,10 +5910,7 @@ if (process.argv[2] === 'claim') {
   const { existsSync } = await import('node:fs');
   const { resolve } = await import('node:path');
   const { homedir } = await import('node:os');
-  const flagge = (name: string): string | undefined => {
-    const i = process.argv.indexOf(`--${name}`);
-    return i !== -1 ? process.argv[i + 1] : undefined;
-  };
+  const flagge = (name: string): string | undefined => leseFlag(process.argv, name);
   // Adressen NUR aus Schaltern, nie aus der Umgebung: CACHLY_API_URL und
   // CACHLY_AUTH_URL kann ein fremdes Repository setzen (.envrc). Dann ginge
   // das Anmelde-Token an einen fremden Server, oder eine falsche Anmeldestelle
@@ -5988,14 +6028,15 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   const _pairCode = leseFlag(_setupArgv, 'pair');
   // Self-hosting: `setup --api-url https://cachly.mycorp.internal` points the whole
   // wizard (auth, provisioning, config writes) at a private backend.
-  const _apiUrlIdx = process.argv.indexOf('--api-url');
-  if (_apiUrlIdx !== -1 && process.argv[_apiUrlIdx + 1]) {
-    API_URL = process.argv[_apiUrlIdx + 1].replace(/\/+$/, '');
+  const _apiUrlFlag = leseFlag(_setupArgv, 'api-url');
+  if (_apiUrlFlag) {
+    API_URL = _apiUrlFlag.replace(/\/+$/, '');
+    process.env.CACHLY_API_URL = API_URL; // fuer die Hook-Skripte (ambient-hooks.ts)
     console.log(`ℹ️  Using self-hosted backend: ${API_URL}\n`);
   }
   sendFunnelEvent('setup_started');
   /** Derselbe Befehl noch einmal, fuer jede Meldung, die einen zweiten Lauf empfiehlt. */
-  const setupBefehl = `npx -y @cachly-dev/mcp-server@latest ${process.argv[2]}${_wunschInstanz ? ` --instance-id ${_wunschInstanz}` : ''}${_apiUrlIdx !== -1 ? ` --api-url ${API_URL}` : ''}`;
+  const setupBefehl = `npx -y @cachly-dev/mcp-server@latest ${process.argv[2]}${_wunschInstanz ? ` --instance-id ${_wunschInstanz}` : ''}${_apiUrlFlag ? ` --api-url ${API_URL}` : ''}`;
 
   // --yes / -y → non-interactive mode (skips all prompts, picks defaults).
   // Also auto-detect a non-interactive stdin (VSCode tasks, CI, piped input):
@@ -6049,7 +6090,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // anderen Server), nicht mit Test-Schluessel (dafuer gibt es `claim`). Nach
   // einem gescheiterten --pair nur, wenn der Befehl das Brain nennt: sonst
   // liefe die Einrichtung womoeglich still in einem anderen Konto.
-  if (!token && process.argv[2] !== 'login' && _apiUrlIdx === -1 && (!pairGescheitert || _wunschInstanz)) {
+  if (!token && process.argv[2] !== 'login' && !_apiUrlFlag && (!pairGescheitert || _wunschInstanz)) {
     const gespeichert = readSavedApiKey();
     if (gespeichert && !istTestSchluessel(gespeichert)
       && await pruefeGespeichertenSchluessel(API_URL, gespeichert, _wunschInstanz) === 'gueltig') {
@@ -6204,7 +6245,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
           if (tokenData?.error === 'slow_down') pollInterval = Math.min(pollInterval + 2000, 15000);
           else if (tokenData?.error && tokenData.error !== 'authorization_pending') {
             vergissAnmeldung(flow.deviceCode);
-            const anderer = tokenData.error === 'expired_token' && _apiUrlIdx === -1
+            const anderer = tokenData.error === 'expired_token' && !_apiUrlFlag
               ? await schluesselVonAnderemProzess(vorher) : undefined;
             if (anderer) {
               token = anderer;
@@ -6288,7 +6329,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // zu langsam, bricht der Lauf ab. Der naechste kommt dann ohne Browser aus.
   // Einen Test-Schluessel ueberschreibt erst das fertige Setup (Step 4): er
   // liegt nur hier, und ohne ihn ist das Test-Brain verloren.
-  if (ausAnmeldung && token.startsWith('cky_') && _apiUrlIdx === -1 && !istTestSchluessel(readSavedApiKey())) saveApiKey(token);
+  if (ausAnmeldung && token.startsWith('cky_') && !_apiUrlFlag && !istTestSchluessel(readSavedApiKey())) saveApiKey(token);
 
   // ── Step 2: Fetch & pick instance ─────────────────────────────────────────
   process.stdout.write('⏳ Fetching your instances...');
@@ -6803,9 +6844,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
 if (process.argv[2] === 'index') {
   const { resolve } = await import('node:path');
   const argv = process.argv.slice(3);
-  const flag = (name: string) => { const i = argv.indexOf(`--${name}`); return i !== -1 ? argv[i + 1] : undefined; };
+  const flag = (name: string) => leseFlag(argv, name);
 
-  const dir        = resolve(flag('dir') ?? argv.find(a => !a.startsWith('--')) ?? '.');
+  verlangeWerte(argv, ['dir', 'instance-id', 'max-files', 'namespace']);
+  const dir        = resolve(flag('dir') ?? ersterFreierWert(argv, ['dir', 'instance-id', 'max-files', 'max-commits', 'namespace']) ?? '.');
   const instanceId = flag('instance-id') || cliInstanz();
   const maxFiles   = parseInt(flag('max-files') ?? '500', 10);
   const namespace  = flag('namespace') ?? 'cachly:sem:code';
@@ -6884,9 +6926,10 @@ if (process.argv[2] === 'unindex') {
 if (process.argv[2] === 'learn-git') {
   const { resolve } = await import('node:path');
   const argv = process.argv.slice(3);
-  const flag = (name: string) => { const i = argv.indexOf(`--${name}`); return i !== -1 ? argv[i + 1] : undefined; };
+  const flag = (name: string) => leseFlag(argv, name);
 
-  const repoDir    = resolve(flag('dir') ?? argv.find(a => !a.startsWith('--')) ?? '.');
+  verlangeWerte(argv, ['dir', 'instance-id', 'max-commits']);
+  const repoDir    = resolve(flag('dir') ?? ersterFreierWert(argv, ['dir', 'instance-id', 'max-files', 'max-commits', 'namespace']) ?? '.');
   const instanceId = flag('instance-id') || cliInstanz();
   const maxCommits = parseInt(flag('max-commits') ?? '50', 10);
 
@@ -7036,12 +7079,13 @@ if (process.argv[2] === 'uninstall') {
   const { resolve } = await import('node:path');
   const { createInterface } = await import('node:readline/promises');
   const argv = process.argv.slice(3);
-  const flag = (name: string) => { const i = argv.indexOf(`--${name}`); return i !== -1 ? argv[i + 1] : undefined; };
+  const flag = (name: string) => leseFlag(argv, name);
+  verlangeWerte(argv, ['project-dir']); // sonst raeumte `--project-dir --yes` den aktuellen Ordner auf
   const umgebung: UninstallUmgebung = {
     hermesHome: process.env.HERMES_HOME,
     localAppData: process.env.LOCALAPPDATA,
     projekt: resolve(flag('project-dir') ?? '.'),
-    heim: process.env.HOME ?? process.env.USERPROFILE ?? process.env.APPDATA ?? homedir(),
+    heim: heimOrdner(),
     tmp: tmpdir(),
     schluessel: cliSchluessel(),
     instanz: cliInstanz(),
@@ -7681,6 +7725,9 @@ if (httpPort) {
       void (async () => {
         await autoEndSession().catch(() => undefined);
         for (const client of alleVerbindungen()) await client.quit().catch(() => undefined);
+        // Schliesst der Editor gleich nach dem ersten Aufruf, ging first_call_success sonst fuer
+        // immer verloren: der Merker auf der Platte steht schon, ein zweiter Start meldet nichts nach.
+        await _offeneMeldungen.abwarten();
         process.exit(0);
       })();
     }, process.stdout);
