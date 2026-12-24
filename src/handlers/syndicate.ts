@@ -1,4 +1,5 @@
 import { pfadTeil } from '../api-pfad.js';
+import { textListe } from '../text-liste.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import type { Redis } from 'ioredis';
@@ -712,7 +713,7 @@ export async function handleSyndicateTool(
         const placed = new Set<string>();
         const place = (s: typeof selected[number], depth: number) => {
           if (placed.has(s.l.topic) || depth > 10) return;
-          for (const dep of s.l.depends_on ?? []) {
+          for (const dep of textListe(s.l.depends_on)) {
             const depEntry = byTopic.get(dep);
             if (depEntry && !placed.has(dep)) place(depEntry, depth + 1);
           }
@@ -725,10 +726,10 @@ export async function handleSyndicateTool(
         const planNameOk = namensPruefer(redis);
         for (const [i, { l, confidence }] of ordered.entries()) {
           lines.push(`${i + 1}. **${Math.round(confidence * 100)}%** \`${l.topic}\` — ${(l.what_worked ?? '').slice(0, 140)}`);
-          const cmds = (l.commands ?? []).slice(0, 2);
+          const cmds = textListe(l.commands).slice(0, 2);
           if (cmds.length > 0) lines.push(`   \`\`\`\n   ${cmds.join('\n   ')}\n   \`\`\``);
           const deps: string[] = [];
-          for (const d of l.depends_on ?? []) if (await planNameOk(d)) deps.push(d);
+          for (const d of textListe(l.depends_on)) if (await planNameOk(d)) deps.push(d);
           if (deps.length > 0) lines.push(`   ↳ depends on: ${deps.map(d => `\`${d}\``).join(', ')}`);
         }
         lines.push('');

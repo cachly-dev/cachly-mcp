@@ -54,6 +54,7 @@
  */
 
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
@@ -653,7 +654,7 @@ async function holeArme(cfg: LernZugang, fetchFn: typeof fetch, zeitlimitMs: num
     const arme = (j.arme as ArmZaehlung[])
       .filter((a) => a && Number.isInteger(a.arm))
       .map((a) => ({ arm: a.arm, erfolge: Number(a.erfolge) || 0, misserfolge: Number(a.misserfolge) || 0 }));
-    writeFileSync(armePfad(cfg.instanceId), JSON.stringify({ at: Date.now(), arme }), { mode: 0o600 });
+    schreibeGanz(armePfad(cfg.instanceId), JSON.stringify({ at: Date.now(), arme }));
   } catch {
     // ohne Zaehlung gilt das Vorwissen — also Arm 0
   }

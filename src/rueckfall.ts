@@ -20,6 +20,7 @@
  * Daten verlassen den Rechner; der Erkenner ist eine Handvoll Muster.
  */
 import { RUECKFALL } from './rueckfall-daten.js';
+import { textListe } from './text-liste.js';
 
 type Beispiel = { repo: string; issue: number; folge_issue: number; tage: number; datei: string };
 type Zahl = {
@@ -83,7 +84,7 @@ export function dazuHinweis(l: {
   file_paths?: readonly string[];
 }): string {
   if (l.outcome !== 'success') return '';
-  const pfade = (l.file_paths ?? []).filter((p) => typeof p === 'string' && p.trim() !== '');
+  const pfade = textListe(l.file_paths).filter((p) => typeof p === 'string' && p.trim() !== '');
   if (pfade.length === 0) return '';
   const d = DAZU[artVon([l.topic, l.what_failed ?? '', l.what_worked].join('\n'))];
   if (!d) return '';

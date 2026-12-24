@@ -30,7 +30,8 @@
 // Darum gilt die Sicherung je Sitzung; eine fremde Sitzung im selben Projekt
 // bekommt sie nur, wenn sie hoechstens 30 Minuten alt ist.
 
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { schwaerze } from './geheimnis-filter.js';
@@ -365,8 +366,7 @@ function sicherungsPfad(heim: string, projekt: string): string {
 export function schreibeSicherung(heim: string, projekt: string, s: Sicherung): boolean {
   try {
     const pfad = sicherungsPfad(heim, projekt);
-    mkdirSync(join(heim, '.cachly', 'vor-compact'), { recursive: true });
-    writeFileSync(pfad, JSON.stringify(s), { encoding: 'utf-8', mode: 0o600 });
+    schreibeGanz(pfad, JSON.stringify(s));
     return true;
   } catch {
     return false;

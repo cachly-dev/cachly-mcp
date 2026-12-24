@@ -35,7 +35,7 @@ describe('buildClsPostCommitHook', () => {
   });
 
   it('embeds NO API key (v3): .git/hooks/post-commit lies inside the project folder', () => {
-    expect(CLS_HOOK_VERSION).toBe('v4');
+    expect(CLS_HOOK_VERSION).toBe('v5');
     expect(buildClsPostCommitHook('i')).not.toContain('CACHLY_JWT');
     // a caller still passing a key (older code, other tools) must not get it written
     expect(buildClsPostCommitHook('i', 'cky_live_abc')).not.toContain('cky_live_abc');
@@ -98,7 +98,7 @@ describe('installClsPostCommitHook (v3: kein Schluessel im Projekt)', () => {
     expect(await installClsPostCommitHook(p, 'i')).toBe('upgraded');
     const hook = readFileSync(join(p, '.git', 'hooks', 'post-commit'), 'utf8');
     expect(hook).not.toContain('cky_live_geheim');
-    expect(hook).toContain('Continuous Learning Stream v4');
+    expect(hook).toContain('Continuous Learning Stream v5');
   });
 });
 
@@ -125,7 +125,7 @@ describe('CLS-Programm v4: npx-cli.js mit dem laufenden node, keine Shell', () =
     const proc = {
       execPath: opts.execPath,
       platform: opts.plattform,
-      env: { CACHLY_BRAIN_INSTANCE_ID: 'inst-1', CLS_MSG: opts.nachricht, CLS_SHA: 'abc123', CLS_FILES: 'a.ts,b.ts' },
+      env: { CACHLY_BRAIN_INSTANCE_ID: 'inst-1', CLS_MSG: opts.nachricht, CLS_SHA: 'abc123', CLS_FILES: 'a.ts\nb,c.ts' },
     };
     new Function('require', 'process', CLS_NODE_PROGRAM)((name: string) => fake[name], proc);
     return aufrufe;
@@ -139,7 +139,7 @@ describe('CLS-Programm v4: npx-cli.js mit dem laufenden node, keine Shell', () =
     expect(a[0]!.programm).toBe('C:\\Program Files\\nodejs\\node.exe');
     expect(a[0]!.argumente.slice(0, 4)).toEqual([cli, '-y', '@cachly-dev/mcp-server@latest', 'cls-ingest']);
     const json = JSON.parse(a[0]!.argumente[4]!);
-    expect(json).toEqual({ instance_id: 'inst-1', source: 'git_commit', payload: { message: nachricht, sha: 'abc123', files: ['a.ts', 'b.ts'] } });
+    expect(json).toEqual({ instance_id: 'inst-1', source: 'git_commit', payload: { message: nachricht, sha: 'abc123', files: ['a.ts', 'b,c.ts'] } });
   });
 
   it('Linux/macOS: npx-cli.js unter ../lib/node_modules', () => {

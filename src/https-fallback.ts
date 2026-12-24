@@ -40,7 +40,9 @@
  */
 
 import { createHash } from 'node:crypto';
+import { ursachenCodes } from './netz-fehler.js';
 import { istRemoteErlaubt } from './remote-zugang.js';
+import { HINWEISE } from './werkzeug-hinweise.js';
 
 // ── 1. Fehler einordnen ──────────────────────────────────────────────────────
 
@@ -332,6 +334,8 @@ export interface HttpsZiel {
   instanzId: string;
   fetchFn?: FetchLike;
   timeoutMs?: number;
+  /** Pause zwischen zwei Versuchen (Tests setzen sie auf sofort). */
+  warte?: (ms: number) => Promise<void>;
 }
 
 export type Kanal = 'remote-mcp' | 'rest';
@@ -347,6 +351,82 @@ export class RemoteNichtNutzbar extends Error {
   constructor(message: string, readonly status?: number) {
     super(message);
     this.name = 'RemoteNichtNutzbar';
+  }
+}
+
+/**
+ * Der Aufruf ging hinaus, die Antwort kam nicht an, und das Werkzeug schreibt:
+ * es kann gespeichert haben oder nicht. Nie von selbst wiederholen.
+ */
+export class RemoteUngewiss extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RemoteUngewiss';
+  }
+}
+
+function ungewissText(name: string, grund: string): string {
+  return `cachly sent "${name}" over HTTPS :443, but no complete answer came back (${grund}). `
+    + 'It may or may not have been stored, so it was not sent again. '
+    + 'Check first (for a lesson: recall_best_solution with the same topic), then retry if it is missing.';
+}
+
+/** Darf dieses Werkzeug ein zweites Mal laufen, ohne dass etwas doppelt entsteht? */
+export function istWiederholbar(name: string): boolean {
+  const h = HINWEISE[name];
+  return h?.readOnlyHint === true || h?.idempotentHint === true || name === 'session_start';
+}
+
+/** Codes, bei denen keine Verbindung zustande kam: die Anfrage hat den Server nie erreicht. */
+const NIE_ANGEKOMMEN = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+const ZERTIFIKAT_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(GET_ISSUER|VERIFY)/;
+const nieAngekommen = (codes: readonly string[]): boolean =>
+  codes.some((c) => NIE_ANGEKOMMEN.has(c) || ZERTIFIKAT_CODE.test(c));
+
+/** Pausen vor dem zweiten und dritten Versuch, wenn der Server keine nennt. */
+const PAUSEN_MS = [500, 1_500] as const;
+/** Laenger warten wir nicht im Aufruf: der Client gibt nach 60 s auf. */
+const PAUSE_HOECHSTENS_MS = 10_000;
+
+/** Pause vor Versuch `versuch + 1`, oder undefined = nicht noch einmal. Retry-After: Sekunden oder Datum. */
+export function pauseVorVersuch(versuch: number, retryAfter: string | null, jetzt = Date.now()): number | undefined {
+  if (versuch >= PAUSEN_MS.length) return undefined;
+  const roh = retryAfter?.trim();
+  if (!roh) return PAUSEN_MS[versuch];
+  const ms = /^\d+$/.test(roh) ? Number(roh) * 1000 : Date.parse(roh) - jetzt;
+  if (!Number.isFinite(ms)) return PAUSEN_MS[versuch];
+  // Der Server will laenger Ruhe, als wir warten koennen: dann gar nicht mehr fragen.
+  return ms > PAUSE_HOECHSTENS_MS ? undefined : Math.max(ms, PAUSEN_MS[versuch]);
+}
+
+/**
+ * Hat der Server diese Anfrage sicher NICHT ausgefuehrt? 429 und 503 weist er
+ * vor der Arbeit ab. Ein 502 mit Retry-After kommt vom Server selbst (die API war
+ * bei der Anmeldung weg); ohne den Kopf kommt es vom Proxy, und die Anfrage kann
+ * schon gelaufen sein. Ebenso 504.
+ */
+function sicherNichtAusgefuehrt(res: Response): boolean {
+  return res.status === 429 || res.status === 503 || (res.status === 502 && res.headers.has('retry-after'));
+}
+const VORUEBERGEHEND: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+
+const warteStandard = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
+
+/**
+ * Holt eine Antwort und wartet bei 429, 502, 503 und 504 kurz, wie der Server es
+ * sagt. Ein Aufruf, der schon gelaufen sein kann, geht nur ein zweites Mal
+ * hinaus, wenn er wiederholbar ist.
+ */
+async function holeMitGeduld(abruf: () => Promise<Response>, wiederholbar: boolean, warte: (ms: number) => Promise<void>): Promise<Response> {
+  for (let versuch = 0; ; versuch++) {
+    const res = await abruf();
+    if (!VORUEBERGEHEND.has(res.status) || !(wiederholbar || sicherNichtAusgefuehrt(res))) return res;
+    const pause = pauseVorVersuch(versuch, res.headers.get('retry-after'));
+    if (pause === undefined) return res;
+    await res.body?.cancel().catch(() => undefined);
+    await warte(pause);
   }
 }
 
@@ -394,7 +474,8 @@ export function leseJsonRpcAntwort(rumpf: string, contentType: string, id: numbe
     try { kandidaten.push(JSON.parse(rumpf)); } catch { return null; }
   }
   const flach = kandidaten.flatMap((k) => (Array.isArray(k) ? k : [k])) as JsonRpcAntwort[];
-  return flach.find((k) => k && k.id === id) ?? flach.find((k) => k && (k.result || k.error)) ?? null;
+  // Ohne passende ID zaehlt nur ein Fehler, den der Server keiner Anfrage zuordnen konnte (id null).
+  return flach.find((k) => k && k.id === id) ?? flach.find((k) => k && k.error && (k.id === null || k.id === undefined)) ?? null;
 }
 
 /**
@@ -423,30 +504,65 @@ export async function rufeRemoteMcp(
   const id = ++anfrageNummer;
   // instance_id muss zum Kopf passen (bereinigeArgumente lehnt sonst ab).
   const argumente: Record<string, unknown> = { ...args, instance_id: ziel.instanzId };
-  let res: Response;
+  const wiederholbar = istWiederholbar(name);
+  const warte = ziel.warte ?? warteStandard;
+  // Ein Schreibaufruf wartet laenger als die Werkzeugfrist des Servers (55 s,
+  // remote-strom.ts): dessen klare Antwort ist besser als "ungewiss".
+  const frist = ziel.timeoutMs ?? (wiederholbar ? 30_000 : 57_000);
+  const anfrage = (): Promise<Response> => fetchFn(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${ziel.token}`,
+      'X-Cachly-Instance': ziel.instanzId,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: argumente } }),
+    signal: AbortSignal.timeout(frist),
+  });
+  /** Die Antwort ging unterwegs verloren: beim Lesen egal, beim Schreiben ungewiss. */
+  const verloren = (grund: string): Error => (wiederholbar ? new RemoteNichtNutzbar(grund) : new RemoteUngewiss(grund));
+
+  const einmal = async (): Promise<JsonRpcAntwort> => {
+    let res: Response;
+    try {
+      res = await holeMitGeduld(anfrage, wiederholbar, warte);
+    } catch (err) {
+      const grund = `remote MCP unreachable: ${(err as Error).message ?? String(err)}`;
+      const codes = ursachenCodes(err);
+      if (nieAngekommen(codes)) throw new RemoteNichtNutzbar(grund);
+      throw Object.assign(verloren(grund), { frist: codes.includes('TimeoutError') });
+    }
+    if (res.status === 401 || res.status === 403) {
+      remoteAbgelehnt.set(remoteSchluessel(ziel.token, ziel.instanzId), Date.now() + REMOTE_SPERRE_MS);
+      throw new RemoteNichtNutzbar(`remote MCP answered ${res.status}`, res.status);
+    }
+    if (!res.ok) {
+      const grund = `remote MCP answered ${res.status}`;
+      // Unter 500 und bei einer Abweisung vor der Arbeit ist nichts gelaufen.
+      if (res.status < 500 || sicherNichtAusgefuehrt(res)) throw new RemoteNichtNutzbar(grund, res.status);
+      throw verloren(grund);
+    }
+    const rumpf = await res.text().catch(() => null);
+    if (rumpf === null) throw verloren('the connection broke before the remote MCP answer was complete');
+    const antwort = leseJsonRpcAntwort(rumpf, res.headers.get('content-type') ?? '', id);
+    if (!antwort) throw verloren('remote MCP sent no readable answer');
+    // Der Server geht neu und beendete den laufenden Aufruf (remote-strom.ts, NEUSTART_TEXT).
+    if (antwort.error?.code === -32000) throw verloren(`remote MCP error -32000: ${antwort.error.message ?? ''}`.trim());
+    return antwort;
+  };
+
+  let antwort: JsonRpcAntwort;
   try {
-    res = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${ziel.token}`,
-        'X-Cachly-Instance': ziel.instanzId,
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: argumente } }),
-      signal: AbortSignal.timeout(ziel.timeoutMs ?? 30_000),
-    });
+    antwort = await einmal();
   } catch (err) {
-    throw new RemoteNichtNutzbar(`remote MCP unreachable: ${(err as Error).message ?? String(err)}`);
+    // Riss die Verbindung mitten in einem lesenden Aufruf (Ausrollen, Proxy), genuegt
+    // ein neuer Anlauf. Nach einer Zeitgrenze nicht: das verdoppelte nur das Warten.
+    const e = err as RemoteNichtNutzbar & { frist?: boolean };
+    if (!wiederholbar || !(e instanceof RemoteNichtNutzbar) || e.status !== undefined || e.frist) throw err;
+    await warte(PAUSEN_MS[0]);
+    antwort = await einmal();
   }
-  if (res.status === 401 || res.status === 403) {
-    remoteAbgelehnt.set(remoteSchluessel(ziel.token, ziel.instanzId), Date.now() + REMOTE_SPERRE_MS);
-    throw new RemoteNichtNutzbar(`remote MCP answered ${res.status}`, res.status);
-  }
-  const rumpf = await res.text().catch(() => '');
-  if (!res.ok) throw new RemoteNichtNutzbar(`remote MCP answered ${res.status}`, res.status);
-  const antwort = leseJsonRpcAntwort(rumpf, res.headers.get('content-type') ?? '', id);
-  if (!antwort) throw new RemoteNichtNutzbar('remote MCP sent no readable answer');
   if (antwort.error) {
     throw new RemoteNichtNutzbar(`remote MCP error ${antwort.error.code ?? ''}: ${antwort.error.message ?? ''}`.trim());
   }
@@ -493,7 +609,9 @@ export class RestFehler extends Error {
 
 async function rest<T>(ziel: HttpsZiel, methode: 'GET' | 'POST', pfad: string, body?: unknown): Promise<T> {
   const fetchFn = ziel.fetchFn ?? fetch;
-  const res = await fetchFn(`${ziel.apiUrl}/api/v1/instances/${encodeURIComponent(ziel.instanzId)}${pfad}`, {
+  // POST /recall liest nur, auch wenn es ein POST ist.
+  const wiederholbar = methode === 'GET' || pfad === '/recall';
+  const res = await holeMitGeduld(() => fetchFn(`${ziel.apiUrl}/api/v1/instances/${encodeURIComponent(ziel.instanzId)}${pfad}`, {
     method: methode,
     headers: {
       Authorization: `Bearer ${ziel.token}`,
@@ -501,7 +619,7 @@ async function rest<T>(ziel: HttpsZiel, methode: 'GET' | 'POST', pfad: string, b
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(ziel.timeoutMs ?? 15_000),
-  });
+  }), wiederholbar, ziel.warte ?? warteStandard);
   const rumpf = await res.text().catch(() => '');
   if (!res.ok) {
     let meldung = rumpf.slice(0, 300);
@@ -697,6 +815,9 @@ export async function rufeRestFallback(
  * Ein Werkzeugfehler von Kanal A (isError in der Antwort) ist eine echte
  * Antwort und wird nicht ueber Kanal B wiederholt. Nur wenn Kanal A gar nicht
  * nutzbar ist (Netz, 401, 5xx, Protokollfehler), kommt Kanal B dran.
+ *
+ * Ausnahme: ein Schreibaufruf, dessen Antwort verloren ging (RemoteUngewiss).
+ * Bis 0.14.78 lief er still noch einmal ueber REST und speicherte doppelt.
  */
 export async function fuehreUeberHttpsAus(
   name: string,
@@ -709,6 +830,9 @@ export async function fuehreUeberHttpsAus(
     try {
       return await rufeRemoteMcp(einstellung.remoteMcpUrl, name, args, ziel);
     } catch (err) {
+      if (err instanceof RemoteUngewiss) {
+        return { text: ungewissText(name, err.message), isError: true, kanal: 'remote-mcp' };
+      }
       if (!(err instanceof RemoteNichtNutzbar)) throw err;
       remoteGrund = err.message;
     }
@@ -728,6 +852,9 @@ export async function fuehreUeberHttpsAus(
   } catch (err) {
     const status = err instanceof RestFehler ? err.status : 0;
     const warum = (err as Error).message ?? String(err);
+    if (!istWiederholbar(name) && (status === 0 || status >= 500) && status !== 503 && !nieAngekommen(ursachenCodes(err))) {
+      return { text: ungewissText(name, `REST API: ${warum}`), isError: true, kanal: 'rest' };
+    }
     return {
       text:
         `cachly could not run "${name}" over HTTPS :443. ` +

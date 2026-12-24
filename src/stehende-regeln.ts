@@ -18,6 +18,7 @@
  * Der Block steht im normalen Briefing, also im Datenrahmen <cachly-memory>,
  * nie im vertrauten Block der Firmenregeln (firmenregeln.ts).
  */
+import { textListe } from './text-liste.js';
 
 /** Hoechstens so viele Regeln stehen im Briefing. */
 export const REGEL_MAX = 8;
@@ -54,7 +55,7 @@ export function istRegelSchluessel(key: string): boolean {
 /** Ist diese Lektion eine Arbeitsregel? */
 export function istRegelLektion(l: RegelLektion): boolean {
   if (REGEL_ANFANG.test(l.topic)) return true;
-  return (l.tags ?? []).some((t) => REGEL_TAGS.has(String(t).toLowerCase()));
+  return textListe(l.tags).some((t) => REGEL_TAGS.has(String(t).toLowerCase()));
 }
 
 /**

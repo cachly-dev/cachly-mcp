@@ -5,10 +5,11 @@
  * Eigenes Modul, weil der MCP-Server sie auch schreibt (trageInBestandEin) und
  * dafuer nicht den ganzen Hook-Code laden soll. einblendung.ts zieht Leser,
  * Sinnweg und Regeln nach; der Server misst seine Startzeit (startprobe).
- * Nur node:-Module hier.
+ * Nur node:-Module hier (und platten-ablage.ts, fuer die dasselbe gilt).
  */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import type { EinblendLektion } from './einblendung-kern.js';
@@ -76,8 +77,7 @@ export function trageInBestandEin(instanceId: string, lektionen: EinblendLektion
   });
   lessons.push(...neu.values());
   try {
-    mkdirSync(dirname(pfad), { recursive: true });
-    writeFileSync(pfad, JSON.stringify({ at: alt.at, seit: alt.seit, lessons, ...(alt.vorab ? { vorab: alt.vorab } : {}) }), { mode: 0o600 });
+    schreibeGanz(pfad, JSON.stringify({ at: alt.at, seit: alt.seit, lessons, ...(alt.vorab ? { vorab: alt.vorab } : {}) }));
   } catch { return 0; }
   return anzahl;
 }

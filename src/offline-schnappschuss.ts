@@ -11,6 +11,7 @@
  * Jede Ausgabe beginnt mit dem Stand: ein alter Schnappschuss darf nie wie live aussehen.
  */
 import { readFileSync, readdirSync } from 'node:fs';
+import { textListe } from './text-liste.js';
 import { dirname, join, resolve } from 'node:path';
 
 import type { ExportLesson } from './brain-export.js';
@@ -149,7 +150,7 @@ function zeigeTreffer(l: SchnappschussLektion, nr: number, log: (z: string) => v
   log(`${nr}. ${kurz(l.topic, 200)}${kopf ? `  (${kurz(kopf, 100)})` : ''}`);
   if (l.what_worked) log(`   ${kurz(l.what_worked)}`);
   if (l.what_failed) log(`   Did not work: ${kurz(l.what_failed)}`);
-  for (const c of (l.commands ?? []).slice(0, 3)) log(`   $ ${kurz(c, 200)}`);
+  for (const c of textListe(l.commands).slice(0, 3)) log(`   $ ${kurz(c, 200)}`);
   if (l.file_paths?.length) log(`   Files: ${l.file_paths.slice(0, 5).map((p) => kurz(p, 120)).join(', ')}`);
   log('');
 }

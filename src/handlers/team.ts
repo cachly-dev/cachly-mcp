@@ -1,4 +1,5 @@
 import { merkeVorfassung } from '../vorfassungen.js';
+import { textListe } from '../text-liste.js';
 import { readFileSync } from 'node:fs';
 import { bauabdruck, formatiereBauabdruck } from '../bauabdruck.js';
 import { beurteileSpeicher, zahlAusInfo } from '../speicherlage.js';
@@ -453,7 +454,7 @@ export async function handleTeamTool(
         const fileMatches = changed_files.some(f => {
           const fname = f.split('/').pop()?.replace(/\.[^.]+$/, '').toLowerCase() ?? '';
           return topicWords.some(w => w.length > 3 && fname.includes(w))
-            || (lesson.file_paths ?? []).some(lf => f.includes(lf) || lf.includes(f));
+            || textListe(lesson.file_paths).some(lf => f.includes(lf) || lf.includes(f));
         });
         if (fileMatches) {
           const emoji = lesson.outcome === 'success' ? '✅' : '⚠️';
@@ -722,7 +723,7 @@ export async function handleTeamTool(
         const t = topic.toLowerCase();
         lessons = lessons.filter(l =>
           l.topic.toLowerCase().includes(t) ||
-          (l.tags ?? []).some((tag: string) => tag.toLowerCase().includes(t))
+          textListe(l.tags).some((tag: string) => tag.toLowerCase().includes(t))
         );
       }
       if (author) {
@@ -1016,7 +1017,7 @@ export async function handleTeamTool(
         // "pool" intend the same concept even when their topics differ. Prefer a
         // shared, intentional tag over a topic-derived token. Alphabetically-first
         // significant tag keeps the choice deterministic across authors.
-        const sigTags = (l.tags ?? [])
+        const sigTags = textListe(l.tags)
           .map(t => t.toLowerCase().trim())
           .filter(t => t.length > 3 && !STOP.has(t))
           .sort();

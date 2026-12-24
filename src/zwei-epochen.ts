@@ -29,6 +29,7 @@
  */
 import type { Transport, TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage, MessageExtraInfo } from '@modelcontextprotocol/sdk/types.js';
+import { pruefeRahmen } from './rahmen-pruefung.js';
 
 // ── Namen und Nummern aus der Spezifikation ──────────────────────────────────
 
@@ -466,6 +467,9 @@ export async function bedieneNeueHttpAnfrage(eingabe: {
     return json(400, fehlerAntwort(null, UNGUELTIGE_ANFRAGE, 'Bad Request: the request body is not a JSON-RPC request or notification'));
   }
   const id = typeof rumpf.id === 'string' || typeof rumpf.id === 'number' ? rumpf.id : null;
+  // Was das SDK nicht als Nachricht erkennt, verwirft es still: die Anfrage hinge offen.
+  const rahmen = pruefeRahmen(rumpf);
+  if (rahmen.art === 'ablehnen') return json(400, rahmen.antwort);
   if (!hatVersionsAngabe(rumpf.params)) {
     return json(400, fehlerAntwort(id, UNGUELTIGE_PARAMETER,
       `Invalid params: the MCP-Protocol-Version header names protocol revision ${versionsKopf}, but the request is missing the required per-request envelope key(s): ${META_VERSION}`,

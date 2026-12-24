@@ -56,7 +56,8 @@ const _isMain = process.argv[1] != null &&
  */
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StdioTransport } from './stdio-transport.js';
+import { argumenteAusText, doppelteId, leseJson, pruefeRahmen, zieheGerade } from './rahmen-pruefung.js';
 import { normalisiereAccept, setzeAccept } from './http-accept.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mitFrist, recallFrist, fristText, speicherKnapp } from './speicher-wache.js';
@@ -1438,7 +1439,7 @@ import { merkeWerkzeugAufruf, starteBrandWachhund } from './brand-wachhund.js';
 import { sichtbareWerkzeuge, VERTEILER } from './werkzeug-auswahl.js';
 import { HINWEISE, mitHinweisen } from './werkzeug-hinweise.js';
 import { mitRemoteBeschreibungen, REMOTE_ANWEISUNGEN } from './remote-beschreibungen.js';
-import { fehlendePflichtfelder } from './pflichtfelder.js';
+import { bringeInForm, fehlendePflichtfelder, type WerkzeugSchema } from './pflichtfelder.js';
 import { planeSkills, wendeSkillsAn, planePromptSkills, wendePromptSkillsAn, holeFreigegebeneSkills, doppelteSkillOrdner } from './skills-sync.js';
 import { installOpencodeMcp, opencodeDa, opencodeSchnipsel, OPENCODE_DATEIEN } from './opencode.js';
 import { installOpencodePlugin } from './opencode-plugin.js';
@@ -2934,7 +2935,10 @@ const fuehreWerkzeugAus = async (
       };
     }
     name = innen;
-    args = (p.arguments ?? {}) as Record<string, unknown>;
+    args = argumenteAusText(p.arguments ?? {});
+  }
+  if (args !== undefined && args !== null && (typeof args !== 'object' || Array.isArray(args))) {
+    return { content: [{ type: 'text', text: `⚠️ ${name}: "arguments" must be an object with the fields of the tool. Nothing was done.` }], isError: true };
   }
 
   // ── HTTP-Modus (Remote-MCP): Zugang, Freigabe, Argumente ───────────────
@@ -2956,11 +2960,17 @@ const fuehreWerkzeugAus = async (
   // Fehlende Pflichtfelder vor jedem Handler abfangen (ki-03, 04.11.2026): sonst
   // kam "Cannot read properties of undefined" als Protokollfehler zurueck.
   // Drei Werkzeuge pruefen selbst und akzeptieren auch deutsche Feldnamen.
+  const spec = (TOOLS as unknown as { name: string; inputSchema?: WerkzeugSchema }[]).find((w) => w.name === name);
   if (!['learn_from_attempts', 'smart_recall', 'recall_feedback'].includes(name)) {
-    const spec = (TOOLS as unknown as { name: string; inputSchema?: Parameters<typeof fehlendePflichtfelder>[1] }[])
-      .find((w) => w.name === name);
     const problem = spec ? fehlendePflichtfelder(name, spec.inputSchema, (args ?? {}) as Record<string, unknown>) : null;
     if (problem) return { content: [{ type: 'text', text: problem }], isError: true };
+  }
+  // Falsche Typen vor jedem Handler: `tags: "ops"` stand sonst so im Brain, und
+  // session_start scheiterte danach fuer das ganze Team (bringeInForm).
+  if (spec) {
+    const geformt = bringeInForm(name, spec.inputSchema, (args ?? {}) as Record<string, unknown>);
+    if ('fehler' in geformt) return { content: [{ type: 'text', text: geformt.fehler }], isError: true };
+    args = geformt.args;
   }
 
   // Auto-start brain session on first tool call that has an instance_id.
@@ -3073,18 +3083,24 @@ const fuehreWerkzeugAus = async (
       };
     }
     const results: { step: number; tool: string; ok: boolean; output: string }[] = [];
+    // Alle Schritte pruefen, bevor der erste laeuft: sonst war Schritt 1 schon
+    // gespeichert, und die Antwort nannte nur den Fehler in Schritt 2.
+    const falsch = steps.findIndex((s) => {
+      const t = (s as { tool?: unknown } | null)?.tool;
+      return typeof t !== 'string' || !t || t === VERTEILER;
+    });
+    if (falsch >= 0) {
+      return {
+        content: [{ type: 'text', text: `cachly_tool step ${falsch + 1} needs a valid non-dispatcher "tool" name. No step was run.` }],
+        isError: true,
+      };
+    }
     for (let i = 0; i < steps.length; i++) {
-      const s = steps[i] as { tool?: unknown; arguments?: unknown; describe?: unknown } | null;
-      const toolName = s && typeof s.tool === 'string' ? s.tool : '';
-      if (!toolName || toolName === VERTEILER) {
-        return {
-          content: [{ type: 'text', text: `cachly_tool step ${i + 1} needs a valid non-dispatcher "tool" name.` }],
-          isError: true,
-        };
-      }
-      const res = s?.describe === true
+      const s = steps[i] as { tool: string; arguments?: unknown; describe?: unknown };
+      const toolName = s.tool;
+      const res = s.describe === true
         ? await executeSingleTool(VERTEILER, { tool: toolName, describe: true })
-        : await executeSingleTool(toolName, s?.arguments ?? {});
+        : await executeSingleTool(toolName, argumenteAusText(s.arguments ?? {}));
       const outText = res.content.map((c) => c.text).join('\n');
       results.push({ step: i + 1, tool: toolName, ok: res.isError !== true, output: outText });
     }
@@ -7573,7 +7589,7 @@ if (httpPort) {
               return rumpfFehler(res, 413, -32600, 'Request too large');
             }
             try {
-              rumpf = JSON.parse(roh);
+              rumpf = zieheGerade(leseJson(roh));
             } catch {
               return rumpfFehler(res, 400, -32700, 'Parse error: Invalid JSON');
             }
@@ -7614,13 +7630,27 @@ if (httpPort) {
             const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
             if (roh === undefined) return rumpfFehler(res, 413, -32600, 'Request too large');
             try {
-              gelesen = JSON.parse(roh);
+              gelesen = leseJson(roh);
             } catch {
               return rumpfFehler(res, 400, -32700, 'Parse error: Invalid JSON');
             }
             // Ein Stapel startet alle Aufrufe zugleich; 4 MB fassen Zehntausende.
             if (Array.isArray(gelesen) && gelesen.length > MAX_STAPEL) {
               return rumpfFehler(res, 400, -32600, `Batch too large (at most ${MAX_STAPEL} messages)`);
+            }
+            if (Array.isArray(gelesen)) {
+              // Das SDK fuehrt die Antworten nach ID: von zwei gleichen kaeme nur eine an.
+              const doppelt = doppelteId(gelesen);
+              if (doppelt !== undefined) return rumpfFehler(res, 400, -32600, `Invalid Request: the id ${JSON.stringify(doppelt)} appears twice in one batch`);
+              gelesen = gelesen.map(zieheGerade);
+            } else {
+              const rahmen = pruefeRahmen(gelesen);
+              if (rahmen.art === 'ablehnen') {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(rahmen.antwort));
+                return;
+              }
+              if (rahmen.art === 'gut') gelesen = rahmen.nachricht;
             }
           }
           // JEDE Anfrage bekommt einen eigenen Server samt Transport.
@@ -7692,7 +7722,7 @@ if (httpPort) {
   // Beide Protokoll-Epochen auf einer Leitung (zwei-epochen.ts): alte
   // Nachrichten gehen unveraendert an das SDK, neue (2026-07-28) werden
   // erkannt, server/discover beantwortet und die Antworten nachgestempelt.
-  const transport = new ZweiEpochenTransport(new StdioServerTransport(), EPOCHEN);
+  const transport = new ZweiEpochenTransport(new StdioTransport(), EPOCHEN);
   zeitpunkt('start: Module geladen, stdio verbinden');
   await server.connect(transport);
 

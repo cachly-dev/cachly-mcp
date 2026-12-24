@@ -34,7 +34,8 @@
 // Terminal von Cursor gestartet, koennte sie erben.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
+import { readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HookPayload } from './ambient-cli.js';
@@ -161,9 +162,8 @@ export function ablegen(pfad: string, generationId: string | undefined, kontext:
     rmSync(pfad, { force: true });
     return;
   }
-  mkdirSync(join(pfad, '..'), { recursive: true });
   const ablage: Ablage = { generation_id: generationId ?? null, kontext, at: Date.now() };
-  writeFileSync(pfad, JSON.stringify(ablage), 'utf8');
+  schreibeGanz(pfad, JSON.stringify(ablage));
 }
 
 function lies(pfad: string): Ablage | null {

@@ -1,4 +1,5 @@
 import { uebertrageAusgang } from '../selbstbewertung.js';
+import { textListe } from '../text-liste.js';
 import { BESTAND_SCAN_SCHRITT } from '../scan-schritt.js';
 import { werteMitKopie, LEKTIONS_KOPIE } from '../plattenkopie.js';
 import { merkeVorfassung } from '../vorfassungen.js';
@@ -2993,9 +2994,9 @@ async function handleBrainToolInner(
           lesson.what_worked ? `**What worked:** ${lesson.what_worked}` : '',
           lesson.what_failed ? `**What failed (avoid this):** ${lesson.what_failed}` : '',
           lesson.context ? `**Context:** ${lesson.context}` : '',
-          (lesson.file_paths ?? []).length > 0 ? `**Files:** ${(lesson.file_paths ?? []).map((f: string) => `\`${f}\``).join(', ')}` : '',
-          (lesson.commands ?? []).length > 0 ? `**Commands:** ${(lesson.commands ?? []).map((c: string) => `\`${c}\``).join(', ')}` : '',
-          (lesson.tags ?? []).length > 0 ? `**Tags:** ${(lesson.tags ?? []).map((t: string) => `#${t}`).join(' ')}` : '',
+          textListe(lesson.file_paths).length > 0 ? `**Files:** ${textListe(lesson.file_paths).map((f: string) => `\`${f}\``).join(', ')}` : '',
+          textListe(lesson.commands).length > 0 ? `**Commands:** ${textListe(lesson.commands).map((c: string) => `\`${c}\``).join(', ')}` : '',
+          textListe(lesson.tags).length > 0 ? `**Tags:** ${textListe(lesson.tags).map((t: string) => `#${t}`).join(' ')}` : '',
           nachtragBlock((lesson as { nachtraege?: unknown }).nachtraege),
           auditSummary,
         ].filter(l => l !== '').join('\n');
@@ -4935,7 +4936,7 @@ async function handleBrainToolInner(
         ? lessons.filter(l =>
             focusTerms.some(term =>
               l.topic.toLowerCase().includes(term) ||
-              (l.tags ?? []).some((t: string) => t.toLowerCase().includes(term))
+              textListe(l.tags).some((t: string) => t.toLowerCase().includes(term))
             )
           )
         : [];
@@ -5225,8 +5226,8 @@ async function handleBrainToolInner(
         const agoStr = ago < 60 ? `${ago}m ago` : ago < 1440 ? `${Math.round(ago / 60)}h ago` : `${Math.round(ago / 1440)}d ago`;
         lines.push(`📅 **Last session** (${agoStr}): ${notizVerdacht(lastSession) ? '⚠ withheld, flagged when saved as a possible instruction' : lastSession.summary}`);
         if (lastSession.duration_min) lines.push(`   Duration: ${lastSession.duration_min} min`);
-        if ((lastSession.files_changed ?? []).length > 0) {
-          lines.push(`   Files: ${(lastSession.files_changed ?? []).slice(0, 5).map((f: string) => `\`${f}\``).join(', ')}`);
+        if (textListe(lastSession.files_changed).length > 0) {
+          lines.push(`   Files: ${textListe(lastSession.files_changed).slice(0, 5).map((f: string) => `\`${f}\``).join(', ')}`);
         }
         lines.push('');
       }
@@ -5434,7 +5435,7 @@ async function handleBrainToolInner(
         let warnLabel = focus;
         let derived = false;
         if (warnTerms.length === 0 && lastSession) {
-          const fromFiles = deriveTermsFromFiles(lastSession.files_changed ?? []);
+          const fromFiles = deriveTermsFromFiles(textListe(lastSession.files_changed));
           const fromSummary = (lastSession.summary ?? '').toLowerCase()
             .replace(/[^a-z0-9\s:_-]/g, ' ').split(/\s+/).filter(t => t.length > 3 && !PATH_NOISE.has(t));
           warnTerms = [...new Set([...fromFiles, ...fromSummary])];
@@ -5449,7 +5450,7 @@ async function handleBrainToolInner(
             return warnTerms.some(term =>
               l.topic.toLowerCase().includes(term) ||
               topicCategory === term ||
-              (l.tags ?? []).some((t: string) => t.toLowerCase() === term),
+              textListe(l.tags).some((t: string) => t.toLowerCase() === term),
             );
           });
           if (dangerLessons.length >= 1) {
@@ -5741,7 +5742,7 @@ async function handleBrainToolInner(
       const scored = lessons.map(l => {
         // Keyword relevance: topic or tags contain focus words
         const inTopic = focusWords.filter(w => l.topic.toLowerCase().includes(w)).length;
-        const inTags  = focusWords.filter(w => (l.tags ?? []).some(t => t.toLowerCase().includes(w))).length;
+        const inTags  = focusWords.filter(w => textListe(l.tags).some(t => t.toLowerCase().includes(w))).length;
         const relevance = (inTopic * 2) + inTags;
 
         // Recall-count bonus (proven-ness, log-scaled, capped)
@@ -6576,7 +6577,7 @@ async function handleBrainToolInner(
               severity?: string; author?: string; visibility?: string; file_paths?: string[];
             }>(raw);
             if (!sichtbarFuer(ld, NIEMAND)) continue; // privat UND Gruppe (12.11.2026)
-            if (!(ld.file_paths ?? []).includes(fp)) continue;
+            if (!textListe(ld.file_paths).includes(fp)) continue;
             const topic = k.replace('cachly:lesson:best:', '');
             if (relatedLessons.some(l => l.includes(`\`${topic}\``))) continue;
             const emoji = ld.outcome === 'success' ? '✅' : ld.outcome === 'partial' ? '⚠️' : '❌';

@@ -38,7 +38,8 @@
  * laeuft ohne node_modules.
  */
 
-import { readFileSync, existsSync, writeFileSync, mkdirSync, statSync, appendFileSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, statSync, appendFileSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -229,7 +230,7 @@ export function vektorPfad(instanceId: string): string {
 
 function schreibeVektoren(instanceId: string, vektoren: Record<string, ExportVektor>): void {
   try {
-    writeFileSync(vektorPfad(instanceId), JSON.stringify({ at: Date.now(), vektoren }), { mode: 0o600 });
+    schreibeGanz(vektorPfad(instanceId), JSON.stringify({ at: Date.now(), vektoren }));
   } catch { /* bestes Bemuehen: ohne Datei nimmt der Hook den Wortweg */ }
 }
 
@@ -369,8 +370,7 @@ function schreibeBestand(pfad: string, lektionen: EinblendLektion[], art: Bestan
   else if (art === 'server' && alt?.vorab && jetzt - seit < JUNG_FENSTER_MS) vorab = alt.vorab;
   const lessons = art === 'server' && vorab ? ergaenzeUmVorab(lektionen, vorab) : lektionen;
   try {
-    mkdirSync(dirname(pfad), { recursive: true });
-    writeFileSync(pfad, JSON.stringify({ at: jetzt, seit, lessons, ...(vorab ? { vorab } : {}) }), { mode: 0o600 });
+    schreibeGanz(pfad, JSON.stringify({ at: jetzt, seit, lessons, ...(vorab ? { vorab } : {}) }));
   } catch { /* der Zwischenspeicher ist bestes Bemuehen, kein Muss */ }
   return lessons;
 }

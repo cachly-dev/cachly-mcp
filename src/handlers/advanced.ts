@@ -1,4 +1,5 @@
 import { VORFASSUNG_PRAEFIX } from '../vorfassungen.js';
+import { textListe } from '../text-liste.js';
 import type { Redis } from 'ioredis';
 import { ckgSlug } from '../ckg.js';
 import type { CKGEdge, CKGNode } from '../ckg.js';
@@ -443,7 +444,7 @@ export async function handleAdvancedTool(
           if (!l) continue;
           // Geschuetzte Lektionen nicht ueber die Textsuche herausgeben (dritter Lesepfad).
           if (!offenInSpur(l)) continue;
-          if (filterTags.length > 0 && !(l.tags ?? []).some((t: string) => filterTags.includes(t))) continue;
+          if (filterTags.length > 0 && !textListe(l.tags).some((t: string) => filterTags.includes(t))) continue;
           const haystack = [l.topic, l.what_failed ?? '', l.what_worked ?? '', l.context ?? '']
             .join(' ').toLowerCase();
           const score = tokens.reduce((s, t) => s + (haystack.includes(t) ? 1 : 0), 0);

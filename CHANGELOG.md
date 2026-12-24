@@ -9,6 +9,13 @@
 
 ## [Unreleased]
 
+- **Fix: one wrongly typed field no longer locks a whole team out of `session_start`.** Some AI clients send `tags: "ops"` instead of a list. The lesson was saved that way, the call reported an error, and from then on `session_start` failed for everyone on this Brain. Clear cases are now converted, the rest is refused before anything is saved, and Brains that already hold such a lesson work again.
+- **Fix: `dry_run: "true"` sent as text is a dry run.** It used to count as not set.
+- **Fix: every request gets an answer.** Broken JSON, batches, `params: null`, unknown extra fields or an id such as `1.5` were dropped silently, and the editor waited until its timeout. Harmless deviations are now accepted, everything else gets a JSON-RPC error with the id of the request. This applies to local servers and to `mcp.cachly.dev`.
+- **Fix: `cachly_tool` with `steps` checks all steps before it runs the first one.**
+- **Fix, HTTPS :443 fallback**: HTTP 429, 502 and 503 are retried after the pause the server asks for. If the connection breaks after a save was sent, the lesson is no longer sent a second time; the answer says that it may already be stored.
+- **Fix: several editor windows on one machine** no longer read half-written state files.
+- **Fix: the Git hook keeps file names with umlauts and commas**, and long commit subjects are no longer cut in the middle of a character. Run `init` once to update the hook.
 - **Fix: a shortened emoji no longer breaks the session.** Tool answers and hook output could end in half an emoji. The Claude API rejects such a request, and because the answer stays in the history, every following request failed too.
 - **Fix: dates in lessons.** On the 31st, "last month" named the current month. "every morning", "this morning" and "good morning" in German (`Morgen`) got tomorrow's date. `übermorgen` was never resolved.
 - **Fix: files with umlauts or other non-ASCII names.** `brain_from_git` stored them as `"\303\274ber.ts"`, and the warning "files of this lesson changed" never appeared for them.

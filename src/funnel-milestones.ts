@@ -8,9 +8,10 @@
 // process restarts. Best-effort: any filesystem problem degrades to the old
 // in-memory behaviour (the backend now dedupes too), never throws.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 export function defaultMilestonePath(): string {
   return join(homedir(), '.cachly', 'funnel-milestones.json');
@@ -40,8 +41,7 @@ export function markMilestoneSent(name: string, path: string = defaultMilestoneP
     const all = readAll(path);
     if (name in all) return;
     all[name] = new Date().toISOString();
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(all, null, 2) + '\n', 'utf-8');
+    schreibeGanz(path, JSON.stringify(all, null, 2) + '\n');
   } catch {
     /* best-effort — the server-side dedup is the safety net */
   }

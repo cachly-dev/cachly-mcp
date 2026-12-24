@@ -14,7 +14,8 @@
 //
 // Everything here is best-effort: a broken ledger must never break a hook.
 
-import { appendFile, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
+import { schreibeGanz } from './platten-ablage.js';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -117,9 +118,8 @@ export async function appendLedgerEntry(entry: LedgerEntry, path = defaultLedger
       const lines = text.split('\n').filter(Boolean);
       const kept = lines.slice(-KEEP_LINES_ON_ROTATE).join('\n') + '\n';
       // Write-then-rename so a crash mid-rotation never truncates to nothing.
-      const tmp = path + '.tmp';
-      await writeFile(tmp, kept, 'utf-8');
-      await rename(tmp, path);
+      // Je Prozess ein eigener Name: zwei Fenster teilten sich sonst eine Datei.
+      schreibeGanz(path, kept);
     }
   } catch {
     // Ledger is telemetry — never let it break a hook or a commit.

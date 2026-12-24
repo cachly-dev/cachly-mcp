@@ -98,3 +98,89 @@ export function fehlendePflichtfelder(
   if (probleme.length === 0) return null;
   return `⚠️ ${werkzeug}: ${probleme.join(', ')}. Nothing was done. Call cachly_tool(tool="${werkzeug}", describe=true) to see the fields.`;
 }
+
+export interface FeldSchema { type?: string; items?: { type?: string } }
+export interface WerkzeugSchema { properties?: Record<string, FeldSchema>; required?: readonly string[] }
+
+type Geformt = { wert: unknown } | { soll: string };
+
+const alsText = (x: unknown): string | null =>
+  typeof x === 'string' ? x : typeof x === 'number' || typeof x === 'boolean' ? String(x) : null;
+
+function alsTextListe(wert: unknown): string[] | null {
+  let roh = wert;
+  if (typeof roh === 'string') {
+    if (roh.trim() === '') return [];
+    if (roh.trim().startsWith('[')) {
+      try { roh = JSON.parse(roh); } catch { /* ein Text, der mit [ anfaengt */ }
+    }
+  }
+  const liste = Array.isArray(roh) ? roh : [roh];
+  const texte = liste.map(alsText);
+  return texte.includes(null) ? null : (texte as string[]);
+}
+
+function formeFeld(wert: unknown, s: FeldSchema): Geformt {
+  switch (s.type) {
+    case 'array': {
+      if (s.items?.type === 'string') {
+        const liste = alsTextListe(wert);
+        return liste ? { wert: liste } : { soll: 'a list of texts' };
+      }
+      return Array.isArray(wert) ? { wert } : { soll: 'a list' };
+    }
+    case 'string': {
+      const text = alsText(wert);
+      return text === null ? { soll: 'text' } : { wert: text };
+    }
+    case 'number':
+    case 'integer': {
+      const zahl = typeof wert === 'string' && wert.trim() !== '' ? Number(wert) : wert;
+      return typeof zahl === 'number' && Number.isFinite(zahl) ? { wert: zahl } : { soll: 'a number' };
+    }
+    case 'boolean': {
+      if (typeof wert === 'boolean') return { wert };
+      const t = typeof wert === 'string' ? wert.trim().toLowerCase() : '';
+      return t === 'true' || t === 'false' ? { wert: t === 'true' } : { soll: 'true or false' };
+    }
+    case 'object':
+      return typeof wert === 'object' && !Array.isArray(wert) ? { wert } : { soll: 'an object' };
+    default:
+      return { wert };
+  }
+}
+
+/**
+ * Bringt die Felder eines Aufrufs auf die Typen aus dem Schema des Werkzeugs,
+ * oder lehnt ihn ab, BEVOR ein Handler etwas schreibt.
+ *
+ * Anlass (Fuzzing, 24.12.2026): KI-Clients schicken `tags: "ops"` statt
+ * `["ops"]` und `null` fuer weggelassene Felder. learn_from_attempts speicherte
+ * das so, stuerzte danach beim Antworten ab (der Client wiederholte), und die
+ * gespeicherte Lektion liess session_start bei jedem im Team scheitern. Und
+ * `dry_run: "true"` zaehlte als "nicht gesetzt".
+ *
+ * Eindeutiges wird umgeformt, `null` gilt als weggelassen, der Rest ist ein
+ * klarer Satz. Felder, die das Schema nicht kennt, bleiben unberuehrt.
+ */
+export function bringeInForm(
+  werkzeug: string,
+  schema: WerkzeugSchema | undefined,
+  args: Record<string, unknown>,
+): { args: Record<string, unknown> } | { fehler: string } {
+  const props = schema?.properties ?? {};
+  const sauber: Record<string, unknown> = { ...args };
+  const probleme: string[] = [];
+  for (const [feld, wert] of Object.entries(args)) {
+    if (!Object.hasOwn(props, feld)) continue;
+    if (wert === null || wert === undefined) { delete sauber[feld]; continue; }
+    const s = props[feld];
+    // Ein leerer Text in einem Zahlen- oder Ja/Nein-Feld heisst "nicht angegeben".
+    if (wert === '' && (s.type === 'number' || s.type === 'integer' || s.type === 'boolean')) { delete sauber[feld]; continue; }
+    const f = formeFeld(wert, s);
+    if ('soll' in f) probleme.push(`\`${feld}\` must be ${f.soll}`);
+    else sauber[feld] = f.wert;
+  }
+  if (probleme.length === 0) return { args: sauber };
+  return { fehler: `⚠️ ${werkzeug}: ${probleme.join(', ')}. Nothing was done. Call cachly_tool(tool="${werkzeug}", describe=true) to see the fields.` };
+}

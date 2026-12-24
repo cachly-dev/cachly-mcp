@@ -39,9 +39,10 @@
 // Danach müsste das Verhältnis von `premium_taste_used` zu `premium_gate_hit`
 // zeigen, ob aus Erleben Interesse wird.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { schreibeGanz } from './platten-ablage.js';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 /** So oft darf jedes gesperrte Werkzeug auf der Gratis-Stufe echt laufen. */
 export const KOSTPROBEN_JE_WERKZEUG = 3;
@@ -102,8 +103,7 @@ export function kostprobeVerbrauchen(werkzeug: string, path: string = defaultKos
   const neu = (alle[werkzeug] ?? 0) + 1;
   try {
     alle[werkzeug] = neu;
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(alle, null, 2) + '\n', 'utf-8');
+    schreibeGanz(path, JSON.stringify(alle, null, 2) + '\n');
   } catch {
     /* nie werfen */
   }

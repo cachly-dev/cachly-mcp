@@ -32,8 +32,13 @@ import { gitLesen, instanzIdFuerSkript } from './git-ohne-shell.js';
  * commit" meldete. v4 startet npm's npx-cli.js mit dem laufenden node selbst —
  * ohne Shell, auf allen Systemen gleich, das JSON bleibt EIN Argument.
  * Dieselbe Loesung wie im JetBrains-Plugin (CachlyInstructionWriter.kt).
+ *
+ * v5 (24.12.2026): `src/Müller.ts` kam als `"src/M\303\274ller.ts"` ins Brain
+ * (core.quotePath), ein Komma im Dateinamen zerlegte ihn in zwei, und `cut`
+ * schnitt lange Betreffzeilen auf Linux mitten im Umlaut ab (es zaehlt Bytes).
+ * Jetzt: Pfade roh und je Zeile einer, die Nachricht kuerzt node nach Zeichen.
  */
-export const CLS_HOOK_VERSION = 'v4';
+export const CLS_HOOK_VERSION = 'v5';
 
 /**
  * Matches any previously-installed cachly CLS block (from its marker comment
@@ -135,8 +140,8 @@ export const CLS_NODE_PROGRAM =
   "try{" +
   "var cp=require('child_process'),pa=require('path'),fs=require('fs');" +
   "var p={instance_id:process.env.CACHLY_BRAIN_INSTANCE_ID,source:'git_commit'," +
-  "payload:{message:process.env.CLS_MSG||'',sha:process.env.CLS_SHA||''," +
-  "files:(process.env.CLS_FILES||'').split(',').filter(Boolean)}};" +
+  "payload:{message:Array.from(process.env.CLS_MSG||'').slice(0,200).join(''),sha:process.env.CLS_SHA||''," +
+  "files:(process.env.CLS_FILES||'').split(String.fromCharCode(10)).filter(Boolean)}};" +
   "var a=['-y','@cachly-dev/mcp-server@latest','cls-ingest',JSON.stringify(p)];" +
   "var o={stdio:'ignore',timeout:30000};" +
   "var d=pa.dirname(process.execPath);" +
@@ -164,8 +169,8 @@ export function buildClsPostCommitHook(instanceId: string, _apiKey?: string): st
     `export CACHLY_BRAIN_INSTANCE_ID="${instanceId}"`,
     `CLS_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")`,
     // No `tr`/quote-mangling — the message is passed verbatim via env.
-    `CLS_MSG=$(git log -1 --pretty=%B 2>/dev/null | head -1 | cut -c1-200)`,
-    `CLS_FILES=$(git diff-tree --no-commit-id -r --name-only HEAD 2>/dev/null | tr '\\n' ',' | sed 's/,$//')`,
+    `CLS_MSG=$(git log -1 --pretty=%B 2>/dev/null | head -1 | cut -c1-1000)`,
+    `CLS_FILES=$(git -c core.quotePath=false diff-tree --no-commit-id -r --name-only HEAD 2>/dev/null | head -n 300)`,
     `export CLS_SHA CLS_MSG CLS_FILES`,
     `node -e "${CLS_NODE_PROGRAM}" 2>/dev/null &`,
     `exit 0`,

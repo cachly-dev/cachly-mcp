@@ -22,6 +22,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { textListe } from './text-liste.js';
 
 export interface RegelLektion {
   topic: string;
@@ -62,8 +63,8 @@ export function aktiveRegelnZeilen(lektionen: readonly RegelLektion[]): string[]
     zeilen.push(`  🔴 \`${r.topic}\`${text ? ` — ${einrueckung(text, '     ')}` : ''}`);
     const warnung = String(r.what_failed ?? '').trim();
     if (warnung) zeilen.push(`     ⚠️ ${einrueckung(warnung, '        ')}`);
-    for (const c of r.commands ?? []) if (String(c).trim()) zeilen.push(`     ⌘ ${String(c).trim()}`);
-    for (const p of r.file_paths ?? []) if (String(p).trim()) zeilen.push(`     ▸ ${String(p).trim()}`);
+    for (const c of textListe(r.commands)) if (String(c).trim()) zeilen.push(`     ⌘ ${String(c).trim()}`);
+    for (const p of textListe(r.file_paths)) if (String(p).trim()) zeilen.push(`     ▸ ${String(p).trim()}`);
   }
   zeilen.push('');
   return zeilen;

@@ -19,6 +19,7 @@
  * wird zu EINER Datei ohne node_modules gebuendelt.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { schreibeGanz } from './platten-ablage.js';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -115,9 +116,8 @@ function schreibePlatte(instanceId: string, stand: RegelStand): void {
       if (existsSync(datei)) unlinkSync(datei);
       return;
     }
-    mkdirSync(ordner(), { recursive: true });
     const { rules, block, count, hash, updated_at } = stand;
-    writeFileSync(datei, JSON.stringify({ v: 1, at: Date.now(), stand: { rules, block, count, hash, updated_at } }), 'utf8');
+    schreibeGanz(datei, JSON.stringify({ v: 1, at: Date.now(), stand: { rules, block, count, hash, updated_at } }));
   } catch { /* die Platte ist nur ein Rueckfall */ }
 }
 
