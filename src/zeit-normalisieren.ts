@@ -120,7 +120,9 @@ const MUSTER: { re: RegExp; angabe: (jetzt: Date, m: RegExpMatchArray) => string
   // Nur der Tag nach heute, nicht die Tageszeit: "heute Morgen", "jeden Morgen",
   // "Montag morgen" bekamen das Datum von morgen. Gross nur am Satzanfang.
   {
-    re: new RegExp(String.raw`(?<!\b(?:${VOR_TAGESZEIT})\s+)(?:\bmorgen|(?<=^|[.!?:]\s+|\n\s*)Morgen)\b`, 'gu'),
+    // Erst das Wort, dann der Blick zurueck: umgekehrt lief er an jeder Stelle eines
+    // langen Leerraums, 100 KB davon hielten den Prozess ueber eine Minute an (Audit 12/2026).
+    re: new RegExp(String.raw`(?=[Mm]orgen\b)(?<!\b(?:${VOR_TAGESZEIT})\s+)(?:\bmorgen|(?<=^|[.!?:]\s+|\n\s*)Morgen)\b`, 'gu'),
     angabe: (j) => tag(tageVor(j, -1)),
   },
   { re: /\bheute\b/gi, angabe: (j) => tag(j) },
@@ -194,24 +196,26 @@ const ANGABEN = new RegExp(ANGABE, 'g');
  * Das ist dieselbe Regel wie „ergänzen, nie ersetzen", eine Ebene tiefer:
  * fremde Worte bleiben fremde Worte.
  */
-function tabuBereiche(text: string): [number, number][] {
-  const bereiche: [number, number][] = [];
-  for (const re of [
-    /```[\s\S]*?```/g,        // Code-Block
-    /`[^`\n]*`/g,             // Code im Fliesstext
-    /"[^"\n]*"/g,             // gerade Anführungszeichen
-    /„[^“\n]*“/g,             // deutsche: unten, oben
-    /«[^»\n]*»/g,             // Guillemets
-  ]) {
-    for (const m of text.matchAll(re)) {
-      if (m.index !== undefined) bereiche.push([m.index, m.index + m[0].length]);
+function tabuStellen(text: string): Uint8Array {
+  // Ein Feld je Zeichen statt einer Liste von Bereichen: die Liste wurde fuer jeden
+  // Treffer ganz durchlaufen, also quadratisch (Audit 12/2026).
+  const tabu = new Uint8Array(text.length);
+  for (const m of text.matchAll(/```[\s\S]*?```/g)) tabu.fill(1, m.index, m.index + m[0].length); // Code-Block
+  // Code im Fliesstext, gerade und deutsche Anführungszeichen, Guillemets: je innerhalb einer Zeile.
+  for (const [auf, zu] of ['``', '""', '„“', '«»']) {
+    for (let a = text.indexOf(auf); a >= 0;) {
+      let e = a + 1;
+      while (e < text.length && text[e] !== zu && text[e] !== '\n') e++;
+      // Ohne Schluss auf dieser Zeile hat auch jedes weitere Zeichen davor keinen.
+      if (text[e] === zu) tabu.fill(1, a, ++e);
+      a = text.indexOf(auf, e);
     }
   }
-  return bereiche;
+  return tabu;
 }
 
-const istImTabu = (bereiche: [number, number][], von: number, bis: number): boolean =>
-  bereiche.some(([a, b]) => von < b && bis > a);
+const istBelegt = (stellen: Uint8Array, von: number, bis: number): boolean =>
+  stellen.subarray(von, bis).includes(1);
 
 /**
  * Haengt hinter jede eindeutige relative Zeitangabe das gemeinte Datum in
@@ -223,35 +227,38 @@ const istImTabu = (bereiche: [number, number][], von: number, bis: number): bool
  */
 export function normalisiereZeit(text: string, jetzt: Date): string {
   if (!text) return text;
-  const tabu = tabuBereiche(text);
-  // Alle Treffer sammeln, dann VON HINTEN einsetzen — sonst verschieben die
-  // ersten Einfuegungen die Fundstellen aller spaeteren.
+  // Tabu-Bereiche, dazu jede Stelle, die ein laengeres Muster schon hat.
+  const belegt = tabuStellen(text);
+  // Alle Treffer sammeln, dann in EINEM Durchgang einsetzen — sonst verschieben
+  // die ersten Einfuegungen die Fundstellen aller spaeteren.
   const funde: { ende: number; angabe: string }[] = [];
-  const belegt: [number, number][] = [];
   for (const { re, angabe } of MUSTER) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
       const von = m.index;
       if (von === undefined) continue;
       const bis = von + m[0].length;
-      if (istImTabu(tabu, von, bis)) continue;
-      // Ein laengeres Muster hat diese Stelle schon: "letzte Woche" gewinnt
-      // gegen ein spaeteres, kuerzeres Muster an derselben Stelle.
-      if (istImTabu(belegt, von, bis)) continue;
+      // Code, Zitat, oder ein laengeres Muster hat diese Stelle schon: "letzte
+      // Woche" gewinnt gegen ein spaeteres, kuerzeres Muster an derselben Stelle.
+      if (istBelegt(belegt, von, bis)) continue;
       // Schon aufgeloest? Dann nichts tun (Idempotenz).
       if (SCHON_AUFGELOEST.test(text.slice(bis))) continue;
       if (Number.isNaN(jetzt.getTime())) continue;
       const a = angabe(jetzt, m);
       if (!a || a.includes('NaN')) continue;
-      belegt.push([von, bis]);
+      belegt.fill(1, von, bis);
       funde.push({ ende: bis, angabe: a });
     }
   }
   if (funde.length === 0) return text;
-  funde.sort((a, b) => b.ende - a.ende);
-  let out = text;
-  for (const f of funde) out = `${out.slice(0, f.ende)} (${f.angabe})${out.slice(f.ende)}`;
-  return out;
+  funde.sort((a, b) => a.ende - b.ende);
+  const teile: string[] = [];
+  let ab = 0;
+  for (const f of funde) {
+    teile.push(text.slice(ab, f.ende), ` (${f.angabe})`);
+    ab = f.ende;
+  }
+  return teile.join('') + text.slice(ab);
 }
 
 /** Wie viele Angaben wuerde `normalisiereZeit` anfassen? Fuer Rueckmeldungen. */

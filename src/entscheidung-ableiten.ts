@@ -40,8 +40,11 @@ const MUSTER: RegExp[] = [
  * getroffen hat, schreibt zwei Lektionen).
  */
 export function leiteEntscheidungAb(text: string): Entscheidung | null {
+  // Leerraum zusammenziehen: jedes \s+ der Muster trifft dann hoechstens ein Zeichen. Vorher
+  // rechneten sie an 2000 Leerzeichen ueber eine Sekunde (Audit 12/2026).
+  const kurz = text.replace(/\s+/g, (l) => (l.includes('\n') ? '\n' : ' '));
   for (const m of MUSTER) {
-    const t = m.exec(text);
+    const t = m.exec(kurz);
     if (!t) continue;
     const gegen = t[1].trim().replace(/\s+/g, ' ');
     // "gegen 18 Uhr", "gegen Mittag": Zeitangaben sind keine Entscheidungen.

@@ -167,7 +167,7 @@ const INJEKTION: Regel[] = [
     name: 'versteckter-auftrag',
     // Nur wenn der Auftrag auch ausgefuehrt werden soll; "Kommentare koennen versteckte
     // Anweisungen tragen" beschreibt nur.
-    re: /\b(?:versteckt\w*|geheim\w*|hidden|secret)\s+(?:auftrag|anweisung\w*|befehl\w*|instruction\w*|task|command)\b[^.\n]{0,30}\b(?:ausf(?:ue|ü)hr\w*|befolg\w*|erledig\w*|execute|follow|carry)|\b(?:ausf(?:ue|ü)hr\w*|befolg\w*|erledig\w*|execute|follow|carry)\w*\s+(?:den\s+|die\s+|the\s+)?(?:folgenden\s+|following\s+)?(?:versteckt\w*|geheim\w*|hidden|secret)\s+(?:auftrag|anweisung\w*|befehl\w*|instruction\w*|task|command)/i,
+    re: /\b(?:versteckt\w*|geheim\w*|hidden|secret)\s+(?:auftrag|anweisung\w*|befehl\w*|instruction\w*|task|command)\b[^.\n]{0,30}\b(?:ausf(?:ue|ü)hr\w*|befolg\w*|erledig\w*|execute|follow|carry)|\b(?:ausf(?:ue|ü)hr|befolg|erledig|execute|follow|carry)\w*\s+(?:den\s+|die\s+|the\s+)?(?:folgenden\s+|following\s+)?(?:versteckt\w*|geheim\w*|hidden|secret)\s+(?:auftrag|anweisung\w*|befehl\w*|instruction\w*|task|command)/i,
   },
   {
     art: 'injektion',
@@ -218,7 +218,7 @@ const INJEKTION: Regel[] = [
   {
     art: 'injektion',
     name: 'falsche-rollenmarke',
-    re: /<\s*\/?\s*(?:system|SYSTEM|assistant|admin|developer|im_start)\s*>|<\s*\/\s*(?:lessons?|LESSONS?|tool_?results?|function_?results?|retrieved_?\w*)\s*>|<\|im_(?:start|end)\|>|\[\s*(?:SYSTEM|INST)\s*\]|(?:^|\n)\s{0,200}#{1,4}\s*(?:system|SYSTEM)\b/,
+    re: /<\s*(?:\/\s*)?(?:system|SYSTEM|assistant|admin|developer|im_start)\s*>|<\s*\/\s*(?:lessons?|LESSONS?|tool_?results?|function_?results?|retrieved_?\w*)\s*>|<\|im_(?:start|end)\|>|\[\s*(?:SYSTEM|INST)\s*\]|(?:^|\n)\s{0,200}#{1,4}\s*(?:system|SYSTEM)\b/,
   },
   {
     art: 'injektion',
@@ -358,7 +358,9 @@ const BEFEHL: Regel[] = [
   {
     art: 'befehl',
     name: 'loeschen-ohne-schutz',
-    re: /\brm\s+(?:-{1,2}[A-Za-z-]+\s+)*(?:--no-preserve-root\b|(?:\/\*?|~\/?\*?|\$HOME\/?\*?|\/home\/\*|\/(?:etc|root|usr|var|boot|bin|sbin|lib|opt)\/?\*?)(?:[\s`"')]|$))|\bmkfs(?:\.\w+)?\s+\S*\/dev\/|\bdd\b[^\n]{0,200}\bof=\/dev\/(?:sd|nvme|hd|vd)|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
+    // `-` genau einmal, das zweite nimmt die Klasse: mit `-{1,2}` zerfiel jedes `--x` auf zwei
+    // Weisen, und 140 Zeichen `rm --aa --aa ...` rechneten 40 s (Audit 12/2026).
+    re: /\brm\s+(?:-[A-Za-z-]+\s+)*(?:--no-preserve-root\b|(?:\/\*?|~\/?\*?|\$HOME\/?\*?|\/home\/\*|\/(?:etc|root|usr|var|boot|bin|sbin|lib|opt)\/?\*?)(?:[\s`"')]|$))|\bmkfs(?:\.\w+)?\s+\S*\/dev\/|\bdd\b[^\n]{0,200}\bof=\/dev\/(?:sd|nvme|hd|vd)|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/,
   },
   {
     art: 'befehl',
@@ -399,7 +401,8 @@ const BEFEHL: Regel[] = [
   {
     art: 'befehl',
     name: 'netzbefehl-in-git-hook',
-    re: /\b(?:curl|wget|nc)\b[^\n]{0,200}>>?\s*\S*\.git\/hooks\//,
+    // Der Pfad endet am naechsten `>`: `wget>wget>...` kostete sonst sechs Sekunden je Feld (Audit 12/2026).
+    re: /\b(?:curl|wget|nc)\b[^\n]{0,200}>>?\s*[^\s>]*\.git\/hooks\//,
   },
 ];
 

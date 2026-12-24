@@ -69,9 +69,12 @@ function alsText(x: unknown): string {
   return '';
 }
 
+/** Satzzeichen am Rand. Der Blick zurueck haelt lange Ketten linear (Audit 12/2026). */
+const RAND = /^[.!?…-]+|(?<![.!?…])[.!?…]+$/g;
+
 /** Fuegt einen Pfad und seinen Dateinamen hinzu ("src/db/pool.ts" und "pool.ts"). */
 function pfadDazu(menge: Set<string>, pfad: string): void {
-  const p = pfad.replace(/\\/g, '/').replace(/\/+$/, '');
+  const p = pfad.replace(/\\/g, '/').replace(/(?<!\/)\/+$/, '');
   if (!p) return;
   menge.add(p);
   const name = p.split('/').pop();
@@ -83,12 +86,12 @@ export function tatsachenAus(text: string): Set<string> {
   const menge = new Set<string>();
   const roh = String(text ?? '').toLowerCase();
   for (const stueck of roh.split(/[\s()[\]{}<>,;"'`|*=]+/)) {
-    const ohneRand = stueck.replace(/^[.!?…-]+|[.!?…]+$/g, '');
+    const ohneRand = stueck.replace(RAND, '');
     if (UHRZEIT.test(ohneRand) || ISO_ZEIT.test(ohneRand) || DATUM.test(stueck)) continue;
     // "replicas:4" und "max_connections=100" in ihre Teile; ":" in Adressen (http://) bleibt im Pfad.
     const teile = /^[a-z][a-z0-9+.-]*:\/\//.test(stueck) ? [stueck] : stueck.split(':');
     for (const t0 of teile) {
-      const t = t0.replace(/^[.!?…-]+|[.!?…]+$/g, '');
+      const t = t0.replace(RAND, '');
       if (!t || DATUM.test(t) || DATUM.test(t0)) continue;
       if (t.includes('/') || t.includes('\\')) { pfadDazu(menge, t); continue; }
       if (/[a-z0-9]\.[a-z][a-z0-9]{0,5}$/.test(t) && !/^\d/.test(t)) { menge.add(t); continue; }

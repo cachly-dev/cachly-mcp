@@ -42,12 +42,14 @@ export function inSaetze(text: string): string[] {
   const saetze: string[] = [];
   for (const zeile of text.split(/\r?\n+/)) {
     let anfang = 0;
-    const grenze = /[.!?]+(?=\s|$)/g;
+    // Nur am Anfang einer Zeichenkette: "!!!!...x" wurde sonst von jedem Zeichen aus neu geprueft.
+    const grenze = /(?<![.!?])[.!?]+(?=\s|$)/g;
     let m: RegExpExecArray | null;
     while ((m = grenze.exec(zeile)) !== null) {
       const ende = m.index + m[0].length;
       const davor = zeile.slice(anfang, m.index);
-      const wort = LETZTES_WORT.exec(davor)?.[1]?.toLowerCase();
+      // Der Schluss genuegt: eine Abkuerzung hat hoechstens sechs Zeichen (Audit 12/2026).
+      const wort = LETZTES_WORT.exec(davor.slice(-20))?.[1]?.toLowerCase();
       // "z.B." / "e.g." / "Nr." mitten im Satz: kein Satzende.
       if (m[0] === '.' && wort && ABKUERZUNGEN.has(wort) && ende < zeile.length) continue;
       saetze.push(davor);
