@@ -8,7 +8,7 @@ import { grenzeErreicht, grenzeText, gratisInfoHinweis, istBegrenzterTarif, sich
 import { resolveApiKey } from '../credentials.js';
 import { altersMarke, leseKlartextSchichtenBatch, loescheKlartextSchicht } from '../lesbare-schicht.js';
 import { waehleIWasWrongKandidaten } from '../i-was-wrong.js';
-import { waehleAnzeigeTreffer } from '../anzeige-filter.js';
+import { SCHUTZ_KOPF, waehleAnzeigeTreffer } from '../anzeige-filter.js';
 import { gitLesen, istCommitHash, pruefeOrdner } from '../git-ohne-shell.js';
 import { gitSperre } from '../index-ordner.js';
 import { createRequire } from 'node:module';
@@ -22,12 +22,14 @@ import { kurzfassenHinweis } from '../antwort-hinweis.js';
 import { inSaetze } from '../saetze.js';
 import { pruefeMeldung, wendeAn, type Pruefmeldung } from '../pruefung-melden.js';
 import { updateArt, mitNachtrag, mitAutor, nachtragBlock } from '../bestaetigung.js';
+import { bringtNichtsNeues, findeGleiche, findeUnterNebennamen, fuehreZusammen } from '../zusammenfuehren.js';
 import { bleibtBeimUpdate } from '../update-felder.js';
-import { ergebniswechselText, nachtragText, bestaetigungText } from '../fremder-schreiber-text.js';
+import { ergebniswechselText, nachtragText, bestaetigungText, zusammengefuehrtText } from '../fremder-schreiber-text.js';
 import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
          ckgUpsertServiceNode } from '../ckg.js';
-import { safeJsonParse, scanKeys , leseOderNull, darfHeraus } from '../utils.js';
+import { safeJsonParse, scanKeys , leseOderNull, darfHeraus, teamweitLesbar,
+} from '../utils.js';
 import { hermesYamlSchnipsel } from '../hermes.js';
 import { sitzungsKennung, startmarkenSchluessel, gehoertDieserSitzung } from '../sitzungs-kennung.js';
 import { ersparteMinuten, istStarterLektion, zaehltAlsErsparnis } from '../wertbeitrag.js';
@@ -36,6 +38,7 @@ import { aktiveRegelnZeilen, istKritischeRegel, markiereRegelBlock } from '../ak
 import { filtereRecallRauschen, rauschFuss } from '../recall-rauschen.js';
 import { quittungsZeile } from '../quittung.js';
 import { normalisiereZeit, zaehleZeitangaben } from '../zeit-normalisieren.js';
+import { findeNachfolger, setzeNachfolger, stufeVeraltetesAb, type Nachfolge } from '../nachfolge.js';
 import { abstentionSatz, alterssatzFuerBelegte, beurteileTreffer, istBelegt } from '../abstention.js';
 import { meldeEinmal, meldeUndVermerke, fehlerText, OHNE_VEKTOREN, OHNE_DIENST, OHNE_FRAGEVEKTOR, SINNPFAD_ABBRUCH, OHNE_SCHREIBVEKTOR, SPEICHER_DRUCK, SINN_BUDGET } from '../aussetzer.js';
 import { speicherKnapp } from '../speicher-wache.js';
@@ -130,7 +133,7 @@ import { leserAktiv, leserPunkte, mischeMitLeser } from '../leser.js';
 import { repariereFelder } from '../feldreparatur.js';
 import {
   VEKTOR_PRAEFIX, NAME_VEKTOR_PRAEFIX, ZWEIT_VEKTOR_PRAEFIX, packe, textFuerVektor, textFuerNamensVektor,
-  Vektorbestand, VEKTOR_NACHTRAG, NAME_VEKTOR_NACHTRAG, ZWEIT_VEKTOR_NACHTRAG,
+  Vektorbestand, VEKTOR_NACHTRAG, NAME_VEKTOR_NACHTRAG, ZWEIT_VEKTOR_NACHTRAG, kosinus,
 } from '../bedeutung.js';
 import { schreibeEingaenge, suchfragenAus, Eingangsbestand } from '../eingaenge.js';
 import { ordneNachHausordnung, rangWerte } from '../ausgabe-ordnung.js';
@@ -151,6 +154,7 @@ import { leiteEntscheidungAb, entscheidungsZeile } from '../entscheidung-ableite
 import {
   bewerteTopf, spreizeImTopf, reichereAn, inhaltsWoerter, GEWICHTE,
   knapperSiegSatz,
+  spitzenAbstand,
 } from '../rangfolge.js';
 import { fehlendeLernfelder, hatFrage, kappeAnfrage, ungueltigerAusgang } from '../pflichtfelder.js';
 import {
@@ -402,7 +406,7 @@ import type { PersonendatenArt } from '../personendaten-filter.js';
 import { holePersonendatenArten, merkePersonendatenStufe, personendatenHinweis, schwaerzePersonendatenLektion } from '../personendaten-stufe.js';
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
 import { schutzAn, mitUngeprueft, vormerken, UNGEPRUEFT_TAG } from '../erweiterter-schutz.js';
-import { schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
+import { NOTIZ_ZURUECKGEHALTEN, notizVerdacht, verdaechtigeNotizen, schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 import { istArchiviert } from '../einblendung-zulassung.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
@@ -1551,6 +1555,12 @@ async function handleBrainToolInner(
         if (urteil.art === 'ergebniswechsel-fremd') {
           return ergebniswechselText(topic, gespeichert, String(outcome), wer);
         }
+        // Ein auffaelliger Nachtrag wird nicht angehaengt (Audit 12/2026): das Lesen zeigte ihn unter einer
+        // geprueften Lektion. Die ganze Lektion zu markieren hiesse, wer schreiben darf, koennte jede gute
+        // Lektion eines anderen verschwinden lassen.
+        if (urteil.art === 'nachtrag' && verdacht.length > 0) {
+          return `✋ **Not added** to \`${topic}\` (by ${wer}): ${verdachtsWarnung(verdacht).split(' — ')[0]}. The stored lesson is unchanged. Rephrase the addition, or put quoted text in quotation marks.`;
+        }
         if (urteil.art === 'bestaetigung' || urteil.art === 'nachtrag') {
           const neu = wendeAn(vorhanden, { topic, haelt: true, ts });
           const durch = quelleZeile(autorFeld, ermittleQuelle()).replace('👤 **Source:** ', '');
@@ -1587,6 +1597,23 @@ async function handleBrainToolInner(
           return bestaetigungText(topic, wer, ts.slice(0, 10));
         }
       }
+      // Wortgleich noch einmal geschrieben: eine Bestaetigung, kein Update ohne Grund.
+      // Vorher kam "Update rejected", und das Modell erfand beim zweiten Aufruf einen Grund.
+      if (existingRaw && !warumZeile && !verdacht.length) {
+        const vorhanden = safeJsonParse<Record<string, unknown>>(existingRaw, {});
+        const nurText = !ersetzt && !gilt_ab && !laeuftAbEingabe && !vorlaufEingabe && giltFuerEingabe === undefined
+          && suchfragenEingabe === undefined && sichtEingabe === undefined && gruppeEingabe === undefined;
+        if (nurText && !istMarkiert(vorhanden) && bringtNichtsNeues(vorhanden, { what_worked, what_failed, context: ctx, commands, outcome })) {
+          const neu = fuehreZusammen(vorhanden, { topic, file_paths, tags, severity });
+          delete neu.auch_unter;
+          if (vorhanden.auch_unter) neu.auch_unter = vorhanden.auch_unter;
+          await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(wendeAn(neu, { topic, haelt: true, ts })));
+          await meldeBestandsAenderung(redis);
+          const wer = quelleZeile(vorhanden.author as string | undefined, vorhanden.source as LektionsQuelle | undefined)
+            .replace('👤 **Source:** ', '');
+          return bestaetigungText(topic, wer, ts.slice(0, 10));
+        }
+      }
       if (existingRaw && !warumZeile) {
         return [
           `✋ **Update rejected:** \`${topic}\` already exists — an update needs the field \`grund\` (the reason; \`reason\` works too).`,
@@ -1597,6 +1624,37 @@ async function handleBrainToolInner(
           `The diff says WHAT changes. The grund line says why the old version was wrong —`,
           `and that is the line someone reads two months from now (audit_trail, recall_best_solution).`,
         ].filter(Boolean).join('\n');
+      }
+      // ── Dieselbe Aussage unter anderem Namen (zusammenfuehren.ts, 23.12.2026) ──
+      // Nur bei Gleichheit, nie bei Aehnlichkeit, und nur zwischen teamweiten,
+      // unmarkierten Lektionen. Vor der Free-Grenze: hier entsteht keine neue Lektion.
+      if (!existingRaw && teamweit && !verdacht.length && (sichtEingabe ?? 'team') === 'team' && !(await schutzAn(redis))) {
+        try {
+          const treffer = await keywordSearch(redis, ['cachly:lesson:best:*'], `${topic} ${what_worked}`.slice(0, 300), 5);
+          const kandidaten = treffer
+            .map((h) => teamweitLesbar<Record<string, unknown>>(h.content))
+            .filter((l): l is Record<string, unknown> => l !== null && (l.visibility ?? 'team') === 'team');
+          const neuFelder = {
+            topic, outcome, what_worked, what_failed, context: ctx, commands, file_paths, tags, severity, depends_on, service,
+            ersetzt, gilt_ab, laeuft_ab: laeuftAbEingabe, gilt_fuer: giltFuerEingabe, search_questions: suchfragen,
+          };
+          const gleiche = findeGleiche(neuFelder, kandidaten);
+          // Frisch lesen: der Wortbestand darf bis zu einer Minute alt sein.
+          const altRoh = gleiche ? await redis.get(`cachly:lesson:best:${gleiche.topic}`) : null;
+          const alt = altRoh ? findeGleiche(neuFelder, [teamweitLesbar<Record<string, unknown>>(altRoh) ?? {}]) : null;
+          if (alt) {
+            const neu = wendeAn(fuehreZusammen(alt, neuFelder), { topic: alt.topic, haelt: true, ts });
+            const spur = Array.isArray(alt.audit_trail) ? [...alt.audit_trail] : [];
+            spur.push({ ts, action: 'merged', from: topic, by: quelleZeile(autorFeld, ermittleQuelle()).replace('👤 **Source:** ', '') });
+            neu.audit_trail = spur.slice(-20);
+            const autoren = mitAutor(alt as Record<string, unknown> & { author?: unknown }, autorFeld, ermittleQuelle());
+            if (autoren.length > 1) neu.authors = autoren;
+            await redis.set(`cachly:lesson:best:${alt.topic}`, JSON.stringify(neu));
+            await meldeBestandsAenderung(redis);
+            if (!istMehrmandant()) trageInBestandEin(instance_id, [neu as EinblendLektion]);
+            return zusammengefuehrtText(topic, alt.topic, ts.slice(0, 10));
+          }
+        } catch { /* ohne Vergleich wird gespeichert wie bisher */ }
       }
       // ── Free-Stufe: 50 aktive Lektionen (gratis-grenze.ts, 20.12.2026) ─────
       // Nur eine NEUE Lektion kann die Grenze sprengen; ein Update (existingRaw)
@@ -1815,7 +1873,11 @@ async function handleBrainToolInner(
       const ersetztZiel = String(ersetzt ?? '').trim();
       let ersetztHinweis = '';
       let ersetztAltRaw: string | null = null;
-      if (ersetztZiel === topic && ersetztZiel) {
+      if (ersetztZiel && verdacht.length > 0) {
+        // Eine markierte Lektion erreicht keine KI. Duerfte sie eine andere ersetzen, nahm EIN
+        // vergifteter Schreibvorgang eine gute Lektion aus jedem Abruf (23.12.2026).
+        ersetztHinweis = `⚠️ The link to \`${ersetztZiel}\` was NOT stored: a flagged lesson cannot replace another one. \`${ersetztZiel}\` stays current.`;
+      } else if (ersetztZiel === topic && ersetztZiel) {
         ersetztHinweis = '⚠️ `ersetzt` points to the same topic — for a correction within one topic, an update with `grund` is enough. The link was ignored.';
       } else if (ersetztZiel) {
         ersetztAltRaw = await redis.get(`cachly:lesson:best:${ersetztZiel}`);
@@ -2865,6 +2927,33 @@ async function handleBrainToolInner(
             : `⚠️ **REPLACEMENT POINTS NOWHERE**${ersetztAmText} — the successor \`${ersetztDurch}\` has been deleted. This version applies again as the best EXISTING answer; confirm it when you can (learn_from_attempts with grund).`
           : '';
 
+        // Die gueltige Fassung steht gleich mit da (23.12.2026): ein Banner, das nur auf
+        // sie zeigt, kostet einen zweiten Abruf, und wer den spart, nimmt den alten Text.
+        // Dieselben Grenzen wie im Abruf (nachfolge.ts), Ketten bis zur letzten Fassung.
+        let gueltigeFassung = '';
+        if (ersetztDurch && nachfolgerDa && !nachfolgerPrivat && !nachfolgerFremdeGruppe) {
+          const scopes = rbsAuthor ? await getScopes(redis, instance_id, rbsAuthor).catch(() => new Set<string>()) : new Set<string>();
+          const admin = (await eigeneRolle(redis, instance_id, rbsAuthor ?? '').catch(() => null)) === 'admin';
+          const n = (await findeNachfolger([{ topic, ersetzt_durch: ersetztDurch }], {
+            lade: async (ts) => { const w = await redis.mget(...ts.map((t) => `cachly:lesson:best:${t}`)); return new Map(ts.map((t, i) => [t, w[i] ?? null])); },
+            sichtbar: (inhalt) => {
+              const nf = leseOderNull<{ visibility?: string; group?: string }>(inhalt);
+              return darfHeraus(nf) && lessonVisibleToScope(nf.group, scopes, admin);
+            },
+            verdaechtig: (inhalt) => istMarkiert(safeJsonParse<{ tags?: unknown }>(inhalt, {})),
+          }).catch(() => new Map<string, Nachfolge>())).get(topic);
+          if (n?.art === 'gueltig') {
+            const nl = safeJsonParse<{ what_worked?: string; what_failed?: string; commands?: string[] }>(n.inhalt, {});
+            gueltigeFassung = [
+              `✅ **Current version (\`${n.topic}\`):** ${nl.what_worked ?? ''}`,
+              nl.what_failed ? `**What failed (avoid this):** ${nl.what_failed}` : '',
+              Array.isArray(nl.commands) && nl.commands.length > 0 ? `**Commands:** ${nl.commands.map((c) => `\`${c}\``).join(', ')}` : '',
+              '',
+              '— Replaced version, history only —',
+            ].filter((z, i) => z !== '' || i === 3).join('\n');
+          }
+        }
+
         // Karte 4l030ay5xtj9: gilt_ab ist eine Aussage ueber die TATSACHE,
         // kein Abschlag auf das Alter. Eine abgelaufene Tatsache (gilt_bis
         // in der Vergangenheit) wird laut markiert, bleibt aber lesbar.
@@ -2883,6 +2972,7 @@ async function handleBrainToolInner(
 
         return [
           ersetztBanner,
+          gueltigeFassung,
           abgelaufen,
           // Karte rm_mx5qp38e_g61x Luecke 3: die Frist nicht nur im Briefing.
           fristHinweis(lesson as unknown as FristLektion),
@@ -2919,6 +3009,15 @@ async function handleBrainToolInner(
         const fragender = await fragenderAusweis(redis, instance_id, rbsAuthor);
         if (sichtbarFuer(rbsZurueck, fragender)) return ruecknahmeHinweis(topic, rbsZurueck);
         return `📭 No lessons found for \`${topic}\`. Use \`learn_from_attempts\` after solving it.`;
+      }
+
+      // Unter diesem Namen zusammengefuehrt (zusammenfuehren.ts): die gemeinsame Lektion liefern.
+      const nebenname = findeUnterNebennamen(
+        (await bestandHolen(redis, ['cachly:lesson:best:*']).catch(() => null))?.docs ?? [], topic,
+      );
+      if (nebenname && nebenname !== topic) {
+        const antwort = await handleBrainToolInner('recall_best_solution', { ...args, topic: nebenname }, getConnection, apiFetch);
+        return `🔗 \`${topic}\` is kept in \`${nebenname}\` (same statement, stored once).\n\n${antwort}`;
       }
 
       // Partial match: scan all lesson keys for topic substring
@@ -2970,6 +3069,13 @@ async function handleBrainToolInner(
         const lesson = safeJsonParse(raw, null as null | { topic: string; what_worked: string; context?: string; ts: string; tags?: string[]; visibility?: string; group?: unknown });
         if (!sichtbarFuer(lesson, rbsFragender, true)) continue;
         if (istMarkiert(lesson)) { zurueckgehalten.push(lesson as Record<string, unknown>); continue; }
+        // Ersetzt, und die Nachfolgerin gibt es: nur der Wegweiser, nicht der ueberholte Text.
+        const nachf = (lesson as { ersetzt_durch?: string }).ersetzt_durch;
+        const nachfRoh = nachf ? leseOderNull<{ visibility?: string; group?: unknown; tags?: unknown }>(await redis.get(`cachly:lesson:best:${nachf}`)) : null;
+        if (nachfRoh && sichtbarFuer(nachfRoh, rbsFragender, true) && !istMarkiert(nachfRoh)) {
+          results.push(`**\`${lesson.topic}\`** — replaced by \`${nachf}\`: \`recall_best_solution(topic="${nachf}")\``);
+          continue;
+        }
         results.push(`**\`${lesson.topic}\`** — ${lesson.what_worked.slice(0, 400)}${lesson.what_worked.length > 400 ? ' …' : ''}`);
       }
       const zurueckZeile = zurueckgehaltenZeile(zurueckgehalten);
@@ -3222,9 +3328,9 @@ async function handleBrainToolInner(
         angewandt: false,
         // Thema -> lokale Naehe (Vektorbestand), nur als BELEG fuer die Zurueckhaltung.
         lokaleNaehe: new Map<string, number>(),
-        // Punktabstand Platz 1 zu 2 aus der Topf-Bewertung — das gemessene
-        // Vertrauenssignal fuer den dritten Ausgang (siehe knapperSiegSatz).
-        spitzenAbstand: null as number | null,
+        // Punkte je Lektion aus der Topf-Bewertung — das gemessene Vertrauenssignal
+        // fuer den dritten Ausgang (spitzenAbstand, knapperSiegSatz in rangfolge.ts).
+        hausPunkte: new Map<string, number>(),
       };
       // Der Index entsteht noch: auf die Vektoren dahinter zu warten waere vergeblich.
       const frist = imBau ? Date.now() : sinnFrist(suchStart, Date.now());
@@ -3415,14 +3521,11 @@ async function handleBrainToolInner(
           });
           let punkte = bewerteTopf(bewertbar, GEWICHTE);
 
-          // Der Abstand wird HIER gemessen, vor der Fehlertext-Tuer —
+          // Die Punkte fuer den Abstand werden HIER genommen, vor der Fehlertext-Tuer —
           // denn genau auf diesen fuenf Merkmalen wurde die Ablehnschwelle
           // eingestellt (Haelfte A) und bestaetigt (Haelfte B). Wer ihn
           // nach der Tuer misst, misst ein anderes Signal als das geprobte.
-          {
-            const geordnet = [...punkte].sort((x, y) => y - x);
-            lauf.spitzenAbstand = geordnet.length > 1 ? geordnet[0] - geordnet[1] : null;
-          }
+          topf.forEach((t, i) => lauf.hausPunkte.set(`cachly:lesson:best:${t}`, punkte[i]));
 
           // Die Fehlertext-Tuer als fuenftes Merkmal — mit Schwelle.
           //
@@ -3556,7 +3659,7 @@ async function handleBrainToolInner(
       const kwGemischt = rechtzeitig ?? kwMatches;
       const sinnAngewandt = !!rechtzeitig && lauf.angewandt;
       const lokaleNaehe = rechtzeitig ? lauf.lokaleNaehe : new Map<string, number>();
-      const spitzenAbstand = rechtzeitig ? lauf.spitzenAbstand : null;
+      const hausPunkte = rechtzeitig ? lauf.hausPunkte : new Map<string, number>();
       zeitpunkt(`smart_recall: Bedeutungspfad ${rechtzeitig ? 'fertig' : 'nicht rechtzeitig, nur Woerter'}`);
 
       // One quota unit for this call, regardless of how many lessons it surfaced.
@@ -3921,21 +4024,72 @@ async function handleBrainToolInner(
       /*
        * ── Ersetzte Fassungen verdraengen, NICHT verschlucken (exa5ya3w2m0w) ──
        *
-       * Liegt die Nachfolgerin MIT in der Liste, fliegt die ersetzte Fassung
-       * raus und wird GENANNT. Liegt sie nicht drin, bleibt die alte sichtbar
-       * — mit Warnung und Wegweiser. Zwei Lektionen zum selben Thema OHNE
-       * Ersetzungs-Verweis bleiben unangetastet beide stehen: sonst waere aus
-       * dem Mischen ein stilles Verschlucken geworden (Gegenprobe im Test).
+       * Die gueltige Fassung steht am Platz der ersetzten (nachfolge.ts), die
+       * alte wird GENANNT. Darf der Fragende die Nachfolgerin nicht sehen, ist sie
+       * geloescht oder vom Tuersteher markiert, bleibt die alte stehen. Zwei
+       * Lektionen zum selben Thema OHNE Ersetzungs-Verweis bleiben unangetastet
+       * beide stehen: sonst waere aus dem Mischen ein stilles Verschlucken
+       * geworden (Gegenprobe im Test).
        */
       const ersetzungsNotizen: string[] = [];
+      {
+        const LEKTION = 'cachly:lesson:best:';
+        type Alt = { ersetzt_durch?: string; ersetzt_am?: string; ersetzt_grund?: string };
+        const alte = new Map<string, Alt>();
+        for (const r of hybridResults) {
+          if (!r.key.startsWith(LEKTION)) continue;
+          const ld = safeJsonParse<Alt>(r.content, {});
+          if (ld.ersetzt_durch) alte.set(r.key.slice(LEKTION.length), ld);
+        }
+        if (alte.size > 0) {
+          const nachfolge = await findeNachfolger([...alte].map(([topic, l]) => ({ topic, ersetzt_durch: l.ersetzt_durch })), {
+            lade: async (topics) => {
+              const werte = await redis.mget(...topics.map((t) => LEKTION + t));
+              return new Map(topics.map((t, i) => [t, werte[i] ?? null]));
+            },
+            // Karte pguy341m6u7s: private, unlesbare und fremde Gruppen-Fassungen werden nie beim Namen genannt.
+            sichtbar: (inhalt) => {
+              const nf = leseOderNull<{ visibility?: string; group?: string }>(inhalt);
+              return darfHeraus(nf) && lessonVisibleToScope(nf.group, requesterScopes, requesterIsAdmin);
+            },
+            verdaechtig: (inhalt) => istMarkiert(safeJsonParse<{ tags?: unknown }>(inhalt, {})),
+          }).catch(() => new Map<string, Nachfolge>());
+          const { liste, verdraengt } = setzeNachfolger(hybridResults, nachfolge);
+          hybridResults.splice(0, hybridResults.length, ...liste);
+          for (const { alt, neu } of verdraengt) {
+            const l = alte.get(alt)!;
+            const grund = String(l.ersetzt_grund ?? '').trim();
+            // Der Rangwert der alten Fassung gilt fuer die neue mit (knapper Sieg, unten).
+            const p = hausPunkte.get(LEKTION + alt);
+            if (p !== undefined) hausPunkte.set(LEKTION + neu, Math.max(p, hausPunkte.get(LEKTION + neu) ?? -Infinity));
+            ersetzungsNotizen.push(
+              `↷ \`${alt}\` hidden — replaced by \`${neu}\`${l.ersetzt_am ? ` on ${l.ersetzt_am.slice(0, 10)}` : ''}${grund ? ` — reason: ${grund}` : ' — no reason recorded'}`,
+            );
+          }
+          for (const [alt, n] of nachfolge) {
+            if (n.art === 'unsichtbar') {
+              ersetzungsNotizen.push(`↷ \`${alt}\`: replaced by a version that is not visible to the team — this version stays the best visible answer.`);
+            } else if (n.art === 'geloescht') {
+              // Karte g4j4fy030fsp: nicht in ein totes Thema schicken.
+              ersetzungsNotizen.push(`↩️ \`${alt}\` was replaced by \`${n.topic}\` — the successor was deleted, so this version applies again (confirm it when you can).`);
+            } else if (n.art === 'ring') {
+              ersetzungsNotizen.push(`⚠️ \`${alt}\`: its replacement links run in a circle — check which version applies.`);
+            }
+          }
+        }
+        const abgestuft = stufeVeraltetesAb(hybridResults, (r) => istBelegt(r));
+        hybridResults.splice(0, hybridResults.length, ...abgestuft);
+      }
       // Karte 4l030ay5xtj9: eine Tatsache mit gilt_bis in der Vergangenheit
       // wird nicht mehr als AKTUELL angeboten — die Notiz sagt es, der
-      // Treffer bleibt auffindbar. KEIN Ranking-Eingriff (Alter im Ranking
-      // riss am 19.08. alle Bench-Floors).
+      // Treffer bleibt auffindbar. Er steht hinter bis zu drei gueltigen, belegten
+      // Treffern (stufeVeraltetesAb). Das blosse ALTER bleibt ohne Einfluss: es
+      // riss am 19.08. alle Bench-Floors.
       for (const r of hybridResults) {
         if (!r.key.startsWith('cachly:lesson:best:')) continue;
-        const ld = safeJsonParse<{ gilt_bis?: string }>(r.content, {});
-        if (ld.gilt_bis && Date.parse(String(ld.gilt_bis)) < Date.now()) {
+        const ld = safeJsonParse<{ gilt_bis?: string; ersetzt_durch?: string }>(r.content, {});
+        // Mit ersetzt_durch hat der Block oben schon gesagt, was gilt.
+        if (ld.gilt_bis && !ld.ersetzt_durch && Date.parse(String(ld.gilt_bis)) < Date.now()) {
           ersetzungsNotizen.push(
             `⏳ \`${r.key.replace('cachly:lesson:best:', '')}\` was valid until ${String(ld.gilt_bis).slice(0, 10)} — history, not a current fact.`,
           );
@@ -3980,68 +4134,6 @@ async function handleBrainToolInner(
           );
         }
       }
-      {
-        const daKeys = new Set(hybridResults.map((r) => r.key));
-        // Fehlende Nachfolger einmal gesammelt per mget laden statt 2x seriell pro Lektion.
-        const fehlendeNachfolgerKeys = new Set<string>();
-        for (const r of hybridResults) {
-          if (!r.key.startsWith('cachly:lesson:best:')) continue;
-          const ld = safeJsonParse<{ ersetzt_durch?: string }>(r.content, {});
-          if (ld.ersetzt_durch && !daKeys.has(`cachly:lesson:best:${ld.ersetzt_durch}`)) {
-            fehlendeNachfolgerKeys.add(`cachly:lesson:best:${ld.ersetzt_durch}`);
-          }
-        }
-        const nachfolgerMap = new Map<string, string | null>();
-        if (fehlendeNachfolgerKeys.size > 0) {
-          const keys = [...fehlendeNachfolgerKeys];
-          const werte = await redis.mget(...keys).catch(() => [] as Array<string | null>);
-          keys.forEach((k, idx) => nachfolgerMap.set(k, werte[idx] ?? null));
-        }
-        for (let i = hybridResults.length - 1; i >= 0; i--) {
-          const r = hybridResults[i];
-          if (!r.key.startsWith('cachly:lesson:best:')) continue;
-          const ld = safeJsonParse<{ ersetzt_durch?: string; ersetzt_am?: string; ersetzt_grund?: string }>(r.content, {});
-          if (!ld.ersetzt_durch) continue;
-          const grundText = String(ld.ersetzt_grund ?? '').trim();
-          const altThema = r.key.replace('cachly:lesson:best:', '');
-          const nfKey = `cachly:lesson:best:${ld.ersetzt_durch}`;
-          if (daKeys.has(nfKey)) {
-            hybridResults.splice(i, 1);
-            ersetzungsNotizen.push(
-              `↷ \`${altThema}\` hidden — replaced by \`${ld.ersetzt_durch}\`${ld.ersetzt_am ? ` on ${ld.ersetzt_am.slice(0, 10)}` : ''}${grundText ? ` — reason: ${grundText}` : ' — no reason recorded'}`,
-            );
-          } else {
-            const nfRaw = nachfolgerMap.get(nfKey) ?? null;
-            if (nfRaw) {
-              // Karte pguy341m6u7s: ein privater Nachfolger wird NICHT beim
-              // Namen genannt und nicht als Abrufziel ausgewiesen — die alte,
-              // sichtbare Fassung bleibt die beste SICHTBARE Antwort.
-              // Unlesbar heisst PRIVAT — sonst nennt die Notiz den Namen
-              // einer Fassung, deren Datensatz nur beschaedigt ist.
-              // 09.11.2026: auch ein Nachfolger aus einer Gruppe, in der der
-              // Fragende nicht ist, wird nicht genannt (dieselbe Grenze wie
-              // bei den Treffern selbst, sichtbareTreffer oben).
-              const nf = leseOderNull<{ visibility?: string; group?: string }>(nfRaw);
-              if (!darfHeraus(nf) || !lessonVisibleToScope(nf.group, requesterScopes, requesterIsAdmin)) {
-                ersetzungsNotizen.push(
-                  `↷ \`${altThema}\`: replaced by a version that is not visible to the team — this version stays the best visible answer.`,
-                );
-              } else {
-                ersetzungsNotizen.push(
-                  `⚠️ \`${altThema}\` is replaced by \`${ld.ersetzt_durch}\` (not in this list) — the current answer: \`recall_best_solution(topic="${ld.ersetzt_durch}")\``,
-                );
-              }
-            } else {
-              // Karte g4j4fy030fsp: Nachfolger geloescht — der Treffer bleibt
-              // stehen, die Notiz erklaert die Lage, statt den Leser in ein
-              // totes Thema zu schicken.
-              ersetzungsNotizen.push(
-                `↩️ \`${altThema}\` was replaced by \`${ld.ersetzt_durch}\` — the successor was deleted, so this version applies again (confirm it when you can).`,
-              );
-            }
-          }
-        }
-      }
 
       // Abhakliste 4.5: Lektionen, deren `gilt_fuer` nicht zu den Versionen dieses
       // Projekts passt, stehen hinter den passenden (nichts wird entfernt). Ohne
@@ -4068,6 +4160,12 @@ async function handleBrainToolInner(
        * Treffer (kleines Fenster, quadratischer Vergleich bleibt billig),
        * ueber die vorhandenen Volltext-Vektoren des Bestands.
        */
+      /** Sagen zwei Lektionen (Schluessel) fast dasselbe? Ohne Vektoren: nein. */
+      const fastGleich = (a: string, b: string): boolean => {
+        const va = vektorbestand.rohvektor(a.replace('cachly:lesson:best:', ''));
+        const vb = vektorbestand.rohvektor(b.replace('cachly:lesson:best:', ''));
+        return !!va && !!vb && kosinus(va, vb) >= NAHDUPLIKAT_SCHWELLE;
+      };
       const nahduplikatNotizen: string[] = [];
       {
         // Selbstversorgend: der Bestand hat einen 60-s-Zwischenspeicher —
@@ -4082,19 +4180,13 @@ async function handleBrainToolInner(
           for (let j = i + 1; j < fenster.length; j++) {
             const a = fenster[i].key.replace('cachly:lesson:best:', '');
             const b = fenster[j].key.replace('cachly:lesson:best:', '');
-            const va = vektorbestand.rohvektor(a);
-            const vb = vektorbestand.rohvektor(b);
-            if (!va || !vb) continue;
-            let s = 0; let na = 0; let nb = 0;
-            for (let k = 0; k < va.length; k++) { s += va[k] * vb[k]; na += va[k] * va[k]; nb += vb[k] * vb[k]; }
-            const naehe = na > 0 && nb > 0 ? s / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
-            if (naehe < NAHDUPLIKAT_SCHWELLE) continue;
+            if (!fastGleich(fenster[i].key, fenster[j].key)) continue;
             const tsVon = (inhalt: string | undefined): string => {
               const ld = safeJsonParse<{ ts?: string; verified_at?: string }>(inhalt ?? '', {});
               return String(ld.verified_at ?? ld.ts ?? '').slice(0, 10) || 'no date';
             };
             nahduplikatNotizen.push(
-              `⚠️ \`${a}\` (${tsVon(fenster[i].content)}) und \`${b}\` (${tsVon(fenster[j].content)}) say almost the same — `
+              `⚠️ \`${a}\` (${tsVon(fenster[i].content)}) and \`${b}\` (${tsVon(fenster[j].content)}) say almost the same — `
               + 'check which version fits your case; the newer one is not automatically right.',
             );
           }
@@ -4285,7 +4377,7 @@ async function handleBrainToolInner(
       // Rauschen aus der Anzeige (recall-rauschen.ts): Treffer ohne Beleg ("BM25: 0.00", "no evidence")
       // verschwinden, sobald mindestens ein belegter da ist. Rangfolge unberuehrt.
       const rauschFussZeile = (() => {
-        const e = filtereRecallRauschen(hybridResults);
+        const e = filtereRecallRauschen(hybridResults, sinnAngewandt ? SCHUTZ_KOPF : 0);
         if (e.behalten.length === hybridResults.length) return '';
         hybridResults.splice(0, hybridResults.length, ...e.behalten);
         return rauschFuss(e);
@@ -4297,7 +4389,9 @@ async function handleBrainToolInner(
       // Schwelle 0,05: auf Haelfte A eingestellt, genau EINMAL auf B
       // bestaetigt (8,9 falsche je richtiger abgelehnter Antwort).
       // Zahlen und Werkzeug: rangfolge.ts, dritter-ausgang-messen.ts.
-      const knapp = knapperSiegSatz(spitzenAbstand);
+      const spitze = spitzenAbstand(hybridResults.map((r) => r.key), hausPunkte, fastGleich);
+      const ohnePraefix = (k: string): string => k.replace('cachly:lesson:best:', '');
+      const knapp = spitze && knapperSiegSatz(spitze.abstand, [ohnePraefix(spitze.erster), ohnePraefix(spitze.zweiter)]);
       if (knapp) lines.push(knapp, '');
       void vermerkeAusgang(redis, instance_id, knapp ? 'knapp' : 'beantwortet');
 
@@ -4414,6 +4508,7 @@ async function handleBrainToolInner(
           const mehrthemenSichtbar = hybridResults.slice(0, tiefeMehrthemig.sichtbar);
           merkeGezeigt(args, alsGezeigt(mehrthemenSichtbar));
           const klartextMapMulti = await leseKlartextSchichtenBatch(redis, mehrthemenSichtbar);
+          const auffaelligMulti = await verdaechtigeNotizen(redis, mehrthemenSichtbar.map((r) => r.key));
           for (const r of mehrthemenSichtbar) {
             const sq = r.subQuery ?? query;
             if (!grouped.has(sq)) grouped.set(sq, []);
@@ -4435,7 +4530,7 @@ async function handleBrainToolInner(
                 : r.matchType === 'semantic'
                 ? `sem: ${((r.semScore ?? 0) * 100).toFixed(0)}%, 🎯 semantic`
                 : `BM25: ${(r.bm25Score ?? 0).toFixed(2)}, matched: ${r.matchedWords?.join(', ')}`;
-              const vorschau = kompakt
+              const vorschau = auffaelligMulti.has(r.key) ? [NOTIZ_ZURUECKGEHALTEN] : kompakt
                 ? recallVorschau(r.key, r.content, 300)
                 : recallVorschau(r.key, r.content, RECALL_VOLLTEXT_ZEICHEN, 300);
               const alterMulti = r.key.startsWith('cachly:lesson:best:') ? altersMarke(r.content) : '';
@@ -4462,6 +4557,7 @@ async function handleBrainToolInner(
         } else {
           merkeGezeigt(args, alsGezeigt(angezeigteTreffer));
           const klartextMap = await leseKlartextSchichtenBatch(redis, angezeigteTreffer);
+          const auffaellig = await verdaechtigeNotizen(redis, angezeigteTreffer.map((r) => r.key));
           for (const r of angezeigteTreffer) {
             const label = alterSchluessel(redis, r.key).replace('cachly:ctx:', '📝 ').replace('cachly:lesson:best:', '💡 ').replace('cachly:idx:', '📂 ');
             let authorBadge = '';
@@ -4480,7 +4576,7 @@ async function handleBrainToolInner(
             // Kuerzer NUR bei Lektionen (Feld-Vorschau); ctx/idx-Eintraege
             // wuerden sonst mitten im rohen JSON gekappt (Einwand 5).
             // Lektionen voll bis RECALL_VOLLTEXT_ZEICHEN (LoCoMo Lauf 5).
-            const vorschau = recallVorschau(
+            const vorschau = auffaellig.has(r.key) ? [NOTIZ_ZURUECKGEHALTEN] : recallVorschau(
               r.key, r.content, kompakt ? RECALL_ROH_ZEICHEN : RECALL_VOLLTEXT_ZEICHEN, RECALL_ROH_ZEICHEN,
             );
             // Treffer ohne Beleg tragen es am Eintrag selbst (ki-05, 04.11.2026):
@@ -5034,11 +5130,17 @@ async function handleBrainToolInner(
       const handoffRaw = await vorHandoff;
       if (handoffRaw) {
         try {
-          const handoff = JSON.parse(handoffRaw) as {
+          type Uebergabe = {
             ts: string; completed_tasks: string[]; remaining_tasks: string[];
             files_changed?: { path: string; status: string; description?: string }[];
             instructions?: string; context_summary?: string; blocked_on?: string;
           };
+          const roheUebergabe = JSON.parse(handoffRaw) as Uebergabe;
+          // Das Briefing kommt ungefragt und liest sich wie ein Auftrag: aus einer auffaelligen
+          // Uebergabe steht kein Wort darin.
+          const handoff: Uebergabe = notizVerdacht(roheUebergabe)
+            ? { ts: roheUebergabe.ts, completed_tasks: [], remaining_tasks: [], context_summary: '⚠ Withheld: flagged when saved as a possible instruction.' }
+            : roheUebergabe;
           const ago = Math.round((Date.now() - new Date(handoff.ts).getTime()) / 60000);
           const agoStr = ago < 60 ? `${ago}m ago` : ago < 1440 ? `${Math.round(ago / 60)}h ago` : `${Math.round(ago / 1440)}d ago`;
 
@@ -5075,11 +5177,12 @@ async function handleBrainToolInner(
             const ago = Math.round((Date.now() - cpTime) / 60000);
             const agoStr = ago < 60 ? `${ago}m ago` : ago < 1440 ? `${Math.round(ago / 60)}h ago` : `${Math.round(ago / 1440)}d ago`;
             const providerStr = cp.provider ? ` [${cp.provider}]` : '';
-            lines.push(`📌 **Last checkpoint**${providerStr} (${agoStr}): ${cp.task}`);
-            if (cp.files_touched.length > 0) {
+            const cpZurueck = notizVerdacht(cp);
+            lines.push(`📌 **Last checkpoint**${providerStr} (${agoStr}): ${cpZurueck ? '⚠ withheld, flagged when saved as a possible instruction' : cp.task}`);
+            if (!cpZurueck && cp.files_touched.length > 0) {
               lines.push(`   Files: ${cp.files_touched.slice(0, 5).map(f => `\`${f}\``).join(', ')}`);
             }
-            if (cp.next_step) lines.push(`   📍 Next step was: ${cp.next_step}`);
+            if (!cpZurueck && cp.next_step) lines.push(`   📍 Next step was: ${cp.next_step}`);
             if (!lastSession || cpTime - lastSessionTime > 300_000) {
               lines.push(`   ⚠️ No \`session_end\` found — reconstructed from last checkpoint`);
             }
@@ -5120,7 +5223,7 @@ async function handleBrainToolInner(
       if (lastSession) {
         const ago = Math.round((Date.now() - new Date(lastSession.ts).getTime()) / 60000);
         const agoStr = ago < 60 ? `${ago}m ago` : ago < 1440 ? `${Math.round(ago / 60)}h ago` : `${Math.round(ago / 1440)}d ago`;
-        lines.push(`📅 **Last session** (${agoStr}): ${lastSession.summary}`);
+        lines.push(`📅 **Last session** (${agoStr}): ${notizVerdacht(lastSession) ? '⚠ withheld, flagged when saved as a possible instruction' : lastSession.summary}`);
         if (lastSession.duration_min) lines.push(`   Duration: ${lastSession.duration_min} min`);
         if ((lastSession.files_changed ?? []).length > 0) {
           lines.push(`   Files: ${(lastSession.files_changed ?? []).slice(0, 5).map((f: string) => `\`${f}\``).join(', ')}`);

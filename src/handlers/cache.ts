@@ -12,6 +12,7 @@ import { simpleHash } from '../confidence.js';
 import { scanKeys } from '../utils.js';
 import { cachlyUrl } from '../cachly-url.js';
 import { indexSperre } from '../index-ordner.js';
+import { zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 
 interface SemanticSearchResponse {
   found: boolean; id?: string; similarity?: number; prompt?: string;
@@ -26,6 +27,23 @@ export const CACHE_TOOL_NAMES = new Set([
   'cache_mset', 'cache_mget', 'cache_lock_acquire', 'cache_lock_release',
   'cache_stream_set', 'cache_stream_get', 'cache_org_stats', 'set_cost_per_call',
 ]);
+
+/**
+ * Lektionen schreibt nur learn_from_attempts, und markierte Lektionen erreichen kein Modell. Die freien
+ * Cache-Werkzeuge waren ein Weg an beidem vorbei (Audit 12/2026): cache_set legte eine ungepruefte
+ * "kritische Regel" ins Briefing, cache_get las eine zurueckgehaltene Lektion im Wortlaut.
+ */
+const LEKTION = /^cachly:(?:lessons?|global:lesson):/;
+
+function gesperrteLektionen(schluessel: readonly string[]): string | null {
+  const treffer = schluessel.filter((k) => LEKTION.test(String(k)));
+  return treffer.length === 0 ? null
+    : `⚠️ Not written: ${treffer.map((k) => `\`${k}\``).join(', ')} belongs to the Brain. Use \`learn_from_attempts\` to store a lesson.`;
+}
+
+function lesbarerWert(key: string, value: string): string {
+  return LEKTION.test(key) ? zurueckgehaltenZeileAusRohwerten([value]) || value : value;
+}
 
 export async function handleCacheTool(
   name: string,
@@ -45,6 +63,7 @@ export async function handleCacheTool(
         if (value !== null) source = `org:${org_id}:sem`;
       }
       if (value === null) return `Key \`${key}\` → **not found** (null)`;
+      value = lesbarerWert(key, value);
       let pretty = value;
       try {
         pretty = JSON.stringify(JSON.parse(value), null, 2);
@@ -63,6 +82,8 @@ export async function handleCacheTool(
         ttl?: number;
         org_id?: string;
       };
+      const gesperrt = gesperrteLektionen([key]);
+      if (gesperrt) return gesperrt;
       const redis = await getConnection(instance_id);
       if (ttl && ttl > 0) {
         await redis.set(key, value, 'EX', ttl);
@@ -689,6 +710,8 @@ export async function handleCacheTool(
     case 'cache_mset': {
       const { instance_id, items } = args as { instance_id: string; items: Array<{ key: string; value: unknown; ttl?: number }> };
       if (!Array.isArray(items) || items.length === 0) return '⚠️ No items provided.';
+      const gesperrt = gesperrteLektionen(items.map((i) => i.key));
+      if (gesperrt) return gesperrt;
       const redis = await getConnection(instance_id);
       const pipe = redis.pipeline();
       for (const item of items) {
@@ -709,7 +732,7 @@ export async function handleCacheTool(
       const result = keys.map((k, i) => {
         const raw = raws[i];
         if (raw === null) return `  • \`${k}\`: _null (miss)_`;
-        return `  • \`${k}\`: ${raw}`;
+        return `  • \`${k}\`: ${lesbarerWert(k, raw)}`;
       });
       return `✅ **cache_mget** – ${keys.length} key(s) fetched in one round-trip.\n` + result.join('\n');
     }

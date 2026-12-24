@@ -30,10 +30,11 @@
     "pruefspur": [{ "topic": "db:felder-bleiben", "haelt": true, "ts": "2026-12-04T10:00:00.000Z", "geprueft_mit": "npm test" }],
     "nachtraege": [{ "ts": "2026-12-05T12:00:00.000Z", "by": "@lena", "what_worked": "alter Nachtrag 77", "neu": ["77"] }],
     "authors": ["heinrich", "lena"],
+    "auch_unter": ["fix:db-felder-bleiben"],
     "audit_trail": [{ "ts": "2026-12-05T10:00:00.000Z", "action": "updated", "prev_outcome": "partial", "grund": "Zahl nach vorn", "by": "@heinrich via claude-code/2.1.334" }]
   },
   "bleiben": [
-    "pruefspur", "ersetzt", "ersetzt_durch", "ersetzt_am", "ersetzt_grund", "gilt_bis", "gilt_ab",
+    "pruefspur", "ersetzt", "ersetzt_durch", "ersetzt_am", "ersetzt_grund", "gilt_bis", "gilt_ab", "auch_unter",
     "gilt_fuer", "laeuft_ab", "nachtraege", "authors", "recall_count", "last_recalled_at", "search_questions"
   ]
 }

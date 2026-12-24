@@ -17,6 +17,7 @@
  */
 
 import { GESCHWAERZT } from './geheimnis-filter.js';
+import { klartext } from './klartext.js';
 
 export type PersonendatenArt = 'iban' | 'karte' | 'steuer_id' | 'email';
 
@@ -201,7 +202,18 @@ export function schwaerzePersonendaten(
   text: string,
   arten: readonly PersonendatenArt[],
 ): { text: string; arten: PersonendatenArt[] } {
-  const s = String(text ?? '');
+  // Zwei Durchgaenge wie in geheimnis-filter.ts: unsichtbare Zeichen verstecken auch eine IBAN.
+  const roh = schwaerzeSichtbar(String(text ?? ''), arten);
+  const klar = klartext(roh.text);
+  if (klar === roh.text) return roh;
+  const zweite = schwaerzeSichtbar(klar, arten);
+  return zweite.arten.length === 0 ? roh : { text: zweite.text, arten: [...new Set([...roh.arten, ...zweite.arten])].sort() };
+}
+
+function schwaerzeSichtbar(
+  s: string,
+  arten: readonly PersonendatenArt[],
+): { text: string; arten: PersonendatenArt[] } {
   const sp: Spanne[] = [];
   if (arten.includes('iban')) {
     for (const [von, bis] of treffer(s, RE_IBAN)) if (ibanOk(s.slice(von, bis))) sp.push({ von, bis, art: 'iban' });

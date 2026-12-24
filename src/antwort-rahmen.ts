@@ -51,6 +51,20 @@ export const GERAHMTE_WERKZEUGE: ReadonlySet<string> = new Set([
   'memory_crystalize',
   'team_crystallize',
   'team_synthesize',
+  // Audit 12/2026: auch diese geben gespeicherten Text wieder. Die Werte aus cache_get, cache_mget und
+  // cache_stream_get bleiben ungerahmt: das sind Daten der Anwendung, und der Rahmen wuerde Etiketten darin
+  // umschreiben (<system> wird ‹system›), also den Wert verfaelschen.
+  'roadmap_list',
+  'roadmap_next',
+  'syndicate_stats',
+  'brain_marketplace',
+  'brain_share_list',
+  'brain_who_knows',
+  'brain_file_map',
+  'brain_diff',
+  'trace_dependency',
+  'ckg_inspect',
+  'knowledge_decay',
 ]);
 
 /** Rahmt die Antwort eines Lese-Werkzeugs; alle anderen Antworten bleiben unveraendert. */

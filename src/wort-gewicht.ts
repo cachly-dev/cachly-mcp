@@ -42,9 +42,13 @@
  * ist jedes Wort in 20 Prozent oder mehr: dort hiesse "selten" nie, und jede
  * Frage schwiege. Darum gelten beide Anteile nur zusammen mit einer
  * Mindestzahl an Lektionen (`*_MIN_LEKTIONEN`), und unter
- * GEWICHT_MIN_BESTAND Eintraegen rechnet die Suche das Gewicht gar nicht erst
- * aus: dort bleibt es beim alten Zaehlen. Neue Nutzer bekommen damit nie ein
- * strengeres Urteil als vorher.
+ * GEWICHT_MIN_BESTAND Eintraegen gilt keine Haeufigkeit.
+ *
+ * Seit 23.12.2026 zaehlt auch dort nicht mehr der rohe Zaehler, sondern
+ * `wortGewichtKlein`: je getipptem Wort einmal, ohne Woerter, die nichts ueber
+ * das Thema sagen (beleglose-woerter.ts). Vorher schwieg ein kleines Brain bei 25
+ * von 480 Fremdfragen; ein Wort und sein Stamm, beide nur unscharf getroffen,
+ * reichten als Beleg. Zahlen: `npm run bench:qualitaet`.
  *
  * Reines Modul: Haeufigkeiten hinein, Gewicht heraus.
  */
@@ -108,6 +112,58 @@ export function wortGewichtBerechnen(
     if (df === null) continue;
     const art = wortArt(df, bestand, s);
     summe += art === 'selten' ? 1 : art === 'mittel' ? HALBES_GEWICHT : 0;
+  }
+  return summe;
+}
+
+function einBuchstabeDaneben(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a === b) return a === b;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let ea = a.length, eb = b.length;
+  while (ea > i && eb > i && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  if (ea - i <= 1 && eb - i <= 1) return true;
+  // Zwei vertauschte Nachbarn ("tiemout") sind der haeufigste Tippfehler ueberhaupt.
+  return ea - i === 2 && eb - i === 2 && a[i] === b[i + 1] && a[i + 1] === b[i];
+}
+
+/**
+ * Wie viel ein unscharfer Treffer in einem kleinen Bestand belegt:
+ *
+ *   1    das getippte Wort steht GANZ im Text, nur mit Anhang ("tunnel" in
+ *        "tunnelkonfiguration"), oder ein langes Wort mit einem Tippfehler
+ *   0,5  nur ein Stueck des getippten Worts steht da ("zertifikatsfehler" auf
+ *        "zertifikat")
+ *   0    der Rest. Zwei Aenderungen an einem Wort mit fuenf Buchstaben machen aus
+ *        "kater" jedes zweite Wort; gemessen belegte das in zwoelf von zwoelf
+ *        kleinen Brains eine Frage nach Hundefutter.
+ */
+export function unscharfWert(getippt: string, imText: string): number {
+  const n = getippt.length;
+  if (n >= 5 && imText.startsWith(getippt)) return 1;
+  if (n >= 7 && imText.includes(getippt)) return 1;
+  if (n >= 6 && einBuchstabeDaneben(getippt, imText)) return 1;
+  if (imText.length >= 6 && getippt.includes(imText)) return HALBES_GEWICHT;
+  return 0;
+}
+
+/**
+ * Das Gewicht unter GEWICHT_MIN_BESTAND: je getipptem Wort (Gruppe seiner Token)
+ * 1 bei genauem Treffer, sonst was `unscharfWert` sagt.
+ */
+export function wortGewichtKlein(
+  gruppen: readonly (readonly string[])[],
+  exakt: ReadonlySet<string>,
+  unscharfAuf: ReadonlyMap<string, string>,
+): number {
+  let summe = 0;
+  for (const gr of gruppen) {
+    let wert = 0;
+    for (const t of gr) {
+      const auf = unscharfAuf.get(t);
+      wert = Math.max(wert, exakt.has(t) ? 1 : auf !== undefined ? unscharfWert(t, auf) : 0);
+    }
+    summe += wert;
   }
   return summe;
 }

@@ -475,17 +475,43 @@ export { ABLEHN_ABSTAND };
  * Als reine Funktion herausgelöst, damit die Probe sie ohne den ganzen
  * Recall-Apparat prüfen kann.
  */
-export function knapperSiegSatz(abstand: number | null): string | null {
+export function knapperSiegSatz(abstand: number | null, paar?: readonly [string, string]): string | null {
   if (abstand === null || abstand >= ABLEHN_ABSTAND) return null;
   return (
-    '⚖️ **No clear winner** — rank 1 is only '
+    `⚖️ **No clear winner** — ${paar ? `\`${paar[0]}\` and \`${paar[1]}\` are` : 'the top two are'} only `
     + abstand.toFixed(2)
-    + ` points ahead of rank 2 (threshold ${ABLEHN_ABSTAND}). With a gap this small the order `
-    + 'is a guess: measured, such answers miss 6 to 9 times more often than others. '
-    + 'The matches below are the nearest entries, not a finding.'
+    + ` points apart (threshold ${ABLEHN_ABSTAND}). Compare both before you rely on the first: `
+    // Haelfte A 353 falsch / 56 richtig, Haelfte B 420 / 47 (Kopfkommentar). Bis 23.12.2026
+    // stand hier "miss 6 to 9 times more often than others": das Verhaeltnis falsch zu
+    // richtig, gelesen als Vergleich mit den uebrigen Antworten.
+    + 'measured, the top hit was wrong in 86 to 90% of such cases.'
   );
 }
 
+
+/**
+ * Der Abstand zwischen den zwei besten Lektionen, die der Leser WIRKLICH sieht.
+ *
+ * Bis 23.12.2026 zaehlte der ganze Topf. Damit stand "No clear winner" auch dann
+ * da, wenn der Zweite gar nicht gezeigt wurde (privat, ersetzt, ohne Beleg
+ * ausgeblendet) oder wenn beide dasselbe sagten. Eine Warnung, die sich auf
+ * etwas Unsichtbares bezieht, lernt man zu ueberlesen.
+ *
+ * `gleich` erkennt fast gleiche Lektionen: zwischen denen ist die Reihenfolge
+ * kein Ratespiel, sondern egal. Das Signal selbst (Punkte aus fuenf Merkmalen)
+ * und die Schwelle bleiben, wie sie auf Haelfte A/B gemessen wurden.
+ */
+export function spitzenAbstand(
+  gezeigt: readonly string[],
+  punkte: ReadonlyMap<string, number>,
+  gleich: (a: string, b: string) => boolean,
+): { abstand: number; erster: string; zweiter: string } | null {
+  const geordnet = [...new Set(gezeigt)].filter((k) => punkte.has(k)).sort((a, b) => punkte.get(b)! - punkte.get(a)!);
+  const erster = geordnet[0];
+  if (erster === undefined) return null;
+  const zweiter = geordnet.slice(1).find((k) => !gleich(erster, k));
+  return zweiter === undefined ? null : { abstand: punkte.get(erster)! - punkte.get(zweiter)!, erster, zweiter };
+}
 
 export interface Bewertbar {
   /** Kosinus zur Sicht über den ganzen Text, oder -2 wenn kein Vektor da ist. */

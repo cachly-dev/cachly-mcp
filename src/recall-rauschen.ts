@@ -43,12 +43,18 @@ function geschuetzt(t: RauschTreffer): boolean {
   return String(lektion(t)?.severity ?? '').toLowerCase() === 'critical';
 }
 
-export function filtereRecallRauschen<T extends RauschTreffer>(treffer: readonly T[]): RauschErgebnis<T> {
+/**
+ * `kopf`: so viele Treffer vorn bleiben auch ohne Beleg stehen. Gesetzt, wenn die
+ * Bedeutungssuche die Reihenfolge gebaut hat: dann IST der Platz vorn ein Hinweis,
+ * den Wortbelege nicht sehen. Gemessen am 23.12.2026 an 100 Fragen: mit dem
+ * strengeren Wortbeleg fielen ohne diesen Schutz zwei richtige Lektionen heraus.
+ */
+export function filtereRecallRauschen<T extends RauschTreffer>(treffer: readonly T[], kopf = 0): RauschErgebnis<T> {
   const belegt = treffer.filter((t) => istBelegt(t));
   if (belegt.length === 0) return { behalten: [...treffer], ohneBeleg: 0 };
   let ohneBeleg = 0;
-  const behalten = treffer.filter((t) => {
-    if (geschuetzt(t)) return true;
+  const behalten = treffer.filter((t, i) => {
+    if (i < kopf || geschuetzt(t)) return true;
     if (!istBelegt(t)) { ohneBeleg++; return false; }
     return true;
   });

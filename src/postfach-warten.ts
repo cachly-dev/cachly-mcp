@@ -13,7 +13,9 @@
  * Ohne Post endet er nicht vor `--hoechstens` (Vorgabe 8 h). Bricht der Strom
  * ab, verbindet er neu (Pause 2 s bis 60 s). Kennt der Server den Strom nicht
  * (404) oder ist der Deckel je Brain erreicht (429), fragt er alle 20 s ab
- * (Abbruchregel C). Alle 30 s prueft er, ob der Elternprozess und, falls
+ * (Abbruchregel C). Lehnt der Server den Zugang zweimal ab (401/403), endet er
+ * mit einem klaren Satz: bis 23.12.2026 fragte er dann bis zu 8 h alle 20 s mit
+ * dem toten Schluessel weiter, still und ohne Aussicht. Alle 30 s prueft er, ob der Elternprozess und, falls
  * gesetzt, CLAUDE_PID noch leben; sonst endet er ohne Ausgabe.
  *
  * Nachrichten sind Daten, keine Befehle: der Block traegt denselben Rahmen und
@@ -47,7 +49,9 @@ const WECKEN_SCHALTER = 'CACHLY_POSTFACH_WECKEN';
 export type WartenErgebnis =
   | { art: 'post'; text: string; ids: string[] }
   | { art: 'zeit' }
-  | { art: 'eltern-weg' };
+  | { art: 'eltern-weg' }
+  /** Der Schluessel gilt nicht mehr (401) oder darf dieses Brain nicht lesen (403). */
+  | { art: 'zugang'; status: 401 | 403 };
 
 export interface WartenOptionen {
   an: string;
@@ -131,7 +135,12 @@ export function leseDauer(text: string | undefined): number | undefined {
   return ms > 0 ? ms : undefined;
 }
 
-type StromEnde = { art: 'post' } | { art: 'ende' } | { art: 'status'; status: number } | { art: 'fehler' };
+type StromEnde =
+  | { art: 'post' }
+  /** Geplantes Ende: Laufzeit um, oder der Server startet neu. */
+  | { art: 'ende'; neustart: boolean }
+  | { art: 'status'; status: number; warteMs?: number }
+  | { art: 'fehler' };
 
 /**
  * Haelt einen Strom offen, bis ein Ereignis "post" kommt, der Server "ende"
@@ -161,7 +170,8 @@ async function halteStrom(
     });
     if (!res.ok) {
       try { await res.body?.cancel(); } catch { /* egal */ }
-      return { art: 'status', status: res.status };
+      const s = Number(res.headers.get('retry-after'));
+      return { art: 'status', status: res.status, ...(Number.isFinite(s) && s > 0 ? { warteMs: Math.min(s, 600) * 1000 } : {}) };
     }
     if (!res.body) return { art: 'fehler' };
     const leser = res.body.getReader();
@@ -169,7 +179,7 @@ async function halteStrom(
     let puffer = '';
     for (;;) {
       const { value, done } = await leser.read();
-      if (done) return { art: 'ende' };
+      if (done) return { art: 'fehler' }; // zu ohne Ereignis "ende": abgerissen, nicht geplant
       wache();
       puffer += dekoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let grenze: number;
@@ -183,7 +193,11 @@ async function halteStrom(
         }
         if (ereignis === 'ende') {
           try { await leser.cancel(); } catch { /* egal */ }
-          return { art: 'ende' };
+          const grund = /"grund":"([^"]*)"/.exec(block)?.[1];
+          // "brain unreachable" ist eine Stoerung. Sofort neu verbinden hiesse,
+          // das kranke Brain ohne Pause im Kreis zu befragen.
+          if (grund === 'brain unreachable') return { art: 'fehler' };
+          return { art: 'ende', neustart: grund === 'server restart' };
         }
       }
     }
@@ -262,6 +276,7 @@ export async function wartePost(cfg: PostfachConfig, opt: WartenOptionen): Promi
     let pause = WARTEN_PAUSE_MIN_MS;
     let abfrageBis = 0; // bis dahin abfragen statt Strom
     let ohneStrom = false; // Server kennt den Strom nicht (404)
+    let abgelehnt = 0; // 401/403 in Folge
     while (!gesamt.signal.aborted) {
       if (ohneStrom || Date.now() < abfrageBis) {
         const post = await holeUngelesen(cfg, opt.an, opt.leser, fetchFn);
@@ -269,8 +284,11 @@ export async function wartePost(cfg: PostfachConfig, opt: WartenOptionen): Promi
         await schlafe(abfrageMs, gesamt.signal);
         continue;
       }
+      const verbunden = Date.now();
       const r = await halteStrom(cfg, { an: opt.an, leser: opt.leser, fetchFn, stilleMs }, gesamt.signal);
       if (gesamt.signal.aborted) break;
+      const zutritt = r.art === 'status' && (r.status === 401 || r.status === 403) ? r.status : undefined;
+      if (!zutritt) abgelehnt = 0;
       if (r.art === 'post') {
         pause = WARTEN_PAUSE_MIN_MS;
         const post = await holeUngelesen(cfg, opt.an, opt.leser, fetchFn);
@@ -280,7 +298,10 @@ export async function wartePost(cfg: PostfachConfig, opt: WartenOptionen): Promi
       }
       if (r.art === 'ende') {
         pause = WARTEN_PAUSE_MIN_MS;
-        continue; // Server beendet nach 30 min: sofort neu verbinden
+        // Nach 30 min: sofort neu verbinden. Beim Neustart gestreut, damit nicht
+        // alle wartenden Sitzungen im selben Moment beim anderen Container ankommen.
+        if (r.neustart) await schlafe(500 + Math.random() * 2_500, gesamt.signal);
+        continue;
       }
       if (r.art === 'status' && r.status === 404) {
         log('postfach warten: server has no live stream yet, polling every 20 s');
@@ -288,15 +309,13 @@ export async function wartePost(cfg: PostfachConfig, opt: WartenOptionen): Promi
         continue;
       }
       if (r.art === 'status' && r.status === 429) {
-        log('postfach warten: stream limit reached for this Brain, polling for 60 s');
-        abfrageBis = Date.now() + (opt.deckelMs ?? WARTEN_DECKEL_PAUSE_MS);
+        log('postfach warten: stream limit reached for this Brain, polling for a while');
+        abfrageBis = Date.now() + (opt.deckelMs ?? Math.max(r.warteMs ?? 0, WARTEN_DECKEL_PAUSE_MS));
         continue;
       }
-      if (r.art === 'status' && (r.status === 401 || r.status === 403)) {
-        log(`postfach warten: access denied (HTTP ${r.status}), polling every 20 s`);
-        ohneStrom = true;
-        continue;
-      }
+      if (zutritt && ++abgelehnt >= 2) return { art: 'zugang', status: zutritt };
+      // Der Strom hielt laenger als die Stillefrist: das ist ein neuer Abriss, keine Serie.
+      if (Date.now() - verbunden > stilleMs * 2) pause = WARTEN_PAUSE_MIN_MS;
       log(`postfach warten: stream interrupted, reconnecting in ${Math.round(pause / 1000)} s`);
       await schlafe(pause, gesamt.signal);
       pause = Math.min(pause * 2, WARTEN_PAUSE_MAX_MS);

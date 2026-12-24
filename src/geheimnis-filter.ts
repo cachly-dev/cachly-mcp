@@ -24,6 +24,8 @@
  * erkennt tuersteher.ts, nicht diese Datei.
  */
 
+import { klartext } from './klartext.js';
+
 export const GESCHWAERZT = '[GESCHWAERZT]';
 
 interface Muster {
@@ -128,9 +130,21 @@ export interface Schwaerzung {
   funde: string[];
 }
 
-/** Schwaerzt bekannte Geheimnisformen in einem Text. */
+/**
+ * Schwaerzt bekannte Geheimnisformen in einem Text. Steckt eine erst im Klartext (klartext.ts), etwa ein
+ * Token mit einem Nullbreite-Zeichen darin, kommt der geschwaerzte Klartext zurueck: sonst setzte das
+ * Lesen das Token wieder zusammen.
+ */
 export function schwaerze(text: string): Schwaerzung {
-  let t = String(text ?? '');
+  const roh = schwaerzeSichtbar(String(text ?? ''));
+  const klar = klartext(roh.text);
+  if (klar === roh.text) return roh;
+  const zweite = schwaerzeSichtbar(klar);
+  return zweite.funde.length === 0 ? roh : { text: zweite.text, funde: [...roh.funde, ...zweite.funde] };
+}
+
+function schwaerzeSichtbar(text: string): Schwaerzung {
+  let t = text;
   const funde: string[] = [];
   for (const m of MUSTER) {
     t = t.replace(m.re, (treffer: string, ...g: unknown[]) => {

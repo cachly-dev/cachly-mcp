@@ -76,7 +76,8 @@
  * Woerter, die in mehr als 20 % der Lektionen stehen, tragen 0, mittelhaeufige
  * 0,5, und ein unscharfer Treffer allein belegt nichts. Damit schweigt der
  * Abruf bei Fremdfragen, die nur ueber "im", "welche", "braucht" trafen.
- * Darunter gilt weiter der rohe Zaehler.
+ * Darunter gilt seit 23.12.2026 `wortGewichtKlein`: jedes Fachwort einmal, Woerter ohne
+ * Thema (beleglose-woerter.ts) nie. Der rohe Zaehler gilt nur noch, wenn das Gewicht fehlt.
  *
  * Reines Modul: Belege hinein, Urteil heraus. Die Schwellen sind
  * Stellschrauben und stehen bei den anderen in rangfolge-stellschrauben.ts.
@@ -244,7 +245,7 @@ export function abstentionSatz(
     // Der benannte Zaehl-Grund zuerst (Karte 4ssv2t1qqlu6): "N betrachtet,
     // keiner belegt" ist ein strukturiertes Signal, kein weiches Nein. Danach
     // die gelesenen Werte, damit das Urteil nachpruefbar bleibt.
-    `${urteil.geprueft} candidates checked, none confirmed; the best had word evidence ${urteil.besteWortBelege} (needed: ${woerterSchwelle}; words found in more than 20% of lessons count 0), ` +
+    `${urteil.geprueft} candidates checked, none confirmed; the best had word evidence ${urteil.besteWortBelege} (needed: ${woerterSchwelle}; everyday words and words in more than 20% of lessons count 0), ` +
       `highest semantic similarity ${urteil.besteNaehe.toFixed(2)} (needed: ${naeheSchwelle.toFixed(2)}), ` +
       `highest local vector similarity ${urteil.besteLokaleNaehe.toFixed(2)} (needed: ${lokalSchwelle.toFixed(2)}).`,
     'They are deliberately NOT shown: a weak match looks like a strong one, and the difference matters.',

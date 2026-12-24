@@ -8,8 +8,10 @@ import {
   HALBES_GEWICHT,
   STANDARD_SCHWELLEN,
   wortArt,
+  unscharfWert,
   wortGewichtBerechnen,
 } from '../wort-gewicht.js';
+import { istBeleglos } from '../beleglose-woerter.js';
 import { GEWICHT_MIN_BESTAND } from '../rangfolge-stellschrauben.js';
 
 /**
@@ -22,7 +24,11 @@ import { GEWICHT_MIN_BESTAND } from '../rangfolge-stellschrauben.js';
  * Die Gegenproben sind die eigentliche Arbeit. Eine Zurueckhaltung, die zu
  * oft greift, nimmt Treffer weg, die geholfen haetten. Darum steht hier
  * ebenso, was NICHT schweigen darf: ein seltenes Wort, zwei mittelhaeufige,
- * und jedes kleine Brain.
+ * und in einem kleinen Brain jedes Fachwort.
+ *
+ * Bis 23.12.2026 galt fuer kleine Brains (unter 200 Lektionen) gar kein Gewicht.
+ * Gemessen (`npm run bench:qualitaet`): sie beantworteten 455 von 480 Fremdfragen
+ * mit unpassenden Lektionen. Jetzt zaehlen dort Woerter ohne Thema nicht mehr.
  */
 
 const MUSTER = ['cachly:lesson:best:*'];
@@ -152,12 +158,18 @@ describe('Suche: wortGewicht je Treffer, wortBelege bleibt unveraendert', () => 
     expect(urteil(treffer).schweigen).toBe(true);
   });
 
-  it('TOR: ein kleiner Bestand bekommt kein Gewicht (altes Verhalten)', async () => {
+  it('TOR: im kleinen Bestand zaehlt keine Haeufigkeit, jedes Fachwort belegt voll', async () => {
     const r = await bestand(GEWICHT_MIN_BESTAND - 1);
-    const treffer = await suche(r, 'braucht');
+    const treffer = await suche(r, 'cache'); // steht in JEDER Lektion
     expect(treffer.length).toBeGreaterThan(0);
-    for (const t of treffer) expect(t.wortGewicht).toBeUndefined();
-    expect(urteil(treffer).schweigen).toBe(false); // wie vor dem Gewicht
+    for (const t of treffer) expect(t.wortGewicht).toBe(1);
+    expect(urteil(treffer).schweigen).toBe(false);
+  });
+
+  it('GEGENPROBE: besteht die Frage nur aus Woertern ohne Thema, zaehlen sie weiter', async () => {
+    const treffer = await suche(await bestand(50), 'braucht');
+    expect(treffer.length).toBeGreaterThan(0);
+    expect(urteil(treffer).schweigen).toBe(false);
   });
 });
 
@@ -182,7 +194,7 @@ describe('Urteil: ein Alltagswort allein reicht nicht mehr', () => {
     const satz = abstentionSatz(u);
     expect(satz).toContain(SCHWEIGEN_MARKE);
     expect(satz).toContain('word evidence 0.5 (needed: 1');
-    expect(satz).toContain('more than 20% of lessons count 0');
+    expect(satz).toContain('everyday words and words in more than 20% of lessons count 0');
     expect(satz).not.toContain('evidence 5 ');
   });
 
@@ -222,11 +234,11 @@ describe('Code-Index zaehlt nicht mit: nur Lektionen bestimmen, was alltaeglich 
     return r;
   }
 
-  it('20 Lektionen + 250 Index-Eintraege: das Gewicht ist aus, "tunnel" belegt wie vorher', async () => {
+  it('20 Lektionen + 250 Index-Eintraege: keine Haeufigkeit, "tunnel" belegt voll', async () => {
     const r = await brainMitIndex(20, 250);
     const treffer = await keywordSearch(r as unknown as Redis, MIT_INDEX, 'tunnel bricht ab', 10);
     expect(treffer.length).toBeGreaterThan(0);
-    for (const t of treffer) expect(t.wortGewicht).toBeUndefined();
+    expect(Math.max(...treffer.map((t) => t.wortGewicht!))).toBeGreaterThanOrEqual(1);
     expect(urteil(treffer).schweigen).toBe(false);
   });
 
@@ -277,9 +289,22 @@ describe('Abruf (smart_recall): Fremdfrage schweigt, seltenes Wort wird geliefer
     expect(out).toContain('ci:thema-42');
   });
 
-  it('GEGENPROBE kleines Brain: dieselbe Fremdfrage schweigt NICHT (altes Verhalten)', async () => {
+  it('kleines Brain: dieselbe Fremdfrage schweigt, ein Fachwort wird beantwortet', async () => {
     const r = await bestand(GEWICHT_MIN_BESTAND - 50);
-    const out = await frage(r, 'Welche Temperatur braucht ein Sauerteig zum Gehen');
-    expect(out).not.toContain(SCHWEIGEN_MARKE);
+    expect(await frage(r, 'Welche Temperatur braucht ein Sauerteig zum Gehen')).toContain(SCHWEIGEN_MARKE);
+    expect(await frage(r, 'Wie lange braucht der Cache')).not.toContain(SCHWEIGEN_MARKE);
+  });
+
+  it('kleines Brain: Tippfehler und Wortteil belegen, zufaellig aehnliche Woerter nicht', () => {
+    expect(unscharfWert('zertifiakt', 'zertifikat')).toBe(1);
+    expect(unscharfWert('tunnel', 'tunnelkonfiguration')).toBe(1);
+    expect(unscharfWert('zertifikatsfehler', 'zertifikat')).toBe(0.5);
+    expect(unscharfWert('kater', 'karte')).toBe(0);
+    expect(unscharfWert('hund', 'hand')).toBe(0);
+  });
+
+  it('beide Schreibweisen: "für" und "fuer", "Welches" und "welches" sagen nichts ueber das Thema', () => {
+    for (const w of ['Welches', 'brauche', 'schnellsten', 'plötzlich', 'ploetzlich', 'need', "don't"]) expect(istBeleglos(w), w).toBe(true);
+    for (const w of ['build', 'start', 'cache', 'Zugriff', 'timeout', 'go2']) expect(istBeleglos(w), w).toBe(false);
   });
 });

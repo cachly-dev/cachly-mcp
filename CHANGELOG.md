@@ -18,6 +18,27 @@
 - **New command `team-pack`**: writes the team setup from the Brain into the repo as one declarative pack (`cachly-team-pack.json`: rules, skills, hooks, MCP entry) plus the files it describes. `team-pack --check` changes nothing and lists every difference to the Brain and to the files. Exit 0: in sync, 1: drift, 2: could not check. No key and no personal skill goes into the pack.
 - **New command `snapshot`**: saves the approved lessons to `~/.cachly` (owner-only file, secrets redacted). `snapshot search "<query>"` searches them without network, with the word search of the product. Every output starts with `Offline snapshot (as of <date>) — not live`. `uninstall --global` removes the file.
 
+## [0.14.76] - 2026-12-24 - *"The current answer, on a connection that holds."*
+
+- `smart_recall` shows the current version of a replaced lesson in its place, also when that version shares no word with the question, and follows chains (A → B → C). Before, the outdated text usually stayed in the answer with a pointer next to it. `recall_best_solution` prints the current version above the replaced one.
+- Lessons whose check failed (`lesson_verified` with `haelt=false`) or whose validity date has passed rank behind up to three valid matches. Age alone still changes nothing.
+- "No matches found" now works in small Brains too: words that say nothing about the subject ("which", "need", "how long") no longer count as evidence. Best hits of the search by meaning are no longer hidden as noise.
+- "No clear winner" names the two lessons it compares and only looks at lessons you are shown.
+- Writing the same statement under a second topic name merges it into the existing lesson instead of storing it twice. Only for identical statements (case, punctuation, markup and umlaut spelling aside); another number, a negation or a different order keeps them apart. Both names stay recallable.
+- The security gate reads umlauts, look-alike letters, invisible characters and base64, and no longer flags team rules such as "force-push to main is forbidden". A flagged lesson can no longer replace a good one.
+- Remote server (`mcp.cachly.dev`): slow tool calls send a sign of life every 15 s, so proxies no longer cut the stream ("SSE stream ended without a response", HTTP/2 `INTERNAL_ERROR`).
+- A restart of the server lets open calls finish (up to 20 s). What cannot finish gets a clear answer instead of a cut connection. An unreachable Brain can no longer delay the exit by more than 5 s.
+- No tool call holds a remote connection longer than 55 s. After that the answer says what happened and what to check.
+- `GET /mcp` answers 405, as the MCP specification asks of servers without a separate event stream. Before, it opened a stream that never carried anything.
+- Clear messages for rate limits (with the seconds to wait), timeouts, short API outages and expired sign-ins. A key revoked mid-session now leads to a real 401, so your client can sign in again at once.
+- A single failed read is retried once. Writes are never repeated.
+- After a dropped connection to the Brain, the next call reconnects. Before, it failed with "Connection is closed".
+- `postfach warten` ends with a clear sentence when the key is no longer accepted. Before, it kept asking every 20 s for up to 8 hours. It also waits longer between attempts when the Brain is unreachable.
+- Sign-in behind a company proxy: `autopilot`, `setup` and `join` now say why cachly cannot be reached and which setting helps (`NODE_USE_ENV_PROXY=1`, `NODE_EXTRA_CA_CERTS`). If the network drops while you confirm the code, the terminal says so and keeps waiting.
+- New `/ready` on the HTTP server shows whether it reaches the API. `/health` stays a plain liveness check.
+- Text that looks harmless on screen but not to a model (zero-width characters inside words, full-width or decorated letters) is now checked in the form the model reads, for instructions and for secrets.
+- Notes, handoffs, checkpoints and session summaries that were flagged as a possible instruction no longer appear in the briefing or in `smart_recall`; a short line says so. A flagged addition to another author's lesson is not stored.
+
 ## [0.14.72] - 2026-12-22 - *"Your sign-in code survives."*
 
 - `autopilot`, `setup`, `login` and `join` remember the sign-in code. If the command is stopped while you are still in the browser (an AI agent's time limit, Ctrl+C, a closed terminal), run it again: the same code continues. If you confirmed it in the meantime, the setup goes on without a second visit to the browser.

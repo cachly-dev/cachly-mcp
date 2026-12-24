@@ -172,7 +172,7 @@ export function clientCredentialsTokenUrl(c: ClientCredentials): string {
   return `${c.authBase ?? DEFAULT_AUTH_BASE}/token`;
 }
 
-export function handleApiError(status: number, detail: string, reason?: string, gehostet = false): never {
+export function handleApiError(status: number, detail: string, reason?: string, gehostet = false, retryAfter?: string | null): never {
   // Lokal: zwei Zeilen zum Kopieren (konto-bruecke.ts). Im gehosteten Server (HTTP)
   // hilft ein npx-Befehl nicht, dort bleibt der Web-Text.
   const abgewiesen = status === 401 || (status === 403 && reason === 'key_management_needs_login');
@@ -180,6 +180,14 @@ export function handleApiError(status: number, detail: string, reason?: string, 
     throw new McpError(
       ErrorCode.InvalidRequest,
       `${status === 401 ? 'Authentication failed (401)' : 'Access denied (403)'}: ${detail}\n\n${rettungsZeilen(reason)}`,
+    );
+  }
+  if (status === 401 && gehostet) {
+    // Im gehosteten Server gibt es beim Nutzer kein CACHLY_JWT: er hat sich im Client
+    // angemeldet oder einen Schluessel in den Kopf gesetzt.
+    throw new McpError(
+      ErrorCode.InvalidRequest,
+      `Authentication failed (401): ${detail}\n\nYour cachly sign-in or API key expired or was revoked. Reconnect cachly in your AI client to sign in again, or put a new key in the Authorization header: ${SETUP_URL}`,
     );
   }
   if (status === 401) {
@@ -201,6 +209,20 @@ export function handleApiError(status: number, detail: string, reason?: string, 
     throw new McpError(
       ErrorCode.InvalidRequest,
       `cachly API error 400: ${detail}\n\nTip: omit the instance_id parameter entirely — the configured instance of this session is used automatically. Never guess an id.`,
+    );
+  }
+  if (status === 429) {
+    const s = Number(retryAfter);
+    const warten = Number.isFinite(s) && s > 0 ? `Wait ${Math.ceil(s)} s` : 'Wait about a minute';
+    throw new McpError(
+      ErrorCode.InternalError,
+      `cachly API error 429: ${detail}\n\nRate limit reached. ${warten}, then send the same call again. Your key is fine, no new sign-in is needed.`,
+    );
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    throw new McpError(
+      ErrorCode.InternalError,
+      `cachly API error ${status}: ${detail}\n\nThe cachly API is briefly unavailable (for example during an update). Please try again in a moment. Your key is fine.`,
     );
   }
   throw new McpError(ErrorCode.InternalError, `cachly API error ${status}: ${detail}`);

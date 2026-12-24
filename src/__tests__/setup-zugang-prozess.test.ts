@@ -54,6 +54,7 @@ async function gegenstelle(
       if (pfad === '/auth/device/token') {
         if (roh.includes(PAIR)) return json(400, { error: 'expired_token' });
         const [status, body] = tokenAntworten[Math.min(n++, tokenAntworten.length - 1)]!;
+        if (status === 0) { res.destroy(); return; } // Leitung reisst ab
         return json(status, body);
       }
       if (pfad === '/api/v1/instances') {
@@ -113,6 +114,17 @@ describe('Einrichtung als echter Prozess', () => {
     const { ausgabe } = await starte(['autopilot', '--instance-id', INSTANZ], g.url, heimMit(GESPEICHERT));
     expect(anmeldungen(g.anfragen)).toBe(0);
     expect(ausgabe).toContain('Already signed in on this machine');
+  }, 60_000);
+
+  it('Netz faellt waehrend des Wartens aus: einmal sagen, weiter warten, Anmeldung gelingt', async () => {
+    const weg: [number, unknown] = [0, null];
+    const g = await gegenstelle([weg, weg, weg, weg, [200, { access_token: NEU }]], [NEU]);
+    aufraeumen.push(() => g.server.close());
+    const heim = heimMit();
+    const { ausgabe } = await starte(['autopilot'], g.url, heim);
+    expect(ausgabe.split('cachly cannot be reached right now').length - 1).toBe(1);
+    expect(ausgabe).toContain('your code stays valid');
+    expect(ablage(heim)).toBe(NEU);
   }, 60_000);
 
   it.each([

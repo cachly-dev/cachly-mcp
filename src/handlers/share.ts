@@ -12,6 +12,7 @@ import {
 import { cachlyUrl } from '../cachly-url.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { schwaerze } from '../geheimnis-filter.js';
+import { istKritischeRegel } from '../aktive-regeln.js';
 import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 import { teamweitLesbar } from './team.js';
@@ -308,6 +309,7 @@ export async function handleShareTool(
       const importLog: string[] = [];
       let geschwaerztAnzahl = 0;
       let markiertAnzahl = 0;
+      let herabgestuft = 0;
       let personenAnzahl = 0;
       const personenArten = await holePersonendatenArten(instance_id, apiFetch);
       // Die Share stammt von Fremden: Geheimnisse schwaerzen, Verdacht markieren (schreibtor.ts).
@@ -320,9 +322,15 @@ export async function handleShareTool(
         if (tor.geschwaerzt.length) geschwaerztAnzahl++;
         if (tor.personendaten?.length) personenAnzahl++;
         if (tor.verdacht.length) markiertAnzahl++;
-        const lesson: StoredLesson = tor.verdacht.length
+        const geprueft: StoredLesson = tor.verdacht.length
           ? { ...tor.felder, tags: markiert(tor.felder.tags, tor.verdacht) }
           : tor.felder;
+        // Kritische rule:-Lektionen stehen im Briefing als "follow them in this session" (aktive-regeln.ts,
+        // kritische-regeln.ts). Diesen Rang vergibt nur das eigene Team, keine fremde Share (Audit 12/2026).
+        const lesson: StoredLesson = istKritischeRegel(geprueft as { topic: string; severity?: string })
+          ? Object.assign({}, geprueft, { severity: 'major' })
+          : geprueft;
+        if (lesson !== geprueft) herabgestuft++;
 
         const topic = topic_prefix ? `${topic_prefix}:${lesson.topic}` : lesson.topic;
         const bestKey = `cachly:lesson:best:${topic}`;
@@ -379,6 +387,7 @@ export async function handleShareTool(
         ...(skipped > 0 ? [`**Skipped (low confidence):** ${skipped}`] : []),
         ...(conflicts > 0 ? [`**Skipped (already exist):** ${conflicts}  _(pass \`overwrite=true\` to replace)_`] : []),
         ...zaehlHinweise(geschwaerztAnzahl, markiertAnzahl, `${lessons.length} entries`, personenAnzahl),
+        ...(herabgestuft > 0 ? [`**Critical → major:** ${herabgestuft}  _(a shared Brain cannot set critical rules for yours; raise them yourself after review)_`] : []),
         ...hinweise(titelTor, 'notiz'),
         ``,
       ];

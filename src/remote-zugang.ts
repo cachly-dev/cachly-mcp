@@ -282,6 +282,11 @@ export class BegrenzterSpeicher<V> {
     this.eintraege.delete(schluessel);
   }
 
+  /** Wie vergiss, fuer alle Eintraege, deren Schluessel so beginnt. */
+  vergissMitVorsatz(vorsatz: string): void {
+    for (const k of [...this.eintraege.keys()]) if (k.startsWith(vorsatz)) this.eintraege.delete(k);
+  }
+
   /** Nur entfernen, wenn es noch derselbe Wert ist (ein neuerer Eintrag bleibt). */
   vergissWenn(schluessel: string, wert: V): void {
     if (this.eintraege.get(schluessel)?.wert === wert) this.eintraege.delete(schluessel);
@@ -482,6 +487,11 @@ export interface ZugangsAufloeser {
    * Brain: "" (die Werkzeuge melden das, die Verbindung bleibt stehen).
    */
   loese(schluessel: string, instanzKopf: string | undefined, aufruferIp?: string, art?: ZugangsArt): Promise<string>;
+  /**
+   * Die API hat diesen Schluessel mitten in einem Werkzeug mit 401 abgelehnt: das
+   * gemerkte Ja gilt nicht mehr. Die naechste Anfrage fragt die API neu.
+   */
+  vergiss(schluessel: string): void;
   /** Nur fuer Tests und Abbau. */
   leeren(): void;
 }
@@ -615,6 +625,9 @@ export function baueZugangsAufloeser(
         laufend.set(merker, p);
       }
       return p;
+    },
+    vergiss(schluessel) {
+      gut.vergissMitVorsatz(`${hashDesSchluessels(schluessel)}|`);
     },
     leeren() {
       gut.leeren();

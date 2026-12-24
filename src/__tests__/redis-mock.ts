@@ -239,9 +239,15 @@ export class MockRedis {
     return count;
   }
 
+  /** -2: gibt es nicht, -1: ohne Ablauf (der Mock laesst nichts ablaufen). */
+  async ttl(key: string): Promise<number> {
+    return this.alleSchluessel().includes(key) ? -1 : -2;
+  }
+
   /** Simplified scanStream: returns all matching keys in a single 'data' event. */
   scanStream(opts: { match: string; count?: number }): EventEmitter {
-    const emitter = new EventEmitter();
+    // Der echte ScanStream ist ein Readable: wer genug hat, ruft destroy().
+    const emitter = Object.assign(new EventEmitter(), { destroy: () => {} });
     const pattern = opts.match.replace(/\*/g, '.*').replace(/\?/g, '.');
     const regex = new RegExp(`^${pattern}$`);
     const matches = this.alleSchluessel().filter(k => regex.test(k));

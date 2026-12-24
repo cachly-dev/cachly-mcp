@@ -59,8 +59,12 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { normalisiereAccept, setzeAccept } from './http-accept.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { mitFrist, recallFrist, fristText } from './speicher-wache.js';
+import { mitFrist, recallFrist, fristText, speicherKnapp } from './speicher-wache.js';
 import { bindeAnker, zugangsMerkmal } from './index-anker.js';
+import {
+  Abgang, halteStromWach, starteSelbstheilung, werkzeugFristMs, werkzeugFristText, HEILUNG_SCHWELLE, KEEP_ALIVE_MS, NEUSTART_TEXT,
+} from './remote-strom.js';
+import { apiNetzfehlerText, leseMitZweitemVersuch, netzHinweis, ursachenCodes } from './netz-fehler.js';
 import {
   CallToolRequestSchema,
   ErrorCode,
@@ -634,12 +638,23 @@ interface DeviceFlowState {
   codeVon?: 'cachly' | 'keycloak';
 }
 let _deviceFlow: DeviceFlowState | null = null;
+/** Der letzte Netzfehler der Anmeldung. Ohne ihn hiess jedes Scheitern nur "could not start". */
+let _anmeldeFehler: unknown;
+
+/** Warum die Anmeldung nicht ans Netz kommt, mit dem naechsten Schritt. Leer ohne Netzfehler. */
+function anmeldeNetzZeilen(): string[] {
+  if (!_anmeldeFehler) return [];
+  const grund = ursachenCodes(_anmeldeFehler)[0] ?? (_anmeldeFehler as Error)?.message ?? 'unknown';
+  const hinweis = netzHinweis(_anmeldeFehler);
+  return [`Reason: this computer could not reach cachly (${grund}).`, ...(hinweis ? [hinweis] : [])];
+}
 
 async function startDeviceFlow(quelle: UrlQuelle = 'ambient-signin'): Promise<DeviceFlowState | null> {
   // Try the cachly API device flow first. It returns a long-lived API key directly
   // on poll (no separate JWT→key exchange needed) and is served at the ROOT paths
   // /auth/device + /auth/device/token (NOT under /api/v1). Requires VALKEY_L1_URL on
   // the API; when unset the API returns 503 and we fall through to Keycloak below.
+  _anmeldeFehler = undefined;
   try {
     const res = await fetch(`${API_URL}/auth/device`, {
       method: 'POST',
@@ -673,7 +688,7 @@ async function startDeviceFlow(quelle: UrlQuelle = 'ambient-signin'): Promise<De
         codeVon: 'cachly',
       };
     }
-  } catch { /* fall through to Keycloak */ }
+  } catch (e) { if (ursachenCodes(e).length) _anmeldeFehler = e; /* fall through to Keycloak */ }
   // Fallback: direct Keycloak endpoint
   try {
     const AUTH_BASE = 'https://auth.cachly.dev/realms/cachly/protocol/openid-connect';
@@ -698,7 +713,7 @@ async function startDeviceFlow(quelle: UrlQuelle = 'ambient-signin'): Promise<De
       polling: false,
       codeVon: 'keycloak',
     };
-  } catch { return null; }
+  } catch (e) { _anmeldeFehler ??= e; return null; }
 }
 
 /** Frist eines Geraete-Codes in ms: die Angabe des Servers, sonst 10 min, hoechstens 1 h. */
@@ -1203,7 +1218,7 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
   }
   const { roh: client, nutzbar } = verbunden;
 
-  // Drop the client from the pool AND close its socket on error/end, so a
+  // Drop the client from the pool AND close its socket once it is gone, so a
   // mid-session Redis drop doesn't leak sockets across reconnects. disconnect()
   // is idempotent and safe to call from these handlers. The next tool call
   // rebuilds the connection (self-healing). Attached only AFTER the first
@@ -1212,7 +1227,13 @@ async function baueVerbindung(instance_id: string, poolKey: string = instance_id
     if (remote) remotePool.vergissWenn(poolKey, nutzbar); else pool.delete(instance_id);
     client.disconnect();
   };
-  client.on('error', evict);
+  // Ein abgerissener Socket meldet ZUERST 'error', dann 'close', und erst danach
+  // laeuft reconnectOnce. Bis 23.12.2026 stand hier evict fuer jeden 'error': das
+  // disconnect() darin beendete den Client, bevor er neu verbinden konnte, und der
+  // laufende Befehl starb mit "Connection is closed" (nachgestellt gegen echten
+  // Valkey, remote-vertrag-prozess.test.ts). Scheitert das Neuverbinden, kommt
+  // 'end'. Nur eine Absage des Servers (z. B. neues Passwort) raeumt sofort ab.
+  client.on('error', (e: Error) => { if (e?.name === 'ReplyError') evict(); });
   client.on('end', evict);
 
   // Remote: der Suchindex gehoert zum Zugang, nicht zur Verbindung (index-anker.ts).
@@ -1242,6 +1263,11 @@ function aktuelleProjektHeader(): Record<string, string> {
   return _projektCacheHeader;
 }
 
+/** Gesetzt im HTTP-Modus: vergisst den gemerkten Zugang eines Schluessels (remote-zugang.ts). */
+let _vergissZugang: ((schluessel: string) => void) | undefined;
+/** Gesetzt im HTTP-Modus: geordneter Abgang vor dem Prozessende (remote-strom.ts). */
+let _httpAbgang: (() => Promise<void>) | undefined;
+
 async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = false): Promise<T> {
   // Self-healing pass: proactively refresh a near-expiry token into a long-lived
   // key *before* it can fail. On the first call only (the heal is internally
@@ -1255,7 +1281,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
   const schluessel = jwt();
   checkJwt(schluessel);
   const timeoutMs = Number(process.env.CACHLY_API_TIMEOUT_MS ?? 15_000);
-  const res = await fetch(`${API_URL}${pruefeApiPfad(path)}`, {
+  const anfrage = (): Promise<Response> => fetch(`${API_URL}${pruefeApiPfad(path)}`, {
     ...options,
     signal: options.signal ?? AbortSignal.timeout(timeoutMs),
     headers: {
@@ -1265,7 +1291,20 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
       ...options.headers,
     },
   });
+  let res: Response;
+  try {
+    // Nur Lesen wird wiederholt: ein POST koennte beim ersten Mal angekommen sein.
+    res = (options.method ?? 'GET').toUpperCase() === 'GET' ? await leseMitZweitemVersuch(anfrage) : await anfrage();
+  } catch (err) {
+    const text = apiNetzfehlerText(err, timeoutMs);
+    if (!text) throw err;
+    throw new Error(text, { cause: err });
+  }
   if (!res.ok) {
+    // HTTP-Modus: widerrufener Schluessel oder abgelaufenes Token. Den gemerkten
+    // Zugang vergessen, damit die NAECHSTE Anfrage HTTP 401 mit WWW-Authenticate
+    // bekommt und der Client sich neu anmeldet, statt bis zu 10 min Werkzeugfehler zu sehen.
+    if (res.status === 401 && istMehrmandant()) _vergissZugang?.(schluessel);
     // A 401 means the token was rejected server-side (e.g. revoked or expired
     // between diagnosis and the call). Try to self-heal once, then retry — so a
     // recoverable credential never silently turns into "0 recalls".
@@ -1279,7 +1318,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
     // Stufe 2: Status und Code der Antwort (z. B. 409 member_access_unavailable,
     // 403 role_viewer) reisen am Fehler mit (rolle.ts, apiFehler).
     const reason = (body as { reason?: string }).reason;
-    try { handleApiError(res.status, detail, reason, istMehrmandant()); } catch (e) { throw markiereApiFehler(e, res.status, body); }
+    try { handleApiError(res.status, detail, reason, istMehrmandant(), res.headers.get('retry-after')); } catch (e) { throw markiereApiFehler(e, res.status, body); }
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -1500,6 +1539,8 @@ const istEndgueltig = (t: TokenAntwort | null): boolean =>
   Boolean(t?.error) && t?.error !== 'authorization_pending' && t?.error !== 'slow_down';
 
 /** Eine Abfrage beim Aussteller des Codes. Netzfehler und 5xx: `null`, weiter warten. */
+/** Abfragen in Folge, die nicht einmal eine Antwort bekamen. */
+let _abfragenOhneNetz = 0;
 async function frageTokenAb(flow: DeviceFlowState): Promise<TokenAntwort | null> {
   try {
     const res = flow.codeVon === 'keycloak'
@@ -1515,8 +1556,14 @@ async function frageTokenAb(flow: DeviceFlowState): Promise<TokenAntwort | null>
         body: JSON.stringify({ device_code: flow.deviceCode }),
         signal: AbortSignal.timeout(8000),
       });
+    _abfragenOhneNetz = 0;
     return await leseTokenAntwort(res);
-  } catch {
+  } catch (e) {
+    // Bis 23.12.2026 blieb ein Netzausfall hier bis zu 30 min unsichtbar: nur Punkte.
+    if (++_abfragenOhneNetz === 3) {
+      _anmeldeFehler = e;
+      console.log(`\n   ⚠️  cachly cannot be reached right now. Still trying, your code stays valid.\n   ${anmeldeNetzZeilen().join('\n   ')}`);
+    }
     return null;
   }
 }
@@ -1837,6 +1884,7 @@ async function starteAnmeldung(name: string): Promise<string> {
   return [
     '🧠 **cachly AI Brain — Setup required**',
     '',
+    ...(anmeldeNetzZeilen().length ? [...anmeldeNetzZeilen(), ''] : []),
     'Run the setup wizard once in your terminal:',
     '   ```',
     '   npx -y @cachly-dev/mcp-server@latest autopilot',
@@ -2619,12 +2667,23 @@ async function getPromptHandler(req: { params: { name: string } }) {
   return antwort;
 }
 
+/**
+ * Nur der HTTP-Server: kein Werkzeugaufruf haelt eine Verbindung laenger als
+ * werkzeugFristMs offen. Der Client bekommt eine lesbare Antwort, bevor er selbst aufgibt.
+ */
+async function callToolMitFrist(request: Parameters<typeof callToolHandler>[0]): ReturnType<typeof callToolHandler> {
+  const ms = werkzeugFristMs();
+  return mitFrist(callToolHandler(request), ms, () => ({
+    content: [{ type: 'text' as const, text: werkzeugFristText(request.params.name, ms) }], isError: true,
+  }));
+}
+
 /** Haengt alle Handler an einen Server. Beide Betriebsarten teilen sich diese
  *  eine Liste — sonst kennt der HTTP-Server bald etwas, das der stdio-Server
  *  nicht kennt, und niemand merkt es. */
 function registriereHandler(s: Server): void {
   s.setRequestHandler(ListToolsRequestSchema, listToolsHandler);
-  s.setRequestHandler(CallToolRequestSchema, callToolHandler);
+  s.setRequestHandler(CallToolRequestSchema, callToolMitFrist);
   s.setRequestHandler(ListResourcesRequestSchema, listResourcesHandler);
   s.setRequestHandler(ListResourceTemplatesRequestSchema, listResourceTemplatesHandler);
   s.setRequestHandler(ListPromptsRequestSchema, listPromptsHandler);
@@ -3025,18 +3084,21 @@ const fuehreWerkzeugAus = async (
 
 server.setRequestHandler(CallToolRequestSchema, callToolHandler);
 
-// Graceful shutdown – close all Redis connections + auto-end brain session
-process.on('SIGTERM', async () => {
+// Geordnetes Ende. Im HTTP-Betrieb zuerst die laufenden Anfragen zu Ende bringen (Abgang, remote-strom.ts): sie
+// brauchen die Verbindungen, die danach schliessen. Vorher brach jedes Ausrollen sie ab.
+let _beendet = false;
+async function beendeGeordnet(): Promise<void> {
+  if (_beendet) return;
+  _beendet = true;
+  await _httpAbgang?.().catch(() => undefined);
+  // Haengt ein Speicher, wartet niemand mehr darauf.
+  setTimeout(() => process.exit(0), 5_000).unref();
   await autoEndSession().catch(() => undefined);
-  for (const client of alleVerbindungen()) await client.quit().catch(() => undefined);
+  await Promise.all([...alleVerbindungen()].map((client) => client.quit().catch(() => undefined)));
   process.exit(0);
-});
-
-process.on('SIGINT', async () => {
-  await autoEndSession().catch(() => undefined);
-  for (const client of alleVerbindungen()) await client.quit().catch(() => undefined);
-  process.exit(0);
-});
+}
+process.on('SIGTERM', () => { void beendeGeordnet(); });
+process.on('SIGINT', () => { void beendeGeordnet(); });
 
 /**
  * Schreibt nach stderr, aber nie in einen toten Kanal und nie mit Wurf.
@@ -4129,6 +4191,7 @@ if (process.argv[2] === 'join') {
     const vorher = readSavedApiKey();
     const keineAnmeldung = (): Promise<never> => {
       console.log('\n  ⚠️  Could not start sign-in.');
+      for (const z of anmeldeNetzZeilen()) console.log(`   ${z}`);
       console.log(`   Set CACHLY_JWT manually from ${cachlyUrl('/setup-ai', 'join')}\n`);
       sendFunnelEvent('device_flow_failed', { reason: 'device_flow_unavailable' });
       return beendeLauf(1);
@@ -6169,7 +6232,9 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       // Device flow unavailable — web fallback with automatic browser open
       sendFunnelEvent('device_flow_failed', { reason: 'device_flow_unavailable' });
       const signupUrl = cachlyUrl('/setup-ai', cliSource);
-      console.log('   ⚠️  Could not start automatic sign-in. Opening browser for web sign-in...\n');
+      console.log('   ⚠️  Could not start automatic sign-in. Opening browser for web sign-in...');
+      for (const z of anmeldeNetzZeilen()) console.log(`   ${z}`);
+      console.log('');
       console.log(`   URL: \x1b[36m${signupUrl}\x1b[0m`);
       console.log('   1. Sign up / log in at the URL above');
       console.log('   2. Go to Settings → API Keys → Create new key');
@@ -7233,14 +7298,16 @@ if (httpPort) {
     `cachly-mcp HTTP: API ${API_URL}, Aufrufer-Weitergabe ${aufruferAnApi ? 'an' : 'aus (MCP_INTERNAL_SECRET fehlt oder zu kurz)'}\n`,
   );
   const zugang = baueZugangsAufloeser(async (pfad, schluessel) => {
-    const antwort = await fetch(`${API_URL}${pfad}`, {
+    const antwort = await leseMitZweitemVersuch(() => fetch(`${API_URL}${pfad}`, {
       headers: { Authorization: `Bearer ${schluessel}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(8000),
-    });
+    }));
     const body: unknown = antwort.ok ? await antwort.json().catch(() => null) : null;
     const ra = Number(antwort.headers.get('retry-after'));
     return { status: antwort.status, body, retryAfterS: Number.isFinite(ra) && ra > 0 ? ra : undefined };
   }, { grenze: bauePruefGrenze() });
+  _vergissZugang = (schluessel) => zugang.vergiss(schluessel);
+  const abgang = new Abgang();
   // OAuth (remote-oauth.ts): Claude.ai und ChatGPT melden sich ueber Keycloak an,
   // statt einen Kopf zu setzen. Eine kaputte URL in MCP_OAUTH_* bricht den Start ab.
   const oauth = leseOAuthEinstellungen();
@@ -7267,7 +7334,7 @@ if (httpPort) {
     if (res.headersSent) return;
     res.writeHead(status, {
       'Content-Type': 'application/json',
-      ...(status === 429 && retryAfterS ? { 'Retry-After': String(retryAfterS) } : {}),
+      ...(status !== 401 && retryAfterS ? { 'Retry-After': String(retryAfterS) } : {}),
       ...(status === 401 ? { 'WWW-Authenticate': wwwAuthenticate(oauth, 'invalid_token', beschreibung) } : {}),
     });
     res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32001, message: text }, id }));
@@ -7283,6 +7350,16 @@ if (httpPort) {
       teile.push(b);
     }
     return Buffer.concat(teile).toString('utf8');
+  };
+  /**
+   * Die ID der Anfrage fuer eine Ablehnung (JSON-RPC 2.0, Abschnitt 5): nur so
+   * ordnet ein Client den Fehler seinem Aufruf zu. Zu gross oder kaputt: null.
+   */
+  const leseAnfrageId = async (req: import('node:http').IncomingMessage): Promise<string | number | null> => {
+    if (req.method !== 'POST' || !String(req.headers['content-type'] ?? '').includes('application/json')) return null;
+    const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
+    if (roh === undefined) return null;
+    try { return anfrageIdAus(JSON.parse(roh)); } catch { return null; }
   };
   const rumpfFehler = (res: import('node:http').ServerResponse, status: number, code: number, text: string): void => {
     res.writeHead(status, { 'Content-Type': 'application/json', ...(status === 413 ? { Connection: 'close' } : {}) });
@@ -7302,8 +7379,22 @@ if (httpPort) {
     if (url.pathname === '/health') {
       // Bewusst nur Zustand und Fassung. Frueher standen hier die letzten
       // Suchanfragen ohne Treffer — im Mehrmandanten-Betrieb waeren das fremde Texte.
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok', version: CURRENT_VERSION, mode: 'http-remote' }));
+      // Beim Abgang 503: Caddy und Docker nehmen den Prozess dann aus der Verteilung.
+      // Die API steht hier bewusst NICHT: faellt sie aus, naehme Caddy sonst beide
+      // Container heraus, und Clients saehen 503 statt der klaren Meldung. Dafuer: /ready.
+      res.writeHead(abgang.laeuft ? 503 : 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: abgang.laeuft ? 'draining' : 'ok', version: CURRENT_VERSION, mode: 'http-remote' }));
+      return;
+    }
+    if (url.pathname === '/ready') {
+      // Tiefer Blick fuer Ueberwachung und Ausrollen: erreicht dieser Prozess die API?
+      void (async () => {
+        const api = await fetch(`${API_URL}/health`, { signal: AbortSignal.timeout(3000) })
+          .then(async (r) => { await r.body?.cancel(); return r.ok; }).catch(() => false);
+        const bereit = api && !abgang.laeuft;
+        res.writeHead(bereit ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ status: bereit ? 'ready' : abgang.laeuft ? 'draining' : 'api-unreachable', version: CURRENT_VERSION, api, open_requests: abgang.offen }));
+      })().catch(() => undefined);
       return;
     }
     if (beantworteLogo(req, res, url.pathname)) return;
@@ -7331,6 +7422,8 @@ if (httpPort) {
         res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Forbidden: Origin not allowed' }, id: null }));
         return;
       }
+      halteStromWach(res);
+      const lauf = abgang.beginne(res, () => abweisen(res, 503, NEUSTART_TEXT, 1));
       // Caddy setzt X-Real-IP auf die TCP-Adresse des Aufrufers. Die ganze
       // Anfrage, auch die Schluesselpruefung, laeuft mit dieser Adresse.
       const aufrufer = leseAufruferIp(req.headers['x-real-ip'], req.socket.remoteAddress);
@@ -7344,7 +7437,7 @@ if (httpPort) {
             : bearer.grund === 'kein-bearer' ? 'Only "Authorization: Bearer <API key or token>" is accepted.'
             : bearer.grund === 'aussteller' ? tokenFehlerText('aussteller')
             : 'That is not a cachly API key (keys start with cky_). Get a new one: ' + cachlyUrl('/setup-ai', 'setup');
-          return abweisen(res, 401, grund);
+          return abweisen(res, 401, grund, undefined, undefined, await leseAnfrageId(req));
         }
         // ── Ohne Kopf: 401 fuer JEDE MCP-Anfrage (seit 21.12.2026). ──
         // Vorher (Lazy Authentication, 20.11.2026) liefen initialize und
@@ -7362,17 +7455,7 @@ if (httpPort) {
         // statt "id":3). Dafuer wird der Rumpf hoechstens MAX_RUMPF_OHNE_ANMELDUNG
         // gross gelesen; ist er zu gross oder kaputt, bleibt es bei 401 mit id null.
         if (bearer.art === 'fehlt' && req.method !== 'OPTIONS') {
-          let anfrageId: string | number | null = null;
-          if (req.method === 'POST' && String(req.headers['content-type'] ?? '').includes('application/json')) {
-            const roh = await leseRumpf(req, MAX_RUMPF_OHNE_ANMELDUNG);
-            if (roh !== undefined) {
-              try {
-                anfrageId = anfrageIdAus(JSON.parse(roh));
-              } catch {
-                // Kaputter Rumpf: 401 bleibt 401, die ID bleibt null.
-              }
-            }
-          }
+          const anfrageId = await leseAnfrageId(req);
           return abweisen(res, 401, ANLEITUNG_OHNE_KOPF, undefined, ANMELDUNG_ERFORDERLICH, anfrageId);
         }
         // Instanzwahl: Kopf X-Cachly-Instance, sonst Pfad /mcp/<uuid>, sonst
@@ -7384,8 +7467,16 @@ if (httpPort) {
           pfadSegment: mcpPfad.segment,
           suche: url.searchParams,
         });
-        if (wahl.art === 'abgelehnt') return abweisen(res, 400, instanzWahlFehlerText(wahl.quelle));
+        if (wahl.art === 'abgelehnt') return abweisen(res, 400, instanzWahlFehlerText(wahl.quelle), undefined, undefined, await leseAnfrageId(req));
         const gewaehlt = wahl.art === 'ok' ? wahl.instanzId : undefined;
+        /** API weg oder Zugang abgelehnt: Status, Retry-After und die ID der Anfrage. */
+        const zugangGescheitert = async (err: unknown): Promise<void> => {
+          const id = await leseAnfrageId(req);
+          if (err instanceof ZugangAbgelehnt) {
+            return abweisen(res, err.httpStatus, err.message, err.retryAfterS ?? (err.httpStatus === 502 ? 5 : undefined), undefined, id);
+          }
+          return abweisen(res, 502, 'The cachly API is not reachable right now. Please try again in a moment.', 5, undefined, id);
+        };
 
         // ── 2. Mit Schluessel: die API sagt, welche Instanz er oeffnen darf. ──
         let kontext: ReturnType<typeof baueKontext> | undefined;
@@ -7394,8 +7485,7 @@ if (httpPort) {
             const instanzId = await zugang.loese(bearer.schluessel, gewaehlt, aufrufer);
             kontext = baueKontext(bearer.schluessel, instanzId);
           } catch (err) {
-            if (err instanceof ZugangAbgelehnt) return abweisen(res, err.httpStatus, err.message, err.retryAfterS);
-            return abweisen(res, 502, 'The cachly API is not reachable right now. Please try again in a moment.');
+            return zugangGescheitert(err);
           }
         }
         // ── 2b. Mit Zugangstoken: erst hier pruefen (Unterschrift, Zielgruppe, Ablauf),
@@ -7407,11 +7497,24 @@ if (httpPort) {
             kontext = baueKontext(bearer.token, instanzId, a.sub);
           } catch (err) {
             if (err instanceof TokenAbgelehnt) {
-              return err.grund === 'jwks-fehlt' ? abweisen(res, 502, err.message) : abweisen(res, 401, err.message);
+              const id = await leseAnfrageId(req);
+              return err.grund === 'jwks-fehlt'
+                ? abweisen(res, 502, err.message, 5, undefined, id)
+                : abweisen(res, 401, err.message, undefined, undefined, id);
             }
-            if (err instanceof ZugangAbgelehnt) return abweisen(res, err.httpStatus, err.message, err.retryAfterS);
-            return abweisen(res, 502, 'The cachly API is not reachable right now. Please try again in a moment.');
+            return zugangGescheitert(err);
           }
+        }
+
+        // ── 2c. GET: hier gibt es keinen eigenen Ereignisstrom. ──
+        // Der Server ist zustandslos, jede Antwort kommt auf ihrem POST. Bis
+        // 23.12.2026 oeffnete GET trotzdem einen Strom, der nie etwas lieferte: er
+        // hielt je Client einen Server im Speicher, bis ein Proxy ihn beendete, und
+        // der Client verband sich danach von vorn.
+        // 405 ist die Antwort der Spezifikation; Clients arbeiten dann nur mit POST.
+        if (req.method === 'GET') {
+          res.setHeader('Allow', 'POST, DELETE, OPTIONS');
+          return abweisen(res, 405, 'This server has no separate event stream (GET). Send every request with POST; the answer comes on the same connection.');
         }
 
         // ── 3. Die Anfrage laeuft IM Kontext: alles, was sie startet, erbt ihn. ──
@@ -7432,6 +7535,7 @@ if (httpPort) {
             }
             // Schliesst der Client die Verbindung vor der Antwort, ist das der Abbruch.
             const abbruch = new AbortController();
+            lauf.beende = () => abweisen(res, 503, NEUSTART_TEXT, 1, undefined, anfrageIdAus(rumpf));
             res.on('close', () => { if (!res.writableEnded) abbruch.abort(); });
             try {
               const a = await bedieneNeueHttpAnfrage({
@@ -7487,6 +7591,11 @@ if (httpPort) {
           const accept = normalisiereAccept(req.method, req.headers.accept);
           if (accept.aendern) setzeAccept(req, accept.accept);
           const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: accept.nurJson });
+          // Muss der Prozess gehen, bekommt jede noch offene Anfrage ihre Antwort auf
+          // dem eigenen Strom. send() des SDK schreibt sie als SSE oder JSON und
+          // schliesst danach; schon beantwortete IDs lehnt es ab.
+          const ids = (Array.isArray(gelesen) ? gelesen : [gelesen]).filter((m) => typeof m?.method === 'string').map(anfrageIdAus).filter((id) => id !== null);
+          lauf.beende = () => Promise.allSettled(ids.map((id) => t.send({ jsonrpc: '2.0', id, error: { code: -32000, message: NEUSTART_TEXT } })));
           // Aufraeumen, sobald die Antwort durch ist — sonst haelt jede Anfrage
           // ihren Server fest und der Speicher waechst mit jedem Aufruf.
           res.on('close', () => {
@@ -7502,7 +7611,7 @@ if (httpPort) {
             process.stderr.write(`cachly-mcp HTTP: ${(err as Error).message}\n`);
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: (err as Error).message || 'The cachly MCP server could not process this request.' }));
+              res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: (err as Error).message || 'The cachly MCP server could not process this request.' }, id: anfrageIdAus(gelesen) }));
             }
           }
         };
@@ -7516,6 +7625,19 @@ if (httpPort) {
     }
     res.writeHead(404);
     res.end('not found');
+  });
+  httpServer.keepAliveTimeout = KEEP_ALIVE_MS;
+  _httpAbgang = async () => {
+    if (!abgang.laeuft) process.stderr.write(`cachly-mcp HTTP: Abgang, ${abgang.offen} offene Anfragen werden fertig\n`);
+    const abgebrochen = await abgang.gehe(httpServer);
+    if (abgebrochen) schreibeStderr(`[cachly-mcp] shutdown: ${abgebrochen} request(s) not finished in time\n`);
+  };
+  starteSelbstheilung({
+    knapp: () => speicherKnapp(undefined, HEILUNG_SCHWELLE),
+    heile: () => {
+      process.stderr.write('cachly-mcp HTTP: Heap dauerhaft voll, geordneter Neustart statt Absturz\n');
+      void abgang.gehe(httpServer).finally(() => process.exit(1));
+    },
   });
   httpServer.listen(httpPort, () => {
     process.stderr.write(`cachly-mcp HTTP server listening on :${httpPort}\n`);

@@ -82,7 +82,7 @@ describe('Karte g4j4fy030fsp — haengende Ersetzung nach Loeschung', () => {
     expect(out).not.toContain('applies again');
   });
 
-  it('GEGENPROBE smart_recall: existierender Nachfolger ausserhalb der Liste -> Wegweiser unveraendert', async () => {
+  it('GEGENPROBE smart_recall: existierender Nachfolger ausserhalb der Liste -> sein Text steht am Platz der alten Fassung', async () => {
     await lerne('deploy:alte-weisheit', 'Der plugh-Timeout liegt am Netz.');
     // Nachfolger existiert, matcht die Query aber nicht (andere Woerter).
     await lerne('deploy:echte-ursache', 'Der xyzzy-Ausfall lag an DNS.', { ersetzt: 'deploy:alte-weisheit' });
@@ -91,7 +91,10 @@ describe('Karte g4j4fy030fsp — haengende Ersetzung nach Loeschung', () => {
       instance_id: 'i1', query: 'plugh timeout',
     }, getConn, noopApiFetch));
 
-    expect(out).toContain('the current answer:');
+    // Bis 23.12.2026 stand hier nur ein Wegweiser und darunter weiter der ueberholte Text.
+    expect(out).toContain('hidden — replaced by `deploy:echte-ursache`');
+    expect(out).toContain('xyzzy-Ausfall lag an DNS');
+    expect(out).not.toContain('liegt am Netz');
     expect(out).not.toContain('applies again');
   });
 });

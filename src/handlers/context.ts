@@ -2,7 +2,10 @@ import type { Redis } from 'ioredis';
 import { computeEmbedding } from '../embeddings.js';
 import type { Instance } from './brain.js';
 import { schwaerzeFelder } from '../geheimnis-filter.js';
-import { pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
+import { schwaerzePersonendatenFelder } from '../personendaten-filter.js';
+import { holePersonendatenArten, personendatenHinweis } from '../personendaten-stufe.js';
+import { NOTIZ_WARNUNG, NOTIZ_ZURUECKGEHALTEN, verdaechtigeNotizen } from '../schreibtor.js';
+import { pruefeFelder, pruefeVerdacht, verdachtsWarnung } from '../tuersteher.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
 
@@ -13,6 +16,8 @@ export const CONTEXT_TOOL_NAMES = new Set([
   'remember_context', 'recall_context', 'list_remembered', 'forget_context',
 ]);
 
+const LISTE_HOECHSTENS = 200;
+
 export async function handleContextTool(
   name: string,
   args: Record<string, unknown>,
@@ -21,9 +26,17 @@ export async function handleContextTool(
 ): Promise<string | null> {
   switch (name) {
     case 'remember_context': {
-      const geschwaerzt = schwaerzeFelder(args as Record<string, unknown>).felder;
+      const ohneGeheimnis = schwaerzeFelder(args as Record<string, unknown>).felder;
+      const personen = schwaerzePersonendatenFelder(
+        { key: ohneGeheimnis.key, content: ohneGeheimnis.content },
+        await holePersonendatenArten(String(args.instance_id ?? ''), apiFetch),
+      );
+      const geschwaerzt: Record<string, unknown> = { ...ohneGeheimnis, ...personen.felder };
       // Tuersteher: markieren (meta.verdacht + Warnung), nicht verwerfen (tuersteher.ts).
-      const verdacht = pruefeFelder(geschwaerzt);
+      const verdacht = [
+        ...pruefeFelder(geschwaerzt),
+        ...pruefeVerdacht(String(geschwaerzt.key ?? '')).map((f) => `key: ${f.art}/${f.regel}`),
+      ];
       const {
         instance_id,
         key,
@@ -96,6 +109,7 @@ export async function handleContextTool(
         ``,
         `💡 Use \`recall_context("${key}")\` to retrieve this later.`,
         `   Or \`smart_recall("${key.split('_').join(' ')}")\` for semantic search.`,
+        ...(personen.arten.length ? [personendatenHinweis(personen.arten)] : []),
         ...(verdacht.length ? [verdachtsWarnung(verdacht)] : []),
       ].join('\n');
     }
@@ -123,10 +137,15 @@ export async function handleContextTool(
 
         if (keys.length === 0) return `⚠️ No cached context found matching pattern \`${key}\`.`;
 
+        const auffaellig = await verdaechtigeNotizen(redis, keys.slice(0, 10));
         const results: string[] = [`🧠 **Recalled ${keys.length} context entries matching \`${key}\`:**\n`];
         for (const k of keys.slice(0, 10)) {
           const content = await redis.get(k);
           const shortKey = alterSchluessel(redis, k).replace('cachly:ctx:', '');
+          if (auffaellig.has(k)) {
+            results.push(`### ${shortKey}\n${NOTIZ_ZURUECKGEHALTEN}\n`);
+            continue;
+          }
           results.push(`### ${shortKey}\n\`\`\`\n${content?.slice(0, 500)}${(content?.length ?? 0) > 500 ? '…' : ''}\n\`\`\`\n`);
         }
         if (keys.length > 10) results.push(`_(+${keys.length - 10} more matches)_`);
@@ -139,6 +158,8 @@ export async function handleContextTool(
         const content = await redis.get(kontoSchluessel(redis, `cachly:ctx:${cat}:${key}`));
         if (content) {
           const ttl = await redis.ttl(kontoSchluessel(redis, `cachly:ctx:${cat}:${key}`));
+          const voll = kontoSchluessel(redis, `cachly:ctx:${cat}:${key}`);
+          const auffaellig = (await verdaechtigeNotizen(redis, [voll])).has(voll);
           return [
             `🧠 **Recalled Context: \`${key}\`**`,
             ``,
@@ -148,6 +169,7 @@ export async function handleContextTool(
             ``,
             `---`,
             ``,
+            ...(auffaellig ? [NOTIZ_WARNUNG, ``] : []),
             content,
           ].join('\n');
         }
@@ -160,8 +182,10 @@ export async function handleContextTool(
       const {
         instance_id,
         category = 'all',
-        limit = 50,
-      } = args as { instance_id: string; category?: string; limit?: number };
+      } = args as { instance_id: string; category?: string };
+      // Je Eintrag zwei Abfragen: ohne Obergrenze hielt limit=1e9 Server und Speicher auf (Audit 12/2026).
+      const gewuenscht = Math.floor(Number((args as { limit?: unknown }).limit ?? 50));
+      const limit = Number.isFinite(gewuenscht) ? Math.min(LISTE_HOECHSTENS, Math.max(1, gewuenscht)) : 50;
 
       const sofort = await sofortAntwortNeuesBrain(instance_id, apiFetch, '📭 No cached context found.');
       if (sofort) return sofort;
@@ -182,6 +206,7 @@ export async function handleContextTool(
         return `📭 No cached context found.\n\nUse \`remember_context\` to cache context for faster future access.`;
       }
 
+      const auffaellig = await verdaechtigeNotizen(redis, keys.slice(0, limit));
       const lines: string[] = [`🧠 **Cached Context** (${keys.length} entries):\n`];
       for (const k of keys.slice(0, limit)) {
         const ttl = await redis.ttl(k);
@@ -189,7 +214,7 @@ export async function handleContextTool(
         const parts = alterSchluessel(redis, k).replace('cachly:ctx:', '').split(':');
         const cat = parts[0];
         const key = parts.slice(1).join(':');
-        const preview = content?.slice(0, 80).replace(/\n/g, ' ') ?? '';
+        const preview = auffaellig.has(k) ? '⚠ flagged when saved, preview withheld' : content?.slice(0, 80).replace(/\n/g, ' ') ?? '';
         lines.push(
           `  • **${key}** (${cat})`,
           `    Size: ${content?.length ?? 0} chars · TTL: ${ttl === -1 ? '∞' : `${Math.round(ttl / 60)}m`}`,

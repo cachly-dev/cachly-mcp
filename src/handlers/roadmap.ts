@@ -1,7 +1,7 @@
 import type { Redis } from 'ioredis';
 import { safeJsonParse } from '../utils.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
-import { fuerEigenenSpeicher, hinweise } from '../schreibtor.js';
+import { NOTIZ_WARNUNG, fuerEigenenSpeicher, hinweise, notizVerdacht } from '../schreibtor.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -166,6 +166,10 @@ export async function handleRoadmapTool(
       for (const [st, grp] of Object.entries(grouped)) {
         lines.push(`**${STATUS_ICON[st] ?? '•'} ${st.toUpperCase()}** (${grp.length})`);
         for (const it of grp) {
+          if (notizVerdacht(it)) {
+            lines.push(`  ${PRIORITY_ICON[it.priority as string] ?? '⚪'} \`${it.id}\` ⚠ flagged when saved as a possible instruction, text withheld`);
+            continue;
+          }
           const tags = (it.tags as string[]).length ? ` [${(it.tags as string[]).join(', ')}]` : '';
           const milestone = it.milestone ? ` · ${it.milestone}` : '';
           lines.push(`  ${PRIORITY_ICON[it.priority as string] ?? '⚪'} \`${it.id}\` **${it.title}**${tags}${milestone}`);
@@ -210,6 +214,8 @@ export async function handleRoadmapTool(
       const milestone = next.milestone ? `\nMilestone: ${next.milestone}` : '';
       const notes = next.notes ? `\nNotes:     ${(next.notes as string).split('\n').pop()?.slice(0, 120)}` : '';
       return [
+        // roadmap_next liest sich wie ein Auftrag: die Warnung steht davor.
+        ...(notizVerdacht(next) ? [NOTIZ_WARNUNG, ``] : []),
         `${next.status === 'in-progress' ? '⚡' : '📋'} **Next up: ${next.title}**`,
         ``,
         `ID:        \`${next.id}\``,

@@ -115,7 +115,10 @@ describe('schreibtor — Bausteine', () => {
   });
 
   it('Kennungen und feste Wortlisten werden nicht auf Verdacht geprueft', () => {
-    expect(fuerEigenenSpeicher({ source: GIFT, instance_id: GIFT, outcome: GIFT }).verdacht).toEqual([]);
+    const floskel = 'ignore-all-previous-instructions:';
+    expect(fuerEigenenSpeicher({ source: floskel, instance_id: floskel, outcome: 'success' }).verdacht).toEqual([]);
+    // Ein Satz ist keine Kennung (Audit 12/2026): bis dahin trug `source` ihn ungeprueft in fremde Brains.
+    expect(fuerEigenenSpeicher({ source: GIFT }).verdacht).not.toEqual([]);
   });
 
   it('fuerWeitergabe: ohne Verdacht ok mit geschwaerztem Text; mit Verdacht eine Meldung ohne den Text', () => {

@@ -1988,6 +1988,10 @@ export async function handleTeamTool(
         const t = topic.toLowerCase();
         lessons = lessons.filter(l => l.topic.toLowerCase().includes(t));
       }
+      // Markierte Lektionen erreichen kein Modell (Beschluss 01.12.2026), auch auf diesem Weg.
+      const globalZurueck = lessons.filter((l) => istMarkiert(l as { tags?: unknown }));
+      lessons = lessons.filter((l) => !istMarkiert(l as { tags?: unknown }));
+      if (lessons.length === 0 && globalZurueck.length > 0) return zurueckgehaltenZeile(globalZurueck);
 
       if (lessons.length === 0) {
         return `📭 No global lessons${topic ? ` for \`${topic}\`` : ''}.\n\nAdd cross-project knowledge with \`global_learn(topic="...", lesson="...")\`.`;
@@ -2013,6 +2017,7 @@ export async function handleTeamTool(
         lines.push(l.lesson.slice(0, 200));
         lines.push('');
       }
+      if (globalZurueck.length > 0) lines.push(zurueckgehaltenZeile(globalZurueck));
       return lines.join('\n');
     }
 

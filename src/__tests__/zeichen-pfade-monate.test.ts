@@ -42,7 +42,7 @@ describe('halbe Emojis verlassen den Server nicht', () => {
   }, 60_000);
 
   it('ganze Emojis bleiben, wie sie sind', () => {
-    const t = '🧠 👩‍💻 ü € 𝐀';
+    const t = '🧠 👩\u200d💻 ü € 𝐀';
     expect(wohlgeformt(t)).toBe(t);
   });
 });

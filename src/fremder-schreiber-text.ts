@@ -36,3 +36,13 @@ export function bestaetigungText(topic: string, wer: string, tag: string): strin
     `To add something, store it again with what is new: the number, file, command or error message the stored version lacks. It is kept as an addendum under the lesson.`,
   ].join('\n');
 }
+
+/** Dieselbe Aussage gab es schon unter anderem Namen (zusammenfuehren.ts). `tag` ist JJJJ-MM-TT. */
+export function zusammengefuehrtText(topic: string, vorhanden: string, tag: string): string {
+  return [
+    `🔗 **Merged, not stored twice:** \`${vorhanden}\` already says exactly this. Files and tags were added there; verified_at is now ${tag}.`,
+    `\`recall_best_solution(topic="${topic}")\` finds it under your name too.`,
+    ``,
+    `If yours is a separate matter, store it again and say in the text what is different (environment, service, version).`,
+  ].join('\n');
+}

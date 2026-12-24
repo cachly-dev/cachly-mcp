@@ -12,7 +12,7 @@
 // last_recalled_at, laeuft_ab, gilt_fuer, search_questions, nachtraege, authors).
 
 /** Von der Vorfassung uebernommen, wenn das Update sie nicht selbst setzt. */
-export const BLEIBT_BEIM_UPDATE = ['pruefspur', 'ersetzt', 'ersetzt_durch', 'ersetzt_am', 'ersetzt_grund', 'gilt_bis', 'gilt_ab'] as const;
+export const BLEIBT_BEIM_UPDATE = ['pruefspur', 'ersetzt', 'ersetzt_durch', 'ersetzt_am', 'ersetzt_grund', 'gilt_bis', 'gilt_ab', 'auch_unter'] as const;
 
 export function bleibtBeimUpdate(vorher: Record<string, unknown>): Record<string, unknown> {
   const aus: Record<string, unknown> = {};

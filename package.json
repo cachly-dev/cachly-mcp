@@ -1,6 +1,6 @@
 {
   "name": "@cachly-dev/mcp-server",
-  "version": "0.14.75",
+  "version": "0.14.76",
   "mcpName": "io.github.cachly-dev/mcp-server",
   "description": "Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and fixes for every AI tool, for you, your team and your company.",
   "type": "module",
@@ -58,6 +58,7 @@
     "bench:zurueckhaltung": "tsx src/bench/zurueckhaltung-messen.ts",
     "bench:ausgabe": "tsx src/bench/ausgabe-reihenfolge-messen.ts",
     "bench:entscheider-satz": "tsx src/bench/entscheider-trainingssatz.ts",
+    "bench:qualitaet": "tsx src/bench/brain-qualitaet-messen.ts",
     "bench:tuersteher": "tsx src/bench/tuersteher-messen.ts"
   },
   "devDependencies": {

@@ -33,7 +33,7 @@ import {
 const CFG = { apiUrl: 'http://brain.test', jwt: 'k', instanceId: 'inst-1' };
 const LESER = 's-0123456789abcdef';
 
-type Strom = 'post' | 'ende' | 'stille' | 'bricht' | { status: number };
+type Strom = 'post' | 'ende' | 'stille' | 'bricht' | 'krank' | 'neustart' | 'abriss' | { status: number };
 
 const NACHRICHT: PostfachNachricht = {
   topic: 'inbox:claude:2026-12-03-tests-rot',
@@ -71,6 +71,9 @@ function server(
             c.enqueue(enc.encode('event: ende\ndata: {"grund":"zeit"}\n\n'));
             c.close();
           }
+          if (s === 'krank') { c.enqueue(enc.encode('event: ende\ndata: {"grund":"brain unreachable"}\n\n')); c.close(); }
+          if (s === 'neustart') { c.enqueue(enc.encode('event: ende\ndata: {"grund":"server restart"}\n\n')); c.close(); }
+          if (s === 'abriss') c.close();
           // 'stille': nichts mehr, nie zu
         },
       });
@@ -158,6 +161,39 @@ describe('postfach warten: Verbindung halten', () => {
     expect(r.art).toBe('post');
     expect(s.protokoll.strom.length).toBe(2);
     expect(dauern).toEqual([2_000]);
+  });
+});
+
+describe('postfach warten: Stoerung statt Kreislauf (23.12.2026)', () => {
+  // Vorher zaehlte beides als geplantes Ende: sofort neu verbinden, ohne Pause.
+  it.each(['krank', 'abriss'] as const)('%s: neu verbinden mit wachsender Pause', async (art) => {
+    const dauern: number[] = [];
+    const s = server([art, art, art, 'post']);
+    const r = await wartePost(CFG, opt({ fetchFn: s.fetchFn, schlafe: schlaf(dauern) }));
+    expect(r.art).toBe('post');
+    expect(dauern).toEqual([2_000, 4_000, 8_000]);
+  });
+
+  it('Neustart des Servers: kurze, gestreute Pause', async () => {
+    const dauern: number[] = [];
+    const s = server(['neustart', 'post']);
+    await wartePost(CFG, opt({ fetchFn: s.fetchFn, schlafe: schlaf(dauern) }));
+    expect(dauern).toHaveLength(1);
+    expect(dauern[0]).toBeGreaterThanOrEqual(500);
+    expect(dauern[0]).toBeLessThanOrEqual(3_000);
+  });
+
+  it.each([401, 403] as const)('Zugang %i: nach zwei Absagen Schluss statt 8 h Abfragen', async (status) => {
+    const s = server([{ status }, { status }, 'post']);
+    const r = await wartePost(CFG, opt({ fetchFn: s.fetchFn, schlafe: schlaf([]) }));
+    expect(r).toEqual({ art: 'zugang', status });
+    expect(s.protokoll.strom.length).toBe(2);
+    expect(s.protokoll.abruf.length).toBe(0);
+  });
+
+  it('eine einzelne Absage heilt sich', async () => {
+    const s = server([{ status: 401 }, 'post']);
+    expect((await wartePost(CFG, opt({ fetchFn: s.fetchFn, schlafe: schlaf([]) }))).art).toBe('post');
   });
 });
 

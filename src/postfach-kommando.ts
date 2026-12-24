@@ -82,6 +82,13 @@ export async function postfachKommando(argv: readonly string[], d: KommandoAbhae
       await schreibe(`postfach warten: no message for ${an} within ${dauerAnzeige(hoechstensMs)}. Not restarted.\n`);
       return 0;
     }
+    if (r.art === 'zugang') {
+      // Auf stdout: die Sitzung, die geweckt wird, liest nur das.
+      await schreibe(r.status === 401
+        ? 'postfach warten: your cachly key is no longer accepted (HTTP 401). Sign in again: npx -y @cachly-dev/mcp-server@latest autopilot. Then start this command again.\n'
+        : 'postfach warten: this key may not read the inbox of this Brain (HTTP 403). Check the Brain ID, or ask its owner for access.\n');
+      return 1;
+    }
     return 0; // Elternprozess weg: niemand liest mehr mit.
   } catch (e) {
     fehler(`postfach warten: ${(e as Error)?.message ?? e}`);
