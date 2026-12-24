@@ -1421,6 +1421,7 @@ import {
 } from './rolle.js';
 import { holeVerbindungsAuskunft, anmeldungAus, baueSpeicherClient } from './speicher-zugang.js';
 import { verbindeErstmals, ErsterAufbauGescheitert, grundText } from './erster-aufbau.js';
+import { wohlgeformt } from './kuerzen.js';
 import { demoKasten } from './demo-kasten.js';
 import { installiereClientKopf, clientKopfWert } from './client-kopf.js';
 import { merkeLernaufruf } from './lern-rueckfrage.js';
@@ -2808,6 +2809,16 @@ const MAX_BATCH_STEPS = 10;
 const MAX_STAPEL = 20;
 
 export const callToolHandler = async (request: { params: { name: string; arguments?: unknown } }) => {
+  const antwort = await fuehreWerkzeugAus(request);
+  // Eine Stelle fuer alle Werkzeuge und Wege: gekuerzte Texte (rund 30 slice-Stellen,
+  // dazu fremde Lektionen) koennen halbe Emojis enthalten (kuerzen.ts, wohlgeformt).
+  for (const c of antwort.content) c.text = wohlgeformt(c.text);
+  return antwort;
+};
+
+const fuehreWerkzeugAus = async (
+  request: { params: { name: string; arguments?: unknown } },
+): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> => {
   const executeSingleTool = async (rawName: string, rawArgs: unknown): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> => {
   let name = rawName;
   let args = rawArgs;

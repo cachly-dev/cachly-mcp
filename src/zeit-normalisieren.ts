@@ -51,9 +51,9 @@ function tageVor(jetzt: Date, n: number): Date {
 }
 
 function monateVor(jetzt: Date, n: number): Date {
-  const d = new Date(jetzt.getTime());
-  d.setMonth(d.getMonth() - n);
-  return d;
+  // Vom Monatsersten aus: gebraucht wird nur der Monat. setMonth am 31. laeuft
+  // sonst ueber ("31. Februar" = 3. Maerz), und "last month" nannte den laufenden.
+  return new Date(jetzt.getFullYear(), jetzt.getMonth() - n, 1);
 }
 
 /** Ein Monat als Ganzes: "2026-07". */
@@ -99,6 +99,10 @@ const wochentagVor = (j: Date, m: RegExpMatchArray): string | null => {
 /** "letzten Freitag im Monat" / "last Friday of the month" wiederholt sich — kein Datum. */
 const NICHT_WIEDERKEHREND = String.raw`(?!\s+(?:im|des|eines|jedes|of|in)\b)`;
 
+/** Steht eins davon vor "morgen", ist die Tageszeit gemeint. */
+const VOR_TAGESZEIT = '[Hh]eute|(?:[Vv]or)?[Gg]estern|[Jj]eden|[Jj]eder|[Aa]m|[Gg]uten|[Dd]iesen|[Dd]ieser|[Ll]etzten|[Nn]ächsten|[Ee]ines|[Dd]en|[Dd]er|[Ff]rüh(?:en)?|'
+  + '(?:Mon|Diens|Donners|Frei|Sams|Sonn)tag|Mittwoch';
+
 /**
  * Die Muster. Reihenfolge zaehlt: laengere Ausdruecke zuerst, sonst frisst
  * "Woche" das "letzte Woche" auf.
@@ -110,9 +114,15 @@ const NICHT_WIEDERKEHREND = String.raw`(?!\s+(?:im|des|eines|jedes|of|in)\b)`;
 const MUSTER: { re: RegExp; angabe: (jetzt: Date, m: RegExpMatchArray) => string | null }[] = [
   // Deutsch — Tage
   { re: /\bvorgestern\b/gi, angabe: (j) => tag(tageVor(j, 2)) },
-  { re: /\buebermorgen\b|\bübermorgen\b/gi, angabe: (j) => tag(tageVor(j, -2)) },
+  // Kein \b vor "ü": fuer JavaScript ist das kein Wortzeichen, das Muster traf nie.
+  { re: /(?<![\p{L}\p{N}_])(?:ue|ü)bermorgen\b/giu, angabe: (j) => tag(tageVor(j, -2)) },
   { re: /\bgestern\b/gi, angabe: (j) => tag(tageVor(j, 1)) },
-  { re: /\bmorgen\b/gi, angabe: (j) => tag(tageVor(j, -1)) },
+  // Nur der Tag nach heute, nicht die Tageszeit: "heute Morgen", "jeden Morgen",
+  // "Montag morgen" bekamen das Datum von morgen. Gross nur am Satzanfang.
+  {
+    re: new RegExp(String.raw`(?<!\b(?:${VOR_TAGESZEIT})\s+)(?:\bmorgen|(?<=^|[.!?:]\s+|\n\s*)Morgen)\b`, 'gu'),
+    angabe: (j) => tag(tageVor(j, -1)),
+  },
   { re: /\bheute\b/gi, angabe: (j) => tag(j) },
   // Deutsch — Spannen
   { re: /\bvor\s+(\d{1,3})\s+Tagen\b/gi, angabe: (j, m) => tag(tageVor(j, Number(m[1]))) },

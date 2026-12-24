@@ -46,6 +46,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { arbeitsordner } from './gueltigkeit-version.js';
 import { istMehrmandant } from './remote-zugang.js';
+import { GIT_PFADE_ROH } from './git-ohne-shell.js';
 
 /** Hoechstens so viele Pfade je Lektion. */
 const MAX_PFADE = 5;
@@ -151,7 +152,7 @@ function gehoertZu(datei: string, pfad: string): boolean {
 }
 
 const standardGit: GitAufruf = (ordner, args) => new Promise((ok, fehler) => {
-  execFile('git', [...args], {
+  execFile('git', [...GIT_PFADE_ROH, ...args], {
     cwd: ordner,
     encoding: 'utf-8',
     timeout: ZEITDECKEL_MS,

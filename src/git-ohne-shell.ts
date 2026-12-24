@@ -87,6 +87,13 @@ export function alsShellWort(text: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Vor jeden Git-Aufruf, der Pfade liefert. Ohne die Einstellung schreibt Git
+ * `über.ts` als `"\303\274ber.ts"`: kein Pfadvergleich trifft, und genau so
+ * stand der Name dann in Lektionen und im Graphen.
+ */
+export const GIT_PFADE_ROH = ['-c', 'core.quotePath=false'] as const;
+
 export interface GitLesenOptionen {
   /** Zeitdeckel in Millisekunden. Standard 5000. */
   timeoutMs?: number;
@@ -99,7 +106,7 @@ export interface GitLesenOptionen {
  * Wirft, wenn Git fehlt, der Ordner kein Repo ist oder der Zeitdeckel greift.
  */
 export function gitLesen(ordner: string, args: readonly string[], optionen: GitLesenOptionen = {}): string {
-  return execFileSync('git', [...args], {
+  return execFileSync('git', [...GIT_PFADE_ROH, ...args], {
     cwd: ordner,
     encoding: 'utf-8',
     stdio: ['ignore', 'pipe', optionen.stderr ?? 'ignore'],

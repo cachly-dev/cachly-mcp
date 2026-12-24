@@ -9,6 +9,9 @@
 
 ## [Unreleased]
 
+- **Fix: a shortened emoji no longer breaks the session.** Tool answers and hook output could end in half an emoji. The Claude API rejects such a request, and because the answer stays in the history, every following request failed too.
+- **Fix: dates in lessons.** On the 31st, "last month" named the current month. "every morning", "this morning" and "good morning" in German (`Morgen`) got tomorrow's date. `übermorgen` was never resolved.
+- **Fix: files with umlauts or other non-ASCII names.** `brain_from_git` stored them as `"\303\274ber.ts"`, and the warning "files of this lesson changed" never appeared for them.
 - **Fix, remote server (`mcp.cachly.dev`)**: the first `smart_recall` on a large Brain no longer hangs. All keys of one Brain now share one search index, it survives reconnects, and another customer's save no longer discards it. While the index is still being built, a provisional word search answers. The search by meaning gets at most 1.5 s; if it is late, the answer says it searched by words only. Switches: `CACHLY_SINN_BUDGET_MS` (0 = wait as before), `CACHLY_INDEX_TEILEN=0`.
 - **Faster word search**, local and remote: same ranking, about a fifth of the computing time.
 - **Fix, remote server (`mcp.cachly.dev`)**: a sign-in without a named Brain (Claude.ai, ChatGPT) now opens the Brain with the most saved lessons, then a paid one, then the oldest. Before, the newest Brain won, so creating an empty test Brain moved every session there. To pick a Brain yourself, use `https://mcp.cachly.dev/mcp/<instance-id>`.
