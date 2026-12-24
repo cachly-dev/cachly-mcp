@@ -293,7 +293,7 @@ signature: someone who replaces both a file and the manifest is not detected.
 | **Team** | €15 per seat/month | from 2 seats | Up to 10 Brains |
 | **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
 
-Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo, Team and Business start with a 7-day trial for €0 that needs a card. Organisations are free. Team and
+Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo and Team start with 14 days free, no card needed. Business starts with 7 days for €0 and needs a card. Organisations are free. Team and
 Business are billed per seat; each Brain has its own plan. The current limits are on
 [cachly.dev/pricing](https://cachly.dev/pricing).
 
@@ -500,6 +500,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | `index [dir]` | Index a project's code into the Brain (CI-friendly) |
 | `unindex` | Remove the code index again, both copies. Lists the files first; `--yes` removes them |
 | `learn-git [repo]` | Learn lessons from recent git commits |
+| `hygiene [--dry-run]` | Flag stale lessons and settle contradictions once, for a weekly CI job. Exit code `1` if the sweep could not run |
 
 | Team & sharing | |
 |---|---|

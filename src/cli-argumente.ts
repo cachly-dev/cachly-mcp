@@ -4,7 +4,7 @@
 /** Jeder Befehl, den index.ts als process.argv[2] kennt. */
 export const BEKANNTE_BEFEHLE: readonly string[] = [
   'ambient-auffrischen', 'ambient-credit', 'ambient-recall', 'ambient-stats', 'autopilot', 'autosetup',
-  'badge', 'bench', 'claim', 'cls-ingest', 'consolidate', 'demo', 'digest', 'doctor', 'export', 'health', 'index', 'init',
+  'badge', 'bench', 'claim', 'cls-ingest', 'consolidate', 'demo', 'digest', 'doctor', 'export', 'health', 'hygiene', 'index', 'init',
   'import-docs', 'invite', 'join', 'learn-git', 'login', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'snapshot', 'startwissen-import', 'status',
   'team-pack', 'tool-specs', 'uninstall', 'unindex', 'upgrade',
 ];
@@ -162,6 +162,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   invite: ['<email>', 'Invites a teammate.'],
   join: ['<token> | --brain <id>', 'Joins a team Brain.'],
   'learn-git': ['[--dir <path>]', 'Learns lessons from your git history.'],
+  hygiene: ['[--instance-id <id>] [--dry-run]', 'Flags stale lessons and settles contradictions once.'],
   okf: ['export|import [--instance-id <id>] [--dir <folder>]', 'Reads or writes the Brain as an Open Knowledge Format folder.'],
   openapi: ['Prints the OpenAPI description of the tools.'],
   postfach: ['[--help]', 'Team inbox for AI assistants: read, send, wait.'],

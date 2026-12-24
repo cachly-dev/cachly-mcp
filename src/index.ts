@@ -5082,6 +5082,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('index [dir]', 'Index a project into the Brain (CI)');
   zeile('unindex [--yes]', 'Remove the code index again (lists first)');
   zeile('learn-git [repo]', 'Learn lessons from recent commits (CI)');
+  zeile('hygiene [--dry-run]', 'Flag stale lessons, settle contradictions (weekly CI)');
   console.log('  \x1b[1mTeam & sharing:\x1b[0m');
   zeile('invite <email>', 'Share your Brain with a teammate (sends an email)');
   zeile('join <token>', 'Accept an invitation to a shared Brain');
@@ -6973,6 +6974,35 @@ if (process.argv[2] === 'learn-git') {
     await new Promise(r => setTimeout(r, 300));
   } catch (err) {
     console.error(`\n❌  learn-git failed: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+// ── CLI: cachly-mcp hygiene ───────────────────────────────────────────────────────
+// Usage: npx -y @cachly-dev/mcp-server@latest hygiene [--instance-id <id>] [--dry-run]
+// Runs brain_hygiene once: the weekly job of the GitHub Action and the GitLab
+// template. "Brain hygiene complete" is their proof that the sweep really ran.
+
+if (process.argv[2] === 'hygiene') {
+  const argv = process.argv.slice(3);
+  verlangeWerte(argv, ['instance-id']);
+  const instanceId = cliInstanz();
+  if (!instanceId || !JWT) {
+    console.error('\n❌  No Brain instance or key found (flag, environment or ~/.cachly/credentials.json)\n');
+    console.error('   Sign in once: npx -y @cachly-dev/mcp-server@latest autopilot');
+    console.error('   In CI: set CACHLY_JWT and CACHLY_BRAIN_INSTANCE_ID, then run');
+    console.error('   npx -y @cachly-dev/mcp-server@latest hygiene\n');
+    process.exit(1);
+  }
+  const dryRun = argv.includes('--dry-run');
+  try {
+    const result = String(await handleTool('brain_hygiene', { instance_id: instanceId, dry_run: dryRun }));
+    if (/^\s*❌/.test(result)) throw new Error(result.replace(/^\s*❌\s*/, ''));
+    console.log(result);
+    console.log(`\n✅  Brain hygiene complete${dryRun ? ' (dry run, nothing was changed)' : ''}.\n`);
+  } catch (err) {
+    console.error(`\n❌  Brain hygiene failed: ${(err as Error).message}\n`);
     process.exit(1);
   }
   process.exit(0);
