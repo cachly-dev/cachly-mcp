@@ -748,10 +748,15 @@ describe('VS Code / Copilot — das echte Buendel mit Doku-Eingaben', () => {
   it('haengt der Server, endet userPromptSubmitted an der Frist mit {}, Exit 0', async () => {
     await mitStummemServer(async (url, ersteAnfrage) => {
       schreibeJson(join(heim, '.cachly', 'credentials.json'), { apiKey: 'cky_k', instanceId: instanz });
-      const r = await lauf(BUENDEL, ['userPromptSubmitted', '--copilot'], vsPrompt(projekt), {
+      const hook = () => lauf(BUENDEL, ['userPromptSubmitted', '--copilot'], vsPrompt(projekt), {
         CACHLY_API_URL: url,
         CACHLY_HOOK_FRIST_MS: '1500',
       });
+      let r = await hook();
+      // Steht der Prozess auf einem vollen Runner laenger als Frist + 1 s still, beendet ihn die
+      // Notbremse in hookHauptlauf vor der ersten Anfrage und ohne Ausgabe (Lauf 51441281568,
+      // PR #1959). Dann hat der Server nie gehangen, und der Lauf sagt nichts ueber die Frist.
+      for (let versuch = 2; versuch <= 3 && ersteAnfrage() === null; versuch++) r = await hook();
       expect(r.status).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({});
       // Frist 1500 ms, Abruflimit ohne Frist 5000 ms: dazwischen liegt die Grenze.
