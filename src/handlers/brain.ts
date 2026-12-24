@@ -116,6 +116,7 @@ export function recallNurLesen(): boolean {
   return process.env.CACHLY_RECALL_NUR_LESEN === '1';
 }
 import type { CKGEdge, PersonNode, ServiceNode } from '../ckg.js';
+import { aendereEintrag, mitNeuemStand, tauscheOderNeu, zaehleAbruf } from '../lektion-tauschen.js';
 import { gemerkterTarif, holeKantenVorrat, SPEICHER_SCAN_SCHRITT, type KantenRedis } from '../kanten-vorrat.js';
 import { getRole, eigeneRolle, ROLE_BADGE, getScopes, lessonVisibleToScope,
          reviewModeEnabled, storeLessonProposal, fragenderAusweis, sichtbarFuer, NIEMAND } from './team.js';
@@ -1206,7 +1207,11 @@ export async function handleBrainTool(
   // Firmenwissen (wissenssuche.ts): session_start mit focus und smart_recall bekommen einen
   // eigenen Abschnitt. Die Suche laeuft neben dem Werkzeug her, hoechstens 1,5 s, wirft nie.
   const wissenAbruf = wissenFuerWerkzeug(name, args, apiFetch);
-  const ergebnis = await handleBrainToolInner(name, args, getConnection, apiFetch);
+  // Speichern: aendert jemand dieselbe Lektion mittendrin, wird neu gelesen und neu entschieden (lektion-tauschen.ts).
+  const ergebnis = await mitNeuemStand<string | null>(
+    () => handleBrainToolInner(name, args, getConnection, apiFetch),
+    () => `✋ **Not saved:** \`${String(args.topic ?? '')}\` is being changed by several writers right now. Nothing was overwritten. Call it again in a moment.`,
+  );
   // Karte eutmy0ly93ch: jeder Recall zaehlt — im Prozess, nie in Redis.
   const feld = RECALL_WERKZEUGE_FUER_KOSTEN[name];
   if (feld && typeof ergebnis === 'string') {
@@ -1589,7 +1594,7 @@ async function handleBrainToolInner(
               neu: urteil.neu.slice(0, 20),
             });
           }
-          await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(neu));
+          await tauscheOderNeu(redis, `cachly:lesson:best:${topic}`, existingRaw, JSON.stringify(neu));
           await meldeBestandsAenderung(redis);
           if (!istMehrmandant()) trageInBestandEin(instance_id, [neu as EinblendLektion]);
           if (urteil.art === 'nachtrag') {
@@ -1608,7 +1613,7 @@ async function handleBrainToolInner(
           const neu = fuehreZusammen(vorhanden, { topic, file_paths, tags, severity });
           delete neu.auch_unter;
           if (vorhanden.auch_unter) neu.auch_unter = vorhanden.auch_unter;
-          await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(wendeAn(neu, { topic, haelt: true, ts })));
+          await tauscheOderNeu(redis, `cachly:lesson:best:${topic}`, existingRaw, JSON.stringify(wendeAn(neu, { topic, haelt: true, ts })));
           await meldeBestandsAenderung(redis);
           const wer = quelleZeile(vorhanden.author as string | undefined, vorhanden.source as LektionsQuelle | undefined)
             .replace('👤 **Source:** ', '');
@@ -1650,7 +1655,8 @@ async function handleBrainToolInner(
             neu.audit_trail = spur.slice(-20);
             const autoren = mitAutor(alt as Record<string, unknown> & { author?: unknown }, autorFeld, ermittleQuelle());
             if (autoren.length > 1) neu.authors = autoren;
-            await redis.set(`cachly:lesson:best:${alt.topic}`, JSON.stringify(neu));
+            // Inzwischen geaendert: catch, dann entsteht eine eigene Lektion statt eines Verlusts.
+            await tauscheOderNeu(redis, `cachly:lesson:best:${alt.topic}`, altRoh, JSON.stringify(neu));
             await meldeBestandsAenderung(redis);
             if (!istMehrmandant()) trageInBestandEin(instance_id, [neu as EinblendLektion]);
             return zusammengefuehrtText(topic, alt.topic, ts.slice(0, 10));
@@ -1986,17 +1992,14 @@ async function handleBrainToolInner(
       // knowledge. SET NX so only the very first learn wins. Fire-and-forget.
       redis.set(`cachly:stats:born_at:${instance_id}`, ts, 'EX', 365 * 86400, 'NX').catch(() => {});
 
-      await merkeVorfassung(redis, topic, lesson);
-
       // Update best key for success/partial; for failure only update if no success exists
       let bestGeschrieben = false;
-      if (outcome === 'success' || outcome === 'partial') {
-        await redis.set(`cachly:lesson:best:${topic}`, lesson);
-        bestGeschrieben = true;
-      } else if (!existingRaw) {
-        await redis.set(`cachly:lesson:best:${topic}`, lesson);
+      if (outcome === 'success' || outcome === 'partial' || !existingRaw) {
+        await tauscheOderNeu(redis, `cachly:lesson:best:${topic}`, existingRaw ?? null, lesson);
         bestGeschrieben = true;
       }
+      // Erst danach: eine verlorene Runde hinterlaesst keine Vorfassung.
+      await merkeVorfassung(redis, topic, lesson);
       if (schutzAktiv && bestGeschrieben) await vormerken(redis, topic);
       // Neuer Text: Klartext-Zusammenfassung des alten Textes weg (beide Schluesselformen).
       if (bestGeschrieben && existingRaw) await loescheKlartextSchicht(redis, topic);
@@ -2007,19 +2010,20 @@ async function handleBrainToolInner(
       let ersetztAltNeu: Record<string, unknown> | undefined;
       if (ersetztAltRaw && bestGeschrieben) {
         try {
-          const alt = JSON.parse(ersetztAltRaw) as Record<string, unknown>;
-          alt.ersetzt_durch = topic;
-          // Karte 4l030ay5xtj9: die Tatsache der alten Fassung ENDET, wenn
-          // die Korrektur eintrifft — gilt_bis ist ihr Ablaufdatum.
-          (alt as Record<string, unknown>).gilt_bis = ts;
-          alt.ersetzt_am = ts;
-          // Karte rekvh30prcet: das Warum wandert MIT auf die alte Seite.
-          // Wer die alte Fassung trifft, liest in einer Zeile, warum sie
-          // fiel — statt einem Verweis blind zu folgen. Ohne grund bleibt
-          // das Feld leer und der Abruf sagt 'Grund nicht erfasst'.
-          if (warumZeile) alt.ersetzt_grund = warumZeile.slice(0, 200);
-          await redis.set(`cachly:lesson:best:${ersetztZiel}`, JSON.stringify(alt));
-          ersetztAltNeu = alt;
+          const neu = await aendereEintrag<Record<string, unknown>>(redis, `cachly:lesson:best:${ersetztZiel}`, ersetztAltRaw, (alt) => ({
+            ...alt,
+            ersetzt_durch: topic,
+            // Karte 4l030ay5xtj9: die Tatsache der alten Fassung ENDET, wenn
+            // die Korrektur eintrifft — gilt_bis ist ihr Ablaufdatum.
+            gilt_bis: ts,
+            ersetzt_am: ts,
+            // Karte rekvh30prcet: das Warum wandert MIT auf die alte Seite.
+            // Wer die alte Fassung trifft, liest in einer Zeile, warum sie
+            // fiel — statt einem Verweis blind zu folgen. Ohne grund bleibt
+            // das Feld leer und der Abruf sagt 'Grund nicht erfasst'.
+            ...(warumZeile ? { ersetzt_grund: warumZeile.slice(0, 200) } : {}),
+          }));
+          if (neu) ersetztAltNeu = neu;
         } catch { /* kaputtes JSON repariert brain_doctor, nicht dieser Pfad */ }
       }
 
@@ -2815,16 +2819,11 @@ async function handleBrainToolInner(
         // was es behauptet: der Zeitpunkt, an dem die Lektion zuletzt
         // GESCHRIEBEN oder wirklich nachgeprueft wurde. calculateConfidence
         // faellt ohne das Feld auf `ts` zurueck, also auf das Schreibdatum.
-        const recalledAt = new Date().toISOString();
-        const updatedLesson = {
-          ...lesson,
-          recall_count: (lesson.recall_count ?? 0) + 1,
-          last_recalled_at: recalledAt,
-        };
+        const abrufe = (lesson.recall_count ?? 0) + 1;
         // Stufe 2: Ein Mitglied schreibt die Lektion nicht um; der Zaehler geht
         // an POST /lessons/recalled, ohne dass die Antwort darauf wartet.
         if (!raumFund && istMitglied(redis)) meldeAbrufe(apiFetch, instance_id, [topic]);
-        else if (!raumFund) await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(updatedLesson));
+        else if (!raumFund) await zaehleAbruf(redis, `cachly:lesson:best:${topic}`, best);
 
         // A targeted lookup is a recall too, and costs the same one quota unit
         // as a broad smart_recall — the user asked the brain a question either way.
@@ -2986,7 +2985,7 @@ async function handleBrainToolInner(
           widerlegtZeile((lesson as { vermutlich_widerlegt?: unknown }).vermutlich_widerlegt),
           rememberWhen,
           trustBadge,
-          `${badge} **Best solution for \`${topic}\`** ${sevEmoji}${lesson.severity ? ` (${lesson.severity})` : ''} · in ${updatedLesson.recall_count} answer${updatedLesson.recall_count === 1 ? '' : 's'} so far`,
+          `${badge} **Best solution for \`${topic}\`** ${sevEmoji}${lesson.severity ? ` (${lesson.severity})` : ''} · in ${abrufe} answer${abrufe === 1 ? '' : 's'} so far`,
           quelleZeile((lesson as { author?: string }).author, (lesson as { source?: LektionsQuelle }).source),
           ``,
           // what_worked may be empty for unresolved failure lessons (the API
@@ -3757,13 +3756,11 @@ async function handleBrainToolInner(
           // figures: a recall must not lift a lesson the sweep marked dormant.
           if (lesson?.state === 'archived') continue;
           if (lesson) {
-            const recalledAt = new Date().toISOString();
             // Lesen ist kein Pruefen — `verified_at` bleibt unangetastet.
             // Begruendung und Zahlen stehen an der gleichen Stelle in
             // recall_best_solution.
-            const updated = { ...lesson, recall_count: (lesson.recall_count ?? 0) + 1, last_recalled_at: recalledAt };
             if (mitglied) abgerufen.push(m.key.slice('cachly:lesson:best:'.length));
-            else if (!recallNurLesen()) redis.set(m.key, JSON.stringify(updated)).catch(() => {});
+            else if (!recallNurLesen()) zaehleAbruf(redis, m.key, existing).catch(() => {});
             // Nur der ERSTE Abruf zaehlt — siehe wertbeitrag.ts. Diese
             // Schleife lief ueber bis zu FUENF Lektionen je Aufruf und schrieb
             // jeder die volle Recherchezeit gut, bei jedem Aufruf erneut.

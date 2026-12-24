@@ -1,3 +1,4 @@
+import { aendereEintrag, zaehleAbruf } from '../lektion-tauschen.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { textListe } from '../text-liste.js';
 import { readFileSync } from 'node:fs';
@@ -1765,13 +1766,21 @@ export async function handleTeamTool(
 
       // ── Flush updates ─────────────────────────────────────────────────────
       if (!dry_run && updates.size > 0) {
-        const pipeline = redis.pipeline();
-        for (const [key, updated] of updates) {
-          const { _key: _unused, ...lessonData } = updated as HygieneLesson & { _key: string };
-          void _unused;
-          pipeline.set(key, JSON.stringify(lessonData));
+        // Nur, was der Durchgang entscheidet, und nur auf die Fassung, die er beurteilt hat: zwischen Lesen und
+        // Schreiben liegen bei grossen Brains Sekunden. Geloeschtes bleibt geloescht, Neues bleibt neu.
+        const eintraege = [...updates] as Array<[string, HygieneLesson]>;
+        for (let i = 0; i < eintraege.length; i += 100) {
+          const teil = eintraege.slice(i, i + 100);
+          const roh = await redis.mget(...teil.map(([k]) => k));
+          await Promise.all(teil.map(([key, u], j) => roh[j]
+            ? aendereEintrag<HygieneLesson>(redis, key, roh[j]!, (jetzt) => (jetzt.ts !== u.ts ? null : {
+              ...jetzt,
+              ...(u.state !== undefined ? { state: u.state } : {}),
+              ...(u.audit_trail !== undefined ? { audit_trail: u.audit_trail } : {}),
+              ...(u.recall_count === 0 ? { recall_count: 0 } : {}),
+            }))
+            : null));
         }
-        await pipeline.exec();
       }
 
       // ── Report ────────────────────────────────────────────────────────────
@@ -1897,6 +1906,8 @@ export async function handleTeamTool(
       // Nicht teamweite Namen werden nicht genannt (12.11.2026). Zur Pruefung
       // vorgemerkt werden sie trotzdem — das hilft ihrem Autor und verraet nichts.
       let ungenannt = 0;
+      const zurPruefung = (t: string, roh: string) =>
+        aendereEintrag<Record<string, unknown>>(redis, `cachly:lesson:best:${t}`, roh, (l) => ({ ...l, needs_review: true }));
       for (const t of topics) {
         const lessonRaw = await redis.get(`cachly:lesson:best:${t}`);
         if (!lessonRaw) { lines.push(`  • \`${t}\` _(lesson deleted)_`); continue; }
@@ -1904,7 +1915,7 @@ export async function handleTeamTool(
         if (!lesson) { lines.push(`  • \`${t}\` _(lesson corrupted)_`); continue; }
         if (teamweitLesbar(lessonRaw) === null) {
           ungenannt++;
-          if (mark_review) await redis.set(`cachly:lesson:best:${t}`, JSON.stringify({ ...lesson, needs_review: true }));
+          if (mark_review) await zurPruefung(t, lessonRaw);
           continue;
         }
         const emoji = lesson.outcome === 'success' ? '✅' : lesson.outcome === 'partial' ? '⚠️' : '❌';
@@ -1912,8 +1923,7 @@ export async function handleTeamTool(
         lines.push(`  ${emoji} \`${t}\` (${lesson.severity ?? 'major'})${reviewBadge}`);
 
         if (mark_review) {
-          const updated = { ...lesson, needs_review: true };
-          await redis.set(`cachly:lesson:best:${t}`, JSON.stringify(updated));
+          await zurPruefung(t, lessonRaw);
         }
       }
       if (ungenannt > 0) lines.push(`  🔒 ${ungenannt} private or group-only, not named.`);
@@ -2003,11 +2013,7 @@ export async function handleTeamTool(
         const k = `cachly:global:lesson:${l.topic}`;
         const raw = await redis.get(k);
         if (raw) {
-          const rec = safeJsonParse(raw, null as null | { recall_count?: number; last_recalled_at?: string });
-          if (!rec) continue;
-          rec.recall_count = (rec.recall_count ?? 0) + 1;
-          rec.last_recalled_at = new Date().toISOString();
-          await redis.set(k, JSON.stringify(rec));
+          await zaehleAbruf(redis, k, raw);
         }
       }
 

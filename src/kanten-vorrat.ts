@@ -110,15 +110,22 @@ export async function holeKantenVorrat(redis: KantenRedis, fragewoerter: string[
  * nicht gemerkt.
  */
 const TARIF_MERKEN_MS = 5 * 60_000;
+export const TARIFE_GEMERKT_MAX = 1_000;
 const tarifMerker = new Map<string, { bis: number; wert: Promise<unknown> }>();
+
+/** Nur fuer Tests: Zahl der gemerkten Tarife. */
+export const gemerkteTarife = (): number => tarifMerker.size;
 
 export function gemerkterTarif<T>(instanzId: string, holen: () => Promise<T | null>): Promise<T | null> {
   const jetzt = Date.now();
   const alt = tarifMerker.get(instanzId);
   if (alt && alt.bis > jetzt) return alt.wert as Promise<T | null>;
   const wert = holen().catch(() => null);
+  tarifMerker.delete(instanzId); // ans Ende: vorn steht der aelteste
   tarifMerker.set(instanzId, { bis: jetzt + TARIF_MERKEN_MS, wert });
-  void wert.then((w) => { if (w === null) tarifMerker.delete(instanzId); });
+  // Im Fernbetrieb kommen die Brains aller Nutzer vorbei, und abgelaufene fragt niemand mehr ab.
+  if (tarifMerker.size > TARIFE_GEMERKT_MAX) tarifMerker.delete(tarifMerker.keys().next().value as string);
+  void wert.then((w) => { if (w === null && tarifMerker.get(instanzId)?.wert === wert) tarifMerker.delete(instanzId); });
   return wert;
 }
 

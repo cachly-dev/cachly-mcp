@@ -62,7 +62,22 @@ export const ROLLEN_SEITE = 'https://cachly.dev/team';
 
 let abruf: ApiAbruf | null = null;
 let bereich: () => string = () => '';
+/**
+ * Im Fernbetrieb steht der Hash des Schluessels im Schluessel, und eine OAuth-Anmeldung bekommt alle paar Minuten
+ * ein neues Token. Ohne Grenze blieb je Token ein Eintrag bis zum Neustart (QA-4, 24.12.2026). Alter spielt keine
+ * Rolle: holeRolle darf einen alten Stand zeigen, waehrend sie neu fragt.
+ */
+export const ROLLEN_GEMERKT_MAX = 2_000;
 const gemerkt = new Map<string, { auskunft: RollenAuskunft | null; am: number }>();
+
+function merke(k: string, auskunft: RollenAuskunft | null): void {
+  gemerkt.delete(k); // ans Ende: vorn steht, was am laengsten niemand mehr erneuert hat
+  gemerkt.set(k, { auskunft, am: Date.now() });
+  if (gemerkt.size > ROLLEN_GEMERKT_MAX) gemerkt.delete(gemerkt.keys().next().value as string);
+}
+
+/** Nur fuer Tests: Zahl der gemerkten Rollen. */
+export const gemerkteRollen = (): number => gemerkt.size;
 const laufend = new Map<string, Promise<RollenAuskunft | null>>();
 
 /**
@@ -142,11 +157,11 @@ function frage(
   const p = (async (): Promise<RollenAuskunft | null> => {
     try {
       const auskunft = alsRollenAuskunft(await holen(`/api/v1/instances/${encodeURIComponent(instanceId)}/role`));
-      gemerkt.set(k, { auskunft, am: Date.now() });
+      merke(k, auskunft);
       return auskunft;
     } catch (e) {
       if (apiFehler(e).status === 404) {
-        gemerkt.set(k, { auskunft: null, am: Date.now() });
+        merke(k, null);
         return null;
       }
       return vorher?.auskunft ?? null;

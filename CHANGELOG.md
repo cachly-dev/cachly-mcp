@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+- **Fix: a deleted lesson stays deleted.** A recall writes its counter back. If somebody deleted the lesson in that moment, the recall brought it back; if somebody saved a new version, the old text returned. Recall, save, replace links, review marks and `brain_hygiene` now write only onto the version they have read.
+- **Fix: two people saving the same new topic at the same time.** The second save replaced the first one without a word. It is now checked against the first one, like any later save.
+- **Fix, remote server (`mcp.cachly.dev`)**: a key revoked while it was being checked is no longer accepted for another ten minutes.
+- **Fix, remote server**: remembered roles and plans are capped. Every refreshed sign-in used to leave one entry until the next restart.
 - **Security fix: imported Brains bring content only.** `brain_import` also took over review marks, counters and authors from a share. An imported topic could even appear as a message in your inbox with a made-up sender. Now only the lesson itself is imported, inbox topics are skipped, and neither a share nor a marketplace pack can set a critical rule.
 - **Security fix: a sealed secret no longer replaces a value on its own.** `pq_receive_env` names the sender and stops when the variable already has another value; `overwrite=true` replaces it. Variables that control how programs start (`PATH`, `NODE_OPTIONS`, proxies and similar) are never written from a message.
 - **Security fix: disguised instructions in lessons are recognised.** Accents, look-alike letters, small capitals, letters in boxes and more invisible characters no longer hide an instruction or a secret.

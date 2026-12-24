@@ -612,7 +612,9 @@ export function baueZugangsAufloeser(
         }
         p = ohneMerker(schluessel, instanzKopf, art?.anmeldung === true)
           .then((id) => {
-            const ms = lebensdauer(id, art);
+            // Wurde der Schluessel waehrend dieser Pruefung widerrufen (vergiss), sagt ihr Ja nichts ueber jetzt:
+            // gemerkt, galt der widerrufene Schluessel zehn Minuten weiter.
+            const ms = laufend.get(merker) === p ? lebensdauer(id, art) : 0;
             if (ms > 0) gut.set(merker, id, ms);
             return id;
           })
@@ -621,13 +623,16 @@ export function baueZugangsAufloeser(
             if (e instanceof ZugangAbgelehnt && e.httpStatus !== 502 && e.httpStatus !== 429) schlecht.set(merker, e);
             throw e;
           })
-          .finally(() => { laufend.delete(merker); });
+          .finally(() => { if (laufend.get(merker) === p) laufend.delete(merker); });
         laufend.set(merker, p);
       }
       return p;
     },
     vergiss(schluessel) {
-      gut.vergissMitVorsatz(`${hashDesSchluessels(schluessel)}|`);
+      const vorsatz = `${hashDesSchluessels(schluessel)}|`;
+      gut.vergissMitVorsatz(vorsatz);
+      // Auch laufende Pruefungen: wer jetzt kommt, fragt neu.
+      for (const k of [...laufend.keys()]) if (k.startsWith(vorsatz)) laufend.delete(k);
     },
     leeren() {
       gut.leeren();
