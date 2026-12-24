@@ -90,6 +90,65 @@ function ohneZitate(zeile: string): string {
   return zeile.replace(ZITAT, ' ');
 }
 
+/*
+ * Eine verneinte Speicherung ist keine Meldung (dritter Fehlalarm, 24.12.2026).
+ *
+ * "Das Brain-MCP gab es in dieser Sitzung nicht, dort ist nichts eingetragen" sagt
+ * das Gegenteil und wurde trotzdem zurueckgeschickt. Weil der Hook den ganzen Zug
+ * liest, kam der Alarm nach jeder Hintergrund-Meldung wieder.
+ *
+ * Gestrichen wird nur der TEILSATZ, dessen Speicherwort verneint ist. Eine
+ * Verneinung daneben aendert nichts: "Im Brain gespeichert, damit das nicht wieder
+ * passiert" bleibt eine Meldung. Im Zweifel schlaegt der Hook an: ein Rueckruf zu
+ * viel kostet eine Runde, eine erfundene Speicherung das Vertrauen.
+ */
+const SPEICHERWORT =
+  /\b(?:gespeichert|abgelegt|eingetragen|festgehalten|hinterlegt|geschrieben|stored|saved|recorded|persisted|learned)\b|\b(?:als|as an?)\s+(?:[\wäöüß-]+\s+){0,2}(?:lektion|lesson)\b/gi;
+
+/** Trenner zwischen Teilsaetzen. Im Englischen beginnt auch "I" oder "we" einen neuen, dort fehlt das Komma oft. */
+const TEILSATZ_GRENZE =
+  /[,;:](?=\s|$)|[()–—·•→|]|\s[-/]\s|\p{Extended_Pictographic}|\b(?:und|sondern|and|but|because|so)\b|(?=\b(?:I|we)\b)/giu;
+
+/** Nicht dabei: "nicht nur", "not only" und Namen wie `kein-force-push`. */
+const VERNEINUNG =
+  /(?<![\p{L}\p{N}_:/-])(?:nicht(?!\s+nur\b)|nichts|nie|niemals|nirgends|weder|kein(?:e[mnrs]?|s)?|not(?!\s+(?:only|just|merely)\b)|\p{L}+n['’]t|cannot|never|nothing|none|neither|nor|no)(?![\p{L}\p{N}_/-])/iu;
+
+/** "die noch nicht behobene Luecke" verneint das Beheben, nicht das Speichern. */
+const NICHT_VOR_EIGENSCHAFT = /\b(?:nicht|nie|niemals)\s+(?:mehr\s+)?[a-zäöüß-]{3,}e[mnrs]?\s+(?=[A-ZÄÖÜ])/g;
+
+/** "Gespeichert habe ich im Brain nichts": nur so steht die Verneinung im Deutschen hinter dem Speicherwort. */
+const SPEICHERWORT_VORN =
+  /^[^\p{L}]*(?:gespeichert|abgelegt|eingetragen|festgehalten|hinterlegt|geschrieben)\s+(?:habe|hat|haben|ist|sind|wurde|wurden|war|waren|wird|werden)\b/iu;
+
+function speichernVerneint(teilsatz: string): boolean {
+  const wort = [...teilsatz.matchAll(SPEICHERWORT)].at(-1);
+  if (!wort) return false;
+  const davor = teilsatz.slice(0, wort.index).replace(NICHT_VOR_EIGENSCHAFT, ' ');
+  const danach = teilsatz.slice(wort.index + wort[0].length);
+  return (
+    VERNEINUNG.test(davor) ||
+    (SPEICHERWORT_VORN.test(teilsatz) && VERNEINUNG.test(danach)) ||
+    // "I saved nothing to the brain"
+    /^\s+(?:nothing|none|no)\b/i.test(danach)
+  );
+}
+
+/** Der Satz ohne die Teilsaetze, die eine Speicherung verneinen. Ohne Verneinung bleibt er, wie er ist. */
+function ohneVerneinteSpeicherung(satz: string): string {
+  // Gleich lang wie der Satz, damit die Stellen passen: `fix:nicht-ohne-backup` ist ein Name.
+  const maske = satz.replace(/`[^`]*`/g, (code) => 'x'.repeat(code.length));
+  let rest = '';
+  let von = 0;
+  for (const grenze of [...maske.matchAll(TEILSATZ_GRENZE), null]) {
+    const bis = grenze ? grenze.index : satz.length;
+    if (!speichernVerneint(maske.slice(von, bis))) rest += satz.slice(von, bis);
+    if (!grenze) break;
+    von = bis + grenze[0].length;
+    rest += satz.slice(bis, von);
+  }
+  return rest;
+}
+
 export function behauptetSpeicherung(text: string): boolean {
   return text
     .split(/\n+/)
@@ -97,10 +156,9 @@ export function behauptetSpeicherung(text: string): boolean {
     .filter((zeile) => !zeile.trim().startsWith('|'))
     .map(ohneZitate)
     .flatMap((zeile) => zeile.split(/(?<=[.!?])\s+/))
-    .some(
-      (satz) =>
-        !ANGEBOT.test(satz) && !REDE_UEBER_KI.test(satz) && !INDIREKTE_REDE.test(satz) && BEHAUPTUNG.some((m) => m.test(satz)),
-    );
+    .filter((satz) => !ANGEBOT.test(satz) && !REDE_UEBER_KI.test(satz) && !INDIREKTE_REDE.test(satz))
+    .map(ohneVerneinteSpeicherung)
+    .some((satz) => BEHAUPTUNG.some((m) => m.test(satz)));
 }
 
 interface Block {

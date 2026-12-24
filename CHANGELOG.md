@@ -18,6 +18,10 @@
 - **New command `team-pack`**: writes the team setup from the Brain into the repo as one declarative pack (`cachly-team-pack.json`: rules, skills, hooks, MCP entry) plus the files it describes. `team-pack --check` changes nothing and lists every difference to the Brain and to the files. Exit 0: in sync, 1: drift, 2: could not check. No key and no personal skill goes into the pack.
 - **New command `snapshot`**: saves the approved lessons to `~/.cachly` (owner-only file, secrets redacted). `snapshot search "<query>"` searches them without network, with the word search of the product. Every output starts with `Offline snapshot (as of <date>) — not live`. `uninstall --global` removes the file.
 
+## [0.14.77] - 2026-12-24 - *"Nothing saved is not a claim."*
+
+- **Fix: the save check no longer objects to "nothing was saved".** The Stop hook sends an answer back when it claims a saved lesson without a write. It also did so for the opposite, such as "the lesson was not stored" or "im Brain ist nichts eingetragen", and repeated it after every background message. Now the part of a sentence that negates the saving is ignored. A negation next to a real claim changes nothing: "saved to the brain so it does not happen again" is still checked.
+
 ## [0.14.76] - 2026-12-24 - *"The current answer, on a connection that holds."*
 
 - `smart_recall` shows the current version of a replaced lesson in its place, also when that version shares no word with the question, and follows chains (A → B → C). Before, the outdated text usually stayed in the answer with a pointer next to it. `recall_best_solution` prints the current version above the replaced one.

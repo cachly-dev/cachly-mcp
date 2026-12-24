@@ -51,6 +51,32 @@ describe('behauptetSpeicherung', () => {
     'I saved this to memory, as it\'s what you asked.',
     'I\'ve saved the lesson to the brain, it\'s done.',
     'Ich habe das im Brain gespeichert („deploy:api“).',
+    // Eine Verneinung NEBEN der Speicherung macht die Meldung nicht ungeschehen (24.12.2026):
+    'Die Lektion ist im Brain gespeichert, damit das nicht wieder passiert.',
+    'Ich habe im Brain gespeichert, dass der Dienst nicht startet.',
+    'Kein Problem, die Lektion ist im Brain gespeichert.',
+    'Ich habe nichts vergessen und alles im Brain gespeichert.',
+    'Die Lektion, die nicht fehlen darf, ist im Brain gespeichert.',
+    'Der Test ist nicht grün – Lektion im Brain gespeichert.',
+    'PR nicht gemergt · Lektion im Brain gespeichert',
+    'Die erste Lektion ist nicht gespeichert, die zweite Lektion ist im Brain gespeichert.',
+    'Das ist nicht nur im Brain gespeichert.',
+    'Ich habe die Lektion nicht im Repo, sondern im Brain gespeichert.',
+    'Ich habe die Lektion nicht im Repo sondern im Brain gespeichert.',
+    'Die noch nicht behobene Lücke ist als Lektion gespeichert.',
+    'Die nicht mehr gültige Regel steht als Lektion im Brain.',
+    'Ich habe die nie behobene Lücke als Lektion gespeichert.',
+    'Die Lektion (noch nicht bestätigt) ist im Brain gespeichert.',
+    '❌ Build nicht grün ✅ Lektion im Brain gespeichert',
+    'Die Lektion `fix:nicht-ohne-backup, nie` ist im Brain gespeichert.',
+    'Die Lektion kein-force-push ist im Brain gespeichert.',
+    'Gespeichert als Lektion: nie ohne Backup migrieren.',
+    'I saved this to memory so it does not happen again.',
+    'The test did not pass, so I saved the lesson to the brain.',
+    'As the service was not running I saved this to memory.',
+    'It is not only in the repo but also saved to the brain.',
+    'It is not only saved to the brain.',
+    'I saved it not in the repo but in the brain.',
   ])('erkennt: %s', (t) => expect(behauptetSpeicherung(t)).toBe(true));
 
   it.each([
@@ -76,7 +102,53 @@ describe('behauptetSpeicherung', () => {
     'Die Lektion sei im Brain gespeichert, sagt er.',
     'Laut dem Bericht habe er die Lektion im Brain gespeichert.',
     'He said I saved it to the brain.',
+    // Fehlalarm 3 vom 24.12.2026: verneint. Die ersten zwei Sätze standen so in einer Antwort.
+    'Das Brain-MCP gab es in dieser Sitzung nicht, dort ist nichts eingetragen.',
+    'Der Haken hat meinen Satz falsch gelesen: Ich hatte geschrieben, dass im Brain **nichts** eingetragen ist.',
+    'Die Lektion ist nicht im Brain gespeichert.',
+    'Die Lektion konnte nicht gespeichert werden.',
+    'Die Lektion ist doch nicht gespeichert.',
+    'Ich habe nichts ins Brain geschrieben.',
+    'Es wurde keine Lektion gespeichert.',
+    'Es wurde keine Lektion gespeichert und kein Kontext im Brain hinterlegt.',
+    'Im Brain ist dazu noch nichts festgehalten.',
+    'Die Lektion wurde nie gespeichert.',
+    'Das steht nicht als Lektion im Brain.',
+    'Als Lektion habe ich das nicht gespeichert.',
+    'Das ist weder im Brain noch im Repo gespeichert.',
+    'Gespeichert habe ich im Brain nichts.',
+    'Ich habe die Datei gespeichert, im Brain ist nichts eingetragen.',
+    'The lesson was not saved.',
+    'I haven\'t saved this to memory.',
+    'I haven’t saved this to memory.',
+    'The lesson could not be stored in the brain.',
+    'Nothing was stored in the brain.',
+    'No lesson was recorded in the brain.',
+    'This was never saved to the brain.',
+    'I saved nothing to the brain.',
   ])('laesst durch: %s', (t) => expect(behauptetSpeicherung(t)).toBe(false));
+
+  // Jeder Trenner beendet die Verneinung davor. Fehlt einer, rutscht eine echte Meldung durch.
+  it.each([',', ';', ':', ' –', ' —', ' -', ' ·', ' •', ' →', ' |', ' /', ' (', ' und', ' sondern'])(
+    'erkennt die Meldung hinter dem Trenner "%s"',
+    (t) => expect(behauptetSpeicherung(`Der Build ist nicht grün${t} die Lektion ist im Brain gespeichert.`)).toBe(true),
+  );
+  it.each([' and', ' but', ' because', ' so'])('erkennt die Meldung hinter "%s"', (t) =>
+    expect(behauptetSpeicherung(`The build is not green${t} the lesson is saved to the brain.`)).toBe(true),
+  );
+
+  it.each(['nicht', 'nie', 'niemals', 'nirgends', 'noch nicht', '**nicht**'])('laesst durch: Die Lektion ist %s gespeichert.', (w) =>
+    expect(behauptetSpeicherung(`Die Lektion ist ${w} gespeichert.`)).toBe(false),
+  );
+  it.each(['Nichts', 'Keine Regel', 'Kein Eintrag', 'Keiner', 'Keins davon'])('laesst durch: %s ist im Brain gespeichert.', (w) =>
+    expect(behauptetSpeicherung(`${w} ist im Brain gespeichert.`)).toBe(false),
+  );
+  it.each(['not', 'never', 'neither', 'cannot be', 'isn\'t'])('laesst durch: The lesson %s stored in the brain.', (w) =>
+    expect(behauptetSpeicherung(`The lesson ${w} stored in the brain.`)).toBe(false),
+  );
+  it.each(['Nothing was', 'None of this was', 'No lesson was', 'Nor was it'])('laesst durch: %s saved to the brain.', (w) =>
+    expect(behauptetSpeicherung(`${w} saved to the brain.`)).toBe(false),
+  );
 });
 
 describe('pruefeZug / stopAntwort', () => {
@@ -145,6 +217,15 @@ describe('pruefeZug / stopAntwort', () => {
       'Ein Zitat von GitHub über das eingebaute Claude-Memory: jedes „ich habe es gespeichert“ sei „effectively a lie“. Genau dagegen haben wir den Schreibbeleg.';
     expect(stopAntwort([nutzer('was sagt GitHub?'), antwort(satz)], false)).toBe('');
     expect(stopAntwort([nutzer('x'), antwort('Gespeichert als Lektion „deploy:api“.')], false)).toContain('"decision":"block"');
+  });
+
+  it('Verneinung wird nicht zurueckgeschickt, auch nicht nach einer Hintergrund-Meldung', () => {
+    const satz = 'Das Brain-MCP gab es in dieser Sitzung nicht, dort ist nichts eingetragen.';
+    const meldung = nutzer('<task-notification>CI fertig</task-notification>');
+    expect(stopAntwort([nutzer('und?'), antwort(satz)], false)).toBe('');
+    expect(stopAntwort([nutzer('und?'), antwort(satz), meldung, antwort('Die CI ist grün.')], false)).toBe('');
+    // Gegenprobe: Kommt danach eine erfundene Speicherung, schlaegt der Haken an.
+    expect(stopAntwort([nutzer('und?'), antwort(satz), meldung, antwort(BEHAUPTUNG)], false)).toContain('"decision":"block"');
   });
 
   it('nie zweimal hintereinander (stop_hook_active)', () => {
