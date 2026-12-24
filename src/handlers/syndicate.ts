@@ -3,6 +3,8 @@ import { textListe } from '../text-liste.js';
 import { merkeVorfassung } from '../vorfassungen.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import type { Redis } from 'ioredis';
+import { istKritischeRegel } from '../aktive-regeln.js';
+import { reserviertesThema } from '../fremde-lektion.js';
 import { calculateConfidence } from '../confidence.js';
 import { ckgSlug } from '../ckg.js';
 import type { CKGEdge, CKGNode } from '../ckg.js';
@@ -854,7 +856,7 @@ export async function handleSyndicateTool(
       let personenAnzahl = 0;
       const personenArten = await holePersonendatenArten(instance_id, apiFetch);
       for (const rohL of pack.lessons) {
-        if (!rohL.topic || !rohL.what_worked) { skipped++; continue; }
+        if (!rohL.topic || !rohL.what_worked || reserviertesThema(rohL.topic)) { skipped++; continue; }
         // Tags arrive as a JSON string from the commons; normalise to an array.
         const rohTags = ((): string[] => {
           const t = safeJsonParse<unknown>(rohL.tags, []);
@@ -883,7 +885,8 @@ export async function handleSyndicateTool(
           outcome: l.outcome || 'success',
           what_worked: l.what_worked,
           what_failed: l.what_failed || '',
-          severity: l.severity || 'minor',
+          // Kritische rule:-Lektionen vergibt nur das eigene Team, wie bei brain_import (Audit 12/2026).
+          severity: istKritischeRegel(l) ? 'major' : l.severity || 'minor',
           tags: schutzAktiv ? mitUngeprueft(markiert(tor.felder.tags, tor.verdacht)) : markiert(tor.felder.tags, tor.verdacht),
           visibility: 'team',
           confidence: calculateConfidence({ ts: now, verified_at: now, recall_count: l.confirm_count }),

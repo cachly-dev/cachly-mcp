@@ -527,7 +527,9 @@ function preprocessText(text: string): string {
         // camelCase boundary: lowercase/digit → uppercase
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
         // Consecutive uppercase → uppercase+lowercase boundary: HTMLParser → HTML Parser
-        .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2');
+        // Nur die Stelle suchen: mit `[A-Z]{2,}` davor lief jede Kette aus Grossbuchstaben
+        // quadratisch, und eine gespeicherte bremste jede Suche fuer alle (Audit 12/2026).
+        .replace(/(?<=[A-Z]{2})(?=[A-Z][a-z])/g, ' ');
       // Das ganze Wort klein dazu (12.12.2026): die Trennung haengt an der
       // Schreibweise. "40P01" gab 40 + p01, "40p01" gab 40p01; "PostgreSQL"
       // gab postgre + sql, "postgresql" gab postgresql. Frage und Lektion

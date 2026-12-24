@@ -52,6 +52,8 @@ export interface KritischeLektion {
 
 /** Ist diese Lektion eine Regel, die nach einer Verdichtung nicht verloren gehen darf? */
 export function istKritischeRegel(l: KritischeLektion): boolean {
+  // Diesen Rang vergibt nur das eigene Team, keine Share und kein Paket (Audit 12/2026).
+  if (l.imported_from || String(l.source ?? '').startsWith('marketplace:')) return false;
   const topic = String(l.topic ?? '');
   if (REGEL_THEMA.test(topic)) return true;
   if (l.severity === 'critical') return true;

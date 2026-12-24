@@ -65,6 +65,16 @@ export const GERAHMTE_WERKZEUGE: ReadonlySet<string> = new Set([
   'trace_dependency',
   'ckg_inspect',
   'knowledge_decay',
+  // Audit 12/2026, Teil 4: Themen und Texte aus Shares, Commons und von Kollegen.
+  'brain_import',
+  'brain_import_meta',
+  'brain_install',
+  'sync_file_changes',
+  'brain_hygiene',
+  'memory_consolidate',
+  'brain_get_pref',
+  'skill_gaps',
+  'team_audit',
 ]);
 
 /** Rahmt die Antwort eines Lese-Werkzeugs; alle anderen Antworten bleiben unveraendert. */

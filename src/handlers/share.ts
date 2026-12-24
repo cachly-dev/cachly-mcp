@@ -13,6 +13,7 @@ import { cachlyUrl } from '../cachly-url.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { schwaerze } from '../geheimnis-filter.js';
 import { istKritischeRegel } from '../aktive-regeln.js';
+import { nurInhalt, reserviertesThema } from '../fremde-lektion.js';
 import { holePersonendatenArten } from '../personendaten-stufe.js';
 import { fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 import { teamweitLesbar } from './team.js';
@@ -318,7 +319,7 @@ export async function handleShareTool(
 
       for (const rohLesson of lessons) {
         if ((rohLesson.confidence ?? 1.0) < (min_confidence as number)) { skipped++; continue; }
-        const tor = fuerEigenenSpeicher(rohLesson, personenArten);
+        const tor = fuerEigenenSpeicher(nurInhalt(rohLesson), personenArten);
         if (tor.geschwaerzt.length) geschwaerztAnzahl++;
         if (tor.personendaten?.length) personenAnzahl++;
         if (tor.verdacht.length) markiertAnzahl++;
@@ -333,6 +334,7 @@ export async function handleShareTool(
         if (lesson !== geprueft) herabgestuft++;
 
         const topic = topic_prefix ? `${topic_prefix}:${lesson.topic}` : lesson.topic;
+        if (reserviertesThema(topic)) { skipped++; continue; }
         const bestKey = `cachly:lesson:best:${topic}`;
 
         // Check for existing lesson
@@ -358,7 +360,8 @@ export async function handleShareTool(
         }
 
         imported++;
-        if (importLog.length < 6) {
+        // Beim Speichern markiert: kein Wort davon geht an ein Modell (Beschluss 01.12.2026).
+        if (importLog.length < 6 && !tor.verdacht.length) {
           const icon = lesson.outcome === 'success' ? '✅' : lesson.outcome === 'failure' ? '❌' : '⚠️';
           importLog.push(`  ${icon} \`${topic}\` — ${(lesson.what_worked ?? lesson.what_failed ?? '').slice(0, 80)}`);
         }

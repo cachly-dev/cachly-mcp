@@ -47,6 +47,9 @@ const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex'); // 12
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex'); // 16 + 32 = 48 Byte
 // Max 64 Zeichen, damit `env` im Umschlag garantiert `pqUmschlagMeta` (`^[A-Za-z0-9._:-]{1,64}$`) erfuellt:
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+// Damit laedt ein Programm fremden Code oder schickt seinen Verkehr woanders hin.
+const STARTVARIABLE_RE =
+  /^(?:PATH|ENV|BASH_ENV|SHELLOPTS|IFS|HOME|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|SSL_CERT_FILE|SSL_CERT_DIR|PYTHON\w*|PERL5\w*|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|GIT_\w+|LD_\w+|DYLD_\w+|NPM_CONFIG_\w+|(?:HTTPS?|ALL|NO)_PROXY)$/i;
 const HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
 export interface PqPublicIdentity {
@@ -412,12 +415,23 @@ export function empfangeGeheimnisBlindInEnv(
   envelope: PqSecretEnvelope,
   schluesselpaar: PqKeyPairFile,
   zielDatei: string,
+  { fremderAbsender = false, ersetzen = false }: { fremderAbsender?: boolean; ersetzen?: boolean } = {},
 ): BlindEnvReceipt {
   const { envName, klartext } = oeffneGeheimnisPq(envelope, schluesselpaar);
   const pfad = resolve(zielDatei);
+  const alt = existsSync(pfad) ? readFileSync(pfad, 'utf8') : '';
+  // Im Postfach waehlt der ABSENDER Name und Wert (Audit 12/2026, Teil 4).
+  if (fremderAbsender) {
+    if (STARTVARIABLE_RE.test(envName)) {
+      throw new Error(`${envName} controls how programs start or connect. It is never written from a message; set it by hand`);
+    }
+    const bisher = leseEnvWertAusText(alt, envName);
+    if (bisher !== null && bisher !== klartext && !ersetzen) {
+      throw new Error(`${envName} already has another value in ${pfad}. Nothing was written. Ask the user; if they want it replaced, repeat with overwrite=true`);
+    }
+  }
   mkdirSync(dirname(pfad), { recursive: true });
 
-  const alt = existsSync(pfad) ? readFileSync(pfad, 'utf8') : '';
   const neu = aktualisiereEnvDateiInhalt(alt, envName, klartext);
 
   const tmp = `${pfad}.tmp-${process.pid}`;

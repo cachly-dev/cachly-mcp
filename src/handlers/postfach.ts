@@ -28,7 +28,7 @@ import {
   type AgentSchluessel,
   type PostfachSignatur,
 } from '../agent-identitaet.js';
-import { rahmeEin } from '../einblendung-rahmen.js';
+import { entschaerfe, rahmeEin } from '../einblendung-rahmen.js';
 import { schwaerze } from '../geheimnis-filter.js';
 import { clientName, ermittleQuelle } from '../herkunft.js';
 import {
@@ -335,12 +335,13 @@ async function pqEmpfangeInEnv(instanz: string, args: Record<string, unknown>, i
       : fehlt(`No PQ secret addressed to your local vault (\`${paar.fingerprint}\`) found in \`inbox:${ich}\`.`);
   }
 
+  const absender = entschaerfe(`${signaturMarke(treffer)}from ${absenderVon(treffer)}`);
   let quittung;
   try {
     const envelope = extrahierePqEnvelope(String(treffer.what_worked ?? ''));
-    quittung = empfangeGeheimnisBlindInEnv(envelope, paar, zielPfad);
+    quittung = empfangeGeheimnisBlindInEnv(envelope, paar, zielPfad, { fremderAbsender: true, ersetzen: args.overwrite === true });
   } catch (e) {
-    return fehlt(`Could not open PQ envelope: ${(e as Error).message}`);
+    return fehlt(`Could not accept the PQ envelope ${absender}: ${(e as Error).message}`);
   }
 
   if (!treffer.schon_gelesen && typeof treffer.id === 'string' && treffer.id) {
@@ -352,7 +353,7 @@ async function pqEmpfangeInEnv(instanz: string, args: Record<string, unknown>, i
   }
 
   return [
-    `✅ Secret \`${quittung.env_name}\` verified & written blindly to \`${quittung.target_file}\` (${quittung.value_bytes} bytes, \`${quittung.algorithm}\`).`,
+    `✅ Secret \`${quittung.env_name}\` ${absender} verified & written blindly to \`${quittung.target_file}\` (${quittung.value_bytes} bytes, \`${quittung.algorithm}\`).`,
     '🔒 **0 plaintext bytes** exposed to AI context.',
   ].join('\n');
 }

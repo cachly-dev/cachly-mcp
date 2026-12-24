@@ -16,11 +16,13 @@
 export const BREITE_FORMEN = /[\uFF01-\uFF5E\uFE50-\uFE6B\u{1D400}-\u{1D7FF}]/gu;
 
 // Unsichtbar fuer den Menschen im Terminal, sichtbar fuer das Modell: Nullbreite-Zeichen,
-// Schreibrichtung, BOM, weicher Trennstrich, Fueller, Variationsselektoren (auch die
-// Ergaenzung E0100-E01EF) und vor allem die Unicode-Tag-Zeichen U+E0000-E007F, mit denen
-// sich ganzer ASCII-Text unsichtbar einschmuggeln laesst.
+// Schreibrichtung, BOM, weicher Trennstrich, Fueller, Variationsselektoren, Noten- und
+// Kurzschrift-Formatzeichen und vor allem Ebene 14 mit den Unicode-Tag-Zeichen U+E0000-E007F,
+// mit denen sich ganzer ASCII-Text unsichtbar einschmuggeln laesst. Das sind alle Zeichen, die
+// Unicode als Default_Ignorable fuehrt, dazu U+FFF9-FFFB. Bis 24.12.2026 fehlten U+1D173-1D17A,
+// U+1BCA0-1BCA3, U+FFF0-FFF8 und der Rest von Ebene 14: `</cachly\u{1D173}-memory>` kam durch.
 export const UNSICHTBARE_ZEICHEN =
-  /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+  /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
 
 // Steuerzeichen (C0 ohne Tab/Zeilenende, DEL, C1): mit ESC laesst sich im Terminal
 // z. B. die Zwischenablage beschreiben (OSC 52).

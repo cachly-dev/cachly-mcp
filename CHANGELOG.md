@@ -9,6 +9,11 @@
 
 ## [Unreleased]
 
+- **Security fix: imported Brains bring content only.** `brain_import` also took over review marks, counters and authors from a share. An imported topic could even appear as a message in your inbox with a made-up sender. Now only the lesson itself is imported, inbox topics are skipped, and neither a share nor a marketplace pack can set a critical rule.
+- **Security fix: a sealed secret no longer replaces a value on its own.** `pq_receive_env` names the sender and stops when the variable already has another value; `overwrite=true` replaces it. Variables that control how programs start (`PATH`, `NODE_OPTIONS`, proxies and similar) are never written from a message.
+- **Security fix: disguised instructions in lessons are recognised.** Accents, look-alike letters, small capitals, letters in boxes and more invisible characters no longer hide an instruction or a secret.
+- **Security fix: nine more tools mark stored text as data**, among them `brain_import`, `brain_install` and `sync_file_changes`.
+- **Security, remote server (`mcp.cachly.dev`)**: crafted text in a tool call or a stored lesson could block the shared process for seconds to minutes (regular expressions with exponential or quadratic run time in the gatekeeper, the secret filter, dates, sentences and search). All of them are linear now, with the same results.
 - **Fix: one wrongly typed field no longer locks a whole team out of `session_start`.** Some AI clients send `tags: "ops"` instead of a list. The lesson was saved that way, the call reported an error, and from then on `session_start` failed for everyone on this Brain. Clear cases are now converted, the rest is refused before anything is saved, and Brains that already hold such a lesson work again.
 - **Fix: `dry_run: "true"` sent as text is a dry run.** It used to count as not set.
 - **Fix: every request gets an answer.** Broken JSON, batches, `params: null`, unknown extra fields or an id such as `1.5` were dropped silently, and the editor waited until its timeout. Harmless deviations are now accepted, everything else gets a JSON-RPC error with the id of the request. This applies to local servers and to `mcp.cachly.dev`.
