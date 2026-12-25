@@ -106,6 +106,19 @@ export function ohneRueckumlaut(stamm: string): string | null {
   return neu === stamm ? null : neu;
 }
 
+const laengen = new WeakMap<Set<string>, { stand: number; max: number }>();
+
+/** Länge des längsten Wortes, neu gezählt, wenn die Menge gewachsen ist. */
+function laengstes(woerter: Set<string>): number {
+  let l = laengen.get(woerter);
+  if (l?.stand !== woerter.size) {
+    l = { stand: woerter.size, max: 0 };
+    for (const w of woerter) l.max = Math.max(l.max, w.length);
+    laengen.set(woerter, l);
+  }
+  return l.max;
+}
+
 /**
  * Zerlegt ein zusammengesetztes Wort in seine Bestandteile.
  *
@@ -132,7 +145,8 @@ export function zerlegeKompositum(wort: string, bekannt: Set<string>): string[] 
 
   // Von hinten, längstes Grundwort zuerst — `zeitueberschreitung` soll nicht
   // bei `zeit` stehenbleiben.
-  for (let schnitt = 4; schnitt <= w.length - 4; schnitt++) {
+  // Was länger ist als das längste Grundwort, kann keines sein: ein Wort aus 100.000 Zeichen kostete sonst 0,2 s.
+  for (let schnitt = Math.max(4, w.length - laengstes(bekannt)); schnitt <= w.length - 4; schnitt++) {
     const hinten = w.slice(schnitt);
     if (hinten.length < 4 || !bekannt.has(hinten)) continue;
 
