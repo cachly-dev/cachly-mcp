@@ -39,6 +39,13 @@ export type FunnelEventName =
   | 'device_page_viewed'
   | 'device_signin_required'
   /**
+   * Ebenfalls von /device (25.12.2026): angemeldet, der letzte Knopf ist zu
+   * sehen, und danach der Klick. Trennt "bei der Anmeldung verloren" von
+   * "zurueckgekommen, aber nicht geklickt".
+   */
+  | 'device_confirm_shown'
+  | 'device_code_submitted'
+  /**
    * Der Browser liess sich nicht oeffnen — mit Fehlercode im Feld `reason`.
    *
    * Gemessen am 23.08.2026: zwischen dem 23.06. und 14.08. wurden 34

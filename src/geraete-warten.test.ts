@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { codeErinnerung, enterHinweis, erinnerungFaellig, restZeit, ERINNERUNG_MS } from './geraete-warten.js';
+import { readFileSync } from 'node:fs';
+import { browserSchritt, codeErinnerung, enterHinweis, erinnerungFaellig, restZeit, ERINNERUNG_MS } from './geraete-warten.js';
 
 describe('restZeit', () => {
   it('formats minutes and seconds', () => {
@@ -28,5 +29,22 @@ describe('erinnerungFaellig', () => {
     expect(ERINNERUNG_MS).toBe(60_000);
     expect(erinnerungFaellig(0, 59_999)).toBe(false);
     expect(erinnerungFaellig(0, 60_000)).toBe(true);
+  });
+});
+
+describe('browserSchritt: signing in is not the last step', () => {
+  it('names the button on cachly.dev/device, and the generic step on the Keycloak page', () => {
+    expect(browserSchritt('cachly')).toBe('sign in, then click "Connect my editor"');
+    expect(browserSchritt(undefined)).toBe('sign in, then click "Connect my editor"');
+    expect(browserSchritt('keycloak')).toBe('sign in and confirm the code');
+  });
+
+  it('no text promises that signing in alone is enough', () => {
+    // Both sentences were in the answer to the AI assistant until 25.12.2026. The
+    // page needs one more click after signing in, so people waited in vain.
+    const quelle = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+    expect(quelle).not.toMatch(/completes automatically once you sign in/i);
+    expect(quelle).not.toMatch(/Once signed in, the Brain activates on its own/i);
+    expect(quelle.match(/browserSchritt\(/g)?.length).toBeGreaterThanOrEqual(4);
   });
 });

@@ -684,7 +684,8 @@ async function startDeviceFlow(quelle: UrlQuelle = 'ambient-signin'): Promise<De
       // {"device_code":undefined}, der Server antwortete "device_code
       // required", und die Anmeldung war verloren. Jetzt: weiter zu Keycloak.
       if (!istGeraeteCode(data?.device_code) || !istGeraeteCode(data?.user_code)) throw new Error('no device code');
-      // Append the user_code so the web page (cachly.dev/device?code=…) auto-submits.
+      // Append the user_code so the web page (cachly.dev/device?code=…) is pre-filled.
+      // It never submits by itself: the human confirms with one click (browserSchritt).
       const base = data.verification_uri || cachlyUrl('/device', quelle);
       const verifyUrl = `${base}${base.includes('?') ? '&' : '?'}code=${encodeURIComponent(data.user_code)}`;
       return {
@@ -1466,7 +1467,7 @@ import { handleShareTool } from './handlers/share.js';
 import { handleVizTool } from './handlers/viz.js';
 import { commitArt, istRueckbau, zaehleDemoLektionen } from './commit-art.js';
 import { leseRepoVorschau, vorschauZeilen, zerlegeGitLog, LOG_FORMAT, ERSTE_LEKTION_BITTE } from './wert-vor-anmeldung.js';
-import { codeErinnerung, enterHinweis, erinnerungFaellig } from './geraete-warten.js';
+import { browserSchritt, codeErinnerung, enterHinweis, erinnerungFaellig } from './geraete-warten.js';
 import type { Instance } from './handlers/brain.js';
 
 // ── Tools (imported from tools.ts) ─────────────────────────────────────────
@@ -1881,16 +1882,16 @@ async function starteAnmeldung(name: string): Promise<string> {
       ...(ohneBrowser
         ? [
           `No browser can open on this machine (${OHNE_BROWSER_NAME[ohneBrowser]}).`,
-          'The user opens the link on their own computer or phone, signs in and',
-          'confirms the code. That is the whole step.',
+          'The user opens the link on their own computer or phone.',
         ]
         : [
-          'A browser may have opened automatically with the code pre-filled. If it',
-          'did not, the link above is the whole step.',
+          'A browser may have opened with the code pre-filled. If not, the user opens',
+          'the link above.',
         ]),
       '',
-      'Once signed in, the Brain activates on its own — no further action, no',
-      'restart. The next request arrives brain-powered.',
+      `Two steps on that page: ${browserSchritt(flow.codeVon)}.`,
+      'Signing in alone is not enough. After that click the Brain activates without',
+      'a restart, and the next request arrives brain-powered.',
       '',
       // Die Zahl kommt aus TOOLS statt aus einer getippten 122. Auf der
       // Landingpage standen bis heute 122 und 126 nebeneinander, weil beide
@@ -2079,7 +2080,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
         `Finish in your browser: **${_deviceFlow.verifyUrl}**`,
         `Code: **${_deviceFlow.userCode}**`,
         '',
-        'This completes automatically once you sign in — no need to come back here.',
+        `Two steps there: ${browserSchritt(_deviceFlow.codeVon)}. cachly then continues here by itself.`,
       ].join('\n');
     }
 
@@ -4251,7 +4252,7 @@ if (process.argv[2] === 'join') {
     if (!anmeldung.sofort) {
       if (anmeldung.uebernommen) console.log('  Continuing the sign-in from your last run.');
       console.log(`  👉 Code: \x1b[1m${userCode}\x1b[0m`);
-      console.log('     Open this URL and confirm the code:');
+      console.log(`     Open this URL, ${browserSchritt(flow.codeVon)}:`);
       console.log(`${verifyUri}\n`);
       console.log(`     ${WEITER_HINWEIS}\n`);
       openInBrowser(verifyUri, (ok, err) => {
@@ -6196,9 +6197,10 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       const zeigen = !anmeldung.sofort; // schon freigegeben: kein zweiter Gang in den Browser
       if (zeigen && anmeldung.uebernommen) console.log('   Continuing the sign-in from your last run.');
       if (zeigen) console.log(`   Code: \x1b[1;33m${userCode}\x1b[0m`);
+      const schritt = browserSchritt(flow.codeVon);
       if (zeigen) console.log(ohneBrowser
-        ? `   No browser can open here (${OHNE_BROWSER_NAME[ohneBrowser]}). Open this URL on your own computer and confirm the code:`
-        : '   Open this URL and confirm the code:');
+        ? `   No browser can open here (${OHNE_BROWSER_NAME[ohneBrowser]}). Open this URL on your own computer, ${schritt}:`
+        : `   Open this URL, ${schritt}:`);
       // Enter oeffnet den Browser erneut (geraete-warten.ts). Nur in einem
       // echten Terminal und nur dort, wo ueberhaupt ein Browser aufgehen kann.
       const enterMoeglich = zeigen && stdinIsInteractive && !ohneBrowser;
@@ -6240,6 +6242,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         if (erinnerungFaellig(letzteErinnerung, Date.now())) {
           letzteErinnerung = Date.now();
           console.log(`\n${codeErinnerung(userCode, deadline - Date.now(), enterMoeglich)}`);
+          console.log(`   In the browser: ${schritt}.`);
           console.log(verifyUri);
           process.stdout.write('   Waiting for authorization');
         }

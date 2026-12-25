@@ -8,8 +8,25 @@
  *   - alle 60 Sekunden stehen Code und Restzeit erneut da.
  *
  * Nur fuer den CLI-Weg (setup, autopilot). Im MCP-Werkzeugpfad gehoert stdin
- * dem Protokoll; dort darf nichts davon laufen.
+ * dem Protokoll; dort darf nichts davon laufen. Ausnahme: browserSchritt ist
+ * reiner Text und gilt fuer beide Wege.
  */
+
+/**
+ * Was der Mensch im Browser tun muss, in einem Satzteil (25.12.2026).
+ *
+ * Bis dahin stand im Werkzeugpfad "This completes automatically once you sign
+ * in" und auf der Webseite dasselbe. Seit dort kein Code mehr von selbst
+ * freigegeben wird (Schutz gegen untergeschobene Links), fehlt nach der
+ * Anmeldung noch ein Klick. Wer dem Text glaubte, wartete vergeblich.
+ *
+ * Der Rueckfall ueber Keycloak zeigt dessen eigene Seite mit anderen Knoepfen.
+ */
+export function browserSchritt(codeVon: 'cachly' | 'keycloak' | undefined): string {
+  return codeVon === 'keycloak'
+    ? 'sign in and confirm the code'
+    : 'sign in, then click "Connect my editor"';
+}
 
 /** Abstand zwischen zwei Erinnerungen mit Code und Restzeit. */
 export const ERINNERUNG_MS = 60_000;

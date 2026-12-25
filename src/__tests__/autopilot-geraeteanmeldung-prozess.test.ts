@@ -118,6 +118,8 @@ describe('autopilot: Geraete-Anmeldung an der echten Adresse (echter Prozess)', 
 
     // Die Adresse traegt den Code und steht allein auf ihrer Zeile.
     expect(ausgabe.split(/\r?\n/)).toContain('http://127.0.0.1:9/device?code=AUTO-CODE');
+    // Und der Satz davor nennt den letzten Klick, nicht nur die Anmeldung.
+    expect(ausgabe).toContain('sign in, then click "Connect my editor":');
 
     // Der Schluessel aus der Abfrage wird direkt benutzt — kein Umtausch noetig.
     expect(pfade).not.toContain('/api/v1/api-keys');

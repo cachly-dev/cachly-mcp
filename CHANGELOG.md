@@ -9,6 +9,7 @@
 
 ## [Unreleased]
 
+- **Sign-in names both steps.** The terminal, the tool answer and the reminder now say: sign in, then click "Connect my editor". They used to say that signing in is enough, so people went back to the terminal and waited.
 - **Fix: a deleted lesson stays deleted.** A recall writes its counter back. If somebody deleted the lesson in that moment, the recall brought it back; if somebody saved a new version, the old text returned. Recall, save, replace links, review marks and `brain_hygiene` now write only onto the version they have read.
 - **Fix: two people saving the same new topic at the same time.** The second save replaced the first one without a word. It is now checked against the first one, like any later save.
 - **Fix, remote server (`mcp.cachly.dev`)**: a key revoked while it was being checked is no longer accepted for another ten minutes.
