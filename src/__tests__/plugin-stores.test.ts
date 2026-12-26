@@ -145,7 +145,7 @@ describe('Der Spiegel nimmt Punktordner und README.*.md mit', () => {
   const workflow = readFileSync(join(REPO, '.github', 'workflows', 'mirror-mcp.yml'), 'utf8');
 
   it('mirror-mcp.yml gleicht sdk/mcp/ mit rsync ab und schliesst keine der neuen Dateien aus', () => {
-    expect(workflow).toMatch(/rsync -av --delete[\s\S]*sdk\/mcp\/ \/tmp\/mirror\//);
+    expect(workflow).toMatch(/rsync -av --delete[\s\S]*sdk\/mcp\/ "\$\{RUNNER_TEMP\}\/mirror"\//);
     const ausschluesse = [...workflow.matchAll(/--exclude='([^']+)'/g)].map((m) => m[1]);
     for (const a of ausschluesse) {
       expect(a).not.toMatch(/cursor-plugin|codex-plugin|README|\*\.md|mcp\.json/);

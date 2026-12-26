@@ -157,7 +157,7 @@ describe('Hook-Buendel — Erzeugnis und Quelle', () => {
 
   it('der Spiegel nach cachly-mcp nimmt hooks/ mit', () => {
     const spiegel = readFileSync(join(REPO, '.github', 'workflows', 'mirror-mcp.yml'), 'utf8');
-    expect(spiegel).toMatch(/rsync[\s\S]*sdk\/mcp\/ \/tmp\/mirror\//);
+    expect(spiegel).toMatch(/rsync[\s\S]*sdk\/mcp\/ "\$\{RUNNER_TEMP\}\/mirror"\//);
     expect(spiegel).not.toMatch(/--exclude='?hooks/);
   });
 });
