@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import { MockRedis } from './__tests__/redis-mock.js';
-import { Vektorbestand, packe, VEKTOR_PRAEFIX } from './bedeutung.js';
+import { Vektorbestand, entpacke, packe, VEKTOR_PRAEFIX } from './bedeutung.js';
 import {
   DOPPEL_SCHLUESSEL, DOPPEL_MINDEST_TEXT, doppelHinweis, doppelPaare, leseDoppelKandidaten, mitFrist, pruefeDoppelung,
   waehleDoppelKandidat, zaehltAlsDoppelung, type DoppelLektion,
@@ -46,6 +47,38 @@ describe('zaehltAlsDoppelung', () => {
     expect(zaehltAlsDoppelung(lek('neu', { ersetzt: 'alt' }), lek('alt'), 0.9)).toBe(false);
     expect(zaehltAlsDoppelung(lek('neu'), lek('alt', { ersetzt_durch: 'neu' }), 0.9)).toBe(false);
     expect(zaehltAlsDoppelung(lek('alt', { ersetzt_durch: 'neu' }), lek('neu'), 0.9)).toBe(false);
+  });
+});
+
+/*
+ * 0,80 oder 0,835 (26.12.2026)? In #2082 und bench/experimental-sync-fusion/SCHWELLE.md
+ * ist 0,835 besser: bge-small, kurze Fragen, 50 000 Stueck. Hier sind es andere
+ * Vektoren (bge-m3) auf wenigen hundert langen Lektionen, und dort liegen echte
+ * Doppelungen knapp ueber 0,80. Wer die Zahl uebernimmt, sieht es an diesem Test.
+ */
+describe('die Schwelle auf unseren eigenen Lektionen', () => {
+  const lade = (name: string) => JSON.parse(readFileSync(new URL(`./bench/korpus/${name}`, import.meta.url), 'utf8'));
+  const lektionen = new Map<string, DoppelLektion>(
+    (lade('korpus.json').lektionen as DoppelLektion[]).map((l) => [l.topic, l]),
+  );
+  const vektoren = Object.entries(lade('korpus-vektoren.json').volltext as Record<string, string>)
+    .filter(([topic]) => lektionen.has(topic))
+    .map(([topic, gepackt]): [string, number[]] => {
+      const v = entpacke(gepackt)!;
+      const laenge = Math.hypot(...v);
+      return [topic, v.map((x) => x / laenge)];
+    });
+  const paare: number[] = [];
+  vektoren.forEach(([a, x], i) => vektoren.slice(0, i).forEach(([b, y]) => {
+    let naehe = 0;
+    for (let k = 0; k < x.length; k++) naehe += x[k]! * y[k]!;
+    if (zaehltAlsDoppelung(lektionen.get(a)!, lektionen.get(b)!, naehe)) paare.push(naehe);
+  }));
+
+  it('ab 0,80 fuenf Doppelungen, ab 0,835 bliebe eine', () => {
+    expect(vektoren.length).toBeGreaterThan(490);
+    expect(paare).toHaveLength(5);
+    expect(paare.filter((n) => n >= 0.835)).toHaveLength(1);
   });
 });
 
