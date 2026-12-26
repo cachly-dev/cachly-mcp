@@ -4,19 +4,19 @@
 
 # cachly: explain it once, every AI knows it (MCP server)
 
-> **Every new AI session starts from zero, so you explain the same project, the same decision and the same fixed bug again.**
+> **Your AI made the same mistake again. You already fixed it last week.**
 >
-> cachly keeps your project's rules, decisions and fixed bugs, and every AI tool reads them.
-> It works for one person, for a team and for a whole company. Claude and ChatGPT remember
-> your preferences. cachly keeps what your project has learned.
+> Every new chat starts from zero. cachly keeps your project's rules, decisions and fixed bugs,
+> and every AI tool reads them. It works for one person, for a team and for a whole company.
+> Claude and ChatGPT remember your preferences. cachly keeps what your project has learned.
+>
+> **Explain it once. Every AI knows it.**
 
-**10-second start** (finds your editors, writes the MCP config, you sign in once in the browser):
+**10-second quickstart:** paste one line, then sign in once in the browser. The Free plan needs no credit card.
 
 ```bash
 npx -y @cachly-dev/mcp-server@latest autopilot
 ```
-
-**Links:** [cachly.dev](https://cachly.dev) · [opencachedb.dev](https://opencachedb.dev) ([cachly-dev/opencachedb](https://github.com/cachly-dev/opencachedb)) · [openben.dev](https://openben.dev) ([cachly-dev/ben](https://github.com/cachly-dev/ben)) · [VS Code](https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain) · [JetBrains](https://plugins.jetbrains.com/plugin/32059-cachly-brain) · [Obsidian](https://community.obsidian.md/plugins/cachly)
 
 > **Viewing on mobile?** Tap **Star** at the top right to bookmark this repo for your dev machine, then connect any coding AI in 30 seconds.
 
@@ -43,9 +43,9 @@ Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs ·
 
 ## Quick start
 
-**No install:** <https://cachly.dev/roentgen?utm_source=npm&utm_medium=readme&utm_campaign=z1>: paste a public GitHub repo and see which fixes your team made more than once.
+**No install:** <https://cachly.dev/roentgen?utm_source=npm&utm_medium=readme&utm_campaign=z1>. Paste a public GitHub repo and see which fixes your team made more than once.
 
-**Claude Code**, two lines, and the next session has a Brain (the store of your lessons):
+**Claude Code:** two lines, and the next session has a Brain (the store of your lessons):
 
 ```
 /plugin marketplace add cachly-dev/cachly-mcp
@@ -297,12 +297,13 @@ signature: someone who replaces both a file and the manifest is not detected.
 | Plan | Price | People | What you get |
 |------|-------|--------|--------------|
 | **Free** | €0 | 1 person | 1 Brain, 50 active lessons, 500 recalls a month |
-| **Solo** | €19/month | 1 person | Up to 3 Brains |
-| **Team** | €49/month | from 2 seats | Up to 10 Brains |
-| **Business** | €199/month | from 10 seats | Up to 25 Brains, SSO |
+| **Solo** | €9.90/month | 1 person | Up to 3 Brains |
+| **Team** | €15 per seat/month | from 2 seats | Up to 10 Brains |
+| **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
 
-Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo and Team start with 14 days free, no card needed. Business starts with 7 days for €0 and needs a card. Organisations are free. Each Brain has its own plan. The current limits are on
-[cachly.dev/pricing](https://cachly.dev/pricing).
+Prices include 19 % VAT. Free needs a sign-in, but no credit card. Solo and Team start with 14 days free, no card needed. Business starts with 7 days for €0 and needs a card. Current plans and limits: [cachly.dev/pricing](https://cachly.dev/pricing).
+
+Organisations are free. Team and Business are billed per seat; each Brain has its own plan.
 
 ## Guides
 
@@ -409,7 +410,7 @@ list 8 plus `cachly_tool`, `CACHLY_PROFILE=codemode` for 2 plus `cachly_tool` (~
 | **`brain_collab_pairs`** | Who works with whom, with bus-factor alerts |
 | **`brain_portability`** | Config snippets for 7 MCP clients, so the same Brain serves any model |
 | **`skill_gaps`** | Knowledge blind spots: unresolved failures, missing attribution |
-| **`brain_coverage`** | A 0 to 100 health score for the knowledge of your codebase |
+| **`brain_coverage`** | A health score from 0 to 100 for the knowledge of your codebase |
 | `madc_deliberate` | Specialist AI agents vote to resolve contradictory lessons |
 | `memory_crystalize` | Distill all lessons into a Crystal for instant team context |
 | `team_crystallize` | A Team Crystal: fixes that 2 or more teammates reached independently |
@@ -642,7 +643,7 @@ npx -y @cachly-dev/mcp-server@latest snapshot search "deploy timeout"  # never u
 
 The snapshot is one file in `~/.cachly`, readable only by you. Private, group, replaced, expired and
 flagged lessons stay out; secrets are redacted. Every search result starts with
-`Offline snapshot (as of <date>) — not live`, also with `--json` (field `notice`). It is a word search,
+`Offline snapshot (as of <date>)` and says that it is not live, also with `--json` (field `notice`). It is a word search,
 without the search by meaning of the live Brain. Offline, `npx` needs the package in its cache; after
 `npm i -g @cachly-dev/mcp-server` the command `cachly-mcp snapshot search "<query>"` always works.
 </details>
@@ -896,6 +897,11 @@ backend on every editor start.
 The VS Code extension shows the same Brain in the editor:
 
 ![The Lessons view inside the Cachly Brain VS Code extension, listing six stored lessons](https://cachly.dev/screenshots/vscode/shot3-lesson-card.png)
+
+## More from the makers of cachly
+
+- **[openben.dev](https://openben.dev)**: Ben, search reranking on ordinary CPU cores, without a GPU.
+- **[opencachedb.dev](https://opencachedb.dev)**: openCacheDB, one engine for your event and usage data.
 
 ---
 
