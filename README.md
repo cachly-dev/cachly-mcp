@@ -2,13 +2,21 @@
 
 <p align="center"><strong>English</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
-# cachly — explain it once, every AI knows it (MCP server)
+# cachly: explain it once, every AI knows it (MCP server)
 
-> **Explain it once. Every AI knows it.**
+> **Every new AI session starts from zero, so you explain the same project, the same decision and the same fixed bug again.**
 >
 > cachly keeps your project's rules, decisions and fixed bugs, and every AI tool reads them.
 > It works for one person, for a team and for a whole company. Claude and ChatGPT remember
 > your preferences. cachly keeps what your project has learned.
+
+**10-second start** (finds your editors, writes the MCP config, you sign in once in the browser):
+
+```bash
+npx -y @cachly-dev/mcp-server@latest autopilot
+```
+
+**Links:** [cachly.dev](https://cachly.dev) · [opencachedb.dev](https://opencachedb.dev) ([cachly-dev/opencachedb](https://github.com/cachly-dev/opencachedb)) · [openben.dev](https://openben.dev) ([cachly-dev/ben](https://github.com/cachly-dev/ben)) · [VS Code](https://marketplace.visualstudio.com/items?itemName=cachly-dev.cachly-brain) · [JetBrains](https://plugins.jetbrains.com/plugin/32059-cachly-brain) · [Obsidian](https://community.obsidian.md/plugins/cachly)
 
 > **Viewing on mobile?** Tap **Star** at the top right to bookmark this repo for your dev machine, then connect any coding AI in 30 seconds.
 
@@ -35,9 +43,9 @@ Codex CLI · Gemini CLI · Google Antigravity · Grok Build · JetBrains IDEs ·
 
 ## Quick start
 
-**No install:** <https://cachly.dev/roentgen?utm_source=npm&utm_medium=readme&utm_campaign=z1> — paste a public GitHub repo and see which fixes your team made more than once.
+**No install:** <https://cachly.dev/roentgen?utm_source=npm&utm_medium=readme&utm_campaign=z1>: paste a public GitHub repo and see which fixes your team made more than once.
 
-**Claude Code** — two lines, and the next session has a Brain (the store of your lessons):
+**Claude Code**, two lines, and the next session has a Brain (the store of your lessons):
 
 ```
 /plugin marketplace add cachly-dev/cachly-mcp
@@ -289,12 +297,11 @@ signature: someone who replaces both a file and the manifest is not detected.
 | Plan | Price | People | What you get |
 |------|-------|--------|--------------|
 | **Free** | €0 | 1 person | 1 Brain, 50 active lessons, 500 recalls a month |
-| **Solo** | €9.90/month | 1 person | Up to 3 Brains |
-| **Team** | €15 per seat/month | from 2 seats | Up to 10 Brains |
-| **Business** | €29 per seat/month | from 10 seats | Up to 25 Brains, SSO |
+| **Solo** | €19/month | 1 person | Up to 3 Brains |
+| **Team** | €49/month | from 2 seats | Up to 10 Brains |
+| **Business** | €199/month | from 10 seats | Up to 25 Brains, SSO |
 
-Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo and Team start with 14 days free, no card needed. Business starts with 7 days for €0 and needs a card. Organisations are free. Team and
-Business are billed per seat; each Brain has its own plan. The current limits are on
+Prices include 19 % VAT. Start on Free with a sign-in, without a credit card. Solo and Team start with 14 days free, no card needed. Business starts with 7 days for €0 and needs a card. Organisations are free. Each Brain has its own plan. The current limits are on
 [cachly.dev/pricing](https://cachly.dev/pricing).
 
 ## Guides
@@ -402,7 +409,7 @@ list 8 plus `cachly_tool`, `CACHLY_PROFILE=codemode` for 2 plus `cachly_tool` (~
 | **`brain_collab_pairs`** | Who works with whom, with bus-factor alerts |
 | **`brain_portability`** | Config snippets for 7 MCP clients, so the same Brain serves any model |
 | **`skill_gaps`** | Knowledge blind spots: unresolved failures, missing attribution |
-| **`brain_coverage`** | A 0–100 health score for the knowledge of your codebase |
+| **`brain_coverage`** | A 0 to 100 health score for the knowledge of your codebase |
 | `madc_deliberate` | Specialist AI agents vote to resolve contradictory lessons |
 | `memory_crystalize` | Distill all lessons into a Crystal for instant team context |
 | `team_crystallize` | A Team Crystal: fixes that 2 or more teammates reached independently |
@@ -473,7 +480,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 | Every day | |
 |---|---|
 | `status` | Lessons, recalls and team at a glance |
-| `ambient-stats` | Tokens injected vs saved — the honest net, even when negative |
+| `ambient-stats` | Tokens injected vs saved: the honest net, even when negative |
 | `doctor` | Diagnose a broken or missing install, with the fix for each step |
 | `health` | Check key, API, editor configs and git hook |
 | `digest` | What your Brain learned this week, shareable |
