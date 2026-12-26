@@ -53,6 +53,7 @@
  * Nur Node-Bordmittel — die Datei reist im Hook-Buendel ohne node_modules.
  */
 
+import { abgeschaltet } from './schalter.js';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { schreibeGanz } from './platten-ablage.js';
 import { join } from 'node:path';
@@ -154,9 +155,8 @@ export function leseAnteil(roh: string | undefined, vorgabe: number, hoechstens:
 }
 
 export function lernEinstellungen(env: Record<string, string | undefined> = process.env): LernEinstellungen {
-  const aus = ['0', 'off', 'aus', 'false'].includes(String(env.CACHLY_LERNEN ?? '').trim().toLowerCase());
   return {
-    aktiv: !aus && env.CACHLY_NO_TELEMETRY !== '1',
+    aktiv: !abgeschaltet('CACHLY_LERNEN', env) && env.CACHLY_NO_TELEMETRY !== '1',
     kontrolleAnteil: leseAnteil(env.CACHLY_KONTROLLE_ANTEIL, KONTROLLE_ANTEIL_VORGABE, KONTROLLE_ANTEIL_HOECHSTENS),
     erkundung: leseAnteil(env.CACHLY_ERKUNDUNG, ERKUNDUNG_VORGABE, ERKUNDUNG_HOECHSTENS),
   };

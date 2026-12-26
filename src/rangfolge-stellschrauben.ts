@@ -489,6 +489,13 @@ export const SINN_EINBLENDUNG_ZEITLIMIT_MS = 1500;
  */
 export const PFAD_EINBLENDUNG_MIN_GUETE = 1;
 export const PFAD_EINBLENDUNG_MIN_BELEGE = 1;
+/**
+ * Statt eines gemeinsamen Wortes genuegt fuer einen passenden Pfad auch diese Bedeutungsnaehe
+ * (26.12.2026, abschaltbar mit CACHLY_EINBLENDUNG_PFAD=0). Eine japanische, koreanische oder deutsche Frage teilt mit einer englischen Lektion oft
+ * kein einziges Wort, und der passende Dateipfad verfiel dann.
+ * Gemessen in bench/crosslingual-asia: 0,35 bis 0,50 waren gleich gut, gewaehlt ist der strengste Wert.
+ */
+export const PFAD_EINBLENDUNG_MIN_NAEHE = 0.5;
 
 
 

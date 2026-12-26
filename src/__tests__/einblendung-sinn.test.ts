@@ -40,35 +40,35 @@ describe('sinnTreffer — wer nach Bedeutung nahe genug ist', () => {
       'b:nah': { v: packe(mitNaehe(0.7)) },
       'c:naeher': { v: packe(mitNaehe(0.9)) },
     };
-    expect(sinnTreffer(FRAGE, ls, vek).map((t) => t.lektion.topic)).toEqual(['c:naeher', 'b:nah']);
+    expect(sinnTreffer([FRAGE], ls, vek).map((t) => t.lektion.topic)).toEqual(['c:naeher', 'b:nah']);
   });
 
   it('Schwelle 0,55: knapp darunter kommt nichts', () => {
     const ls = [lektion('a:knapp')];
-    expect(sinnTreffer(FRAGE, ls, { 'a:knapp': { v: packe(mitNaehe(0.53)) } })).toEqual([]);
+    expect(sinnTreffer([FRAGE], ls, { 'a:knapp': { v: packe(mitNaehe(0.53)) } })).toEqual([]);
   });
 
   it('der groessere Wert aus Volltext- und Namensvektor zaehlt', () => {
     const ls = [lektion('a:name-traegt')];
     const vek = { 'a:name-traegt': { v: packe(mitNaehe(0.2)), n: packe(mitNaehe(0.8)) } };
-    const [t] = sinnTreffer(FRAGE, ls, vek);
+    const [t] = sinnTreffer([FRAGE], ls, vek);
     expect(t.naehe).toBeGreaterThan(0.75);
   });
 
   it('hoechstens 2 Plaetze', () => {
     const ls = ['a', 'b', 'c', 'd'].map((x) => lektion(`${x}:t`));
     const vek = Object.fromEntries(ls.map((l, i) => [l.topic!, { v: packe(mitNaehe(0.9 - i * 0.01)) }]));
-    expect(sinnTreffer(FRAGE, ls, vek)).toHaveLength(2);
+    expect(sinnTreffer([FRAGE], ls, vek)).toHaveLength(2);
   });
 
   it('Abstand zum 10. Platz: liegt die Frage allen gleich nahe, kommt nichts', () => {
     // Zwoelf Lektionen, alle bei 0,60: ueber der Schwelle, aber ohne Abstand zum Hintergrund.
     const ls = Array.from({ length: 12 }, (_, i) => lektion(`t:${i}`));
     const vek = Object.fromEntries(ls.map((l, i) => [l.topic!, { v: packe(mitNaehe(0.6, 1 + (i % 7))) }]));
-    expect(sinnTreffer(FRAGE, ls, vek)).toEqual([]);
+    expect(sinnTreffer([FRAGE], ls, vek)).toEqual([]);
     // Gegenprobe: eine hebt sich ab — die kommt.
     vek['t:0'] = { v: packe(mitNaehe(0.8)) };
-    expect(sinnTreffer(FRAGE, ls, vek).map((t) => t.lektion.topic)).toEqual(['t:0']);
+    expect(sinnTreffer([FRAGE], ls, vek).map((t) => t.lektion.topic)).toEqual(['t:0']);
   });
 
   it('dieselben Filter wie der Wortweg: nichts Markiertes, nichts Privates, nichts aus einer Gruppe', () => {
@@ -79,13 +79,13 @@ describe('sinnTreffer — wer nach Bedeutung nahe genug ist', () => {
       lektion('d:team'),
     ];
     const vek = Object.fromEntries(ls.map((l) => [l.topic!, { v: packe(mitNaehe(0.9)) }]));
-    expect(sinnTreffer(FRAGE, ls, vek).map((t) => t.lektion.topic)).toEqual(['d:team']);
+    expect(sinnTreffer([FRAGE], ls, vek).map((t) => t.lektion.topic)).toEqual(['d:team']);
   });
 
   it('ohne Vektor, mit kaputtem Vektor oder falscher Laenge: die Lektion nimmt nicht teil', () => {
     const ls = [lektion('a:ohne'), lektion('b:kaputt'), lektion('c:laenge')];
     const vek = { 'b:kaputt': { v: '###' }, 'c:laenge': { v: packe([1, 0, 0]) } };
-    expect(sinnTreffer(FRAGE, ls, vek)).toEqual([]);
+    expect(sinnTreffer([FRAGE], ls, vek)).toEqual([]);
   });
 });
 

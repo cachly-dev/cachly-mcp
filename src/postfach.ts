@@ -39,6 +39,7 @@
  * Schalter liest der Hook zusaetzlich die Team-Adresse `team`.
  */
 
+import { abgeschaltet } from './schalter.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -133,7 +134,7 @@ function sha1(s: string): string {
 }
 
 export function postfachAus(env: Record<string, string | undefined> = process.env): boolean {
-  return ['0', 'off', 'aus', 'false'].includes(String(env.CACHLY_POSTFACH || '').trim().toLowerCase());
+  return abgeschaltet('CACHLY_POSTFACH', env);
 }
 
 /** Empfaengername aus dem Editor des Hooks ('claude', 'cursor', ...). '' wenn unbrauchbar. */

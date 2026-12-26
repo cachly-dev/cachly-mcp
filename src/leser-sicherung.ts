@@ -42,6 +42,7 @@
  * Nur Node-Bordmittel: Diese Datei reist im Hook-Buendel ohne node_modules.
  */
 
+import { abgeschaltet } from './schalter.js';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -85,7 +86,7 @@ const RUHE: SicherungsZustand = { fehlschlaege: 0, offenBis: 0 };
 
 /** Ist die Sicherung per Umgebung abgeschaltet? (Messlaeufe) */
 export function sicherungAbgeschaltet(): boolean {
-  return ['0', 'off', 'aus', 'false'].includes(String(process.env.CACHLY_LESER_SICHERUNG ?? '').toLowerCase());
+  return abgeschaltet('CACHLY_LESER_SICHERUNG');
 }
 
 /** HTTP-Status -> Ergebnis. 2xx ist hier noch kein Erfolg: erst gueltige Punkte sind einer. */

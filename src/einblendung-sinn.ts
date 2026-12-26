@@ -42,14 +42,18 @@ export interface SinnOptionen {
   hintergrund?: number;
 }
 
-/** Die Bedeutungsnaehe einer Lektion zur Frage (groesserer Wert aus Volltext- und Namensvektor), -2 ohne Vektor. */
-export function lektionsNaehe(frage: number[], vek: ExportVektor | undefined): number {
+/**
+ * Die Bedeutungsnaehe einer Lektion zur Frage, -2 ohne Vektor: der groesste Wert aus Volltext- und Namensvektor und
+ * allen Fassungen der Frage (mit Dateipfad und ohne, einblendung.ts).
+ */
+export function lektionsNaehe(fragen: number[][], vek: ExportVektor | undefined): number {
   let naehe = -2;
   if (!vek) return naehe;
   for (const roh of [vek.v, vek.n]) {
     if (!roh) continue;
     const v = entpacke(roh);
-    if (v && v.length === frage.length) naehe = Math.max(naehe, kosinus(frage, v));
+    if (!v) continue;
+    for (const frage of fragen) if (v.length === frage.length) naehe = Math.max(naehe, kosinus(frage, v));
   }
   return naehe;
 }
@@ -60,10 +64,10 @@ export function lektionsNaehe(frage: number[], vek: ExportVektor | undefined): n
  *
  * Es gelten dieselben Filter wie im Wortweg (Einblendbestand): keine als
  * verdaechtig markierte Lektion, nur Teamweites. Eine Lektion ohne Vektor
- * nimmt nicht teil.
+ * nimmt nicht teil. `fragen`: ein Vektor je Fassung der Frage, es zaehlt der naechste.
  */
 export function sinnTreffer<L extends EinblendLektion>(
-  frage: number[],
+  fragen: number[][],
   lektionen: L[],
   vektoren: Record<string, ExportVektor>,
   {
@@ -73,18 +77,11 @@ export function sinnTreffer<L extends EinblendLektion>(
     hintergrund = SINN_EINBLENDUNG_HINTERGRUND,
   }: SinnOptionen = {},
 ): SinnTreffer<L>[] {
-  if (!Array.isArray(frage) || frage.length === 0 || plaetze <= 0) return [];
+  if (!fragen.some((f) => f.length > 0) || plaetze <= 0) return [];
   const alle: SinnTreffer<L>[] = [];
   for (const l of lektionen) {
     if (!darfEingeblendetWerden(l)) continue;
-    const vek = vektoren[String(l.topic ?? '')];
-    if (!vek) continue;
-    let naehe = -2;
-    for (const roh of [vek.v, vek.n]) {
-      if (!roh) continue;
-      const v = entpacke(roh);
-      if (v && v.length === frage.length) naehe = Math.max(naehe, kosinus(frage, v));
-    }
+    const naehe = lektionsNaehe(fragen, vektoren[String(l.topic ?? '')]);
     if (naehe > -2) alle.push({ lektion: l, naehe });
   }
   alle.sort((a, b) => (b.naehe - a.naehe)

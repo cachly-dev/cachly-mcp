@@ -6,7 +6,7 @@
  * Die Faelle unten sind die vier Formulierungen des Feldtests und jede Grenze der Messung
  * (bench/VORREGISTRIERUNG-einblendung-pfad.md).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rmSync } from 'node:fs';
 import { packe } from '../bedeutung.js';
 import { ohnePfade, pfadeAusFrage, pfadGuete, pfadTreffer } from '../einblendung-pfad.js';
@@ -37,6 +37,31 @@ describe('pfadeAusFrage und ohnePfade', () => {
     expect(ohnePfade('Worauf achten (src/mail/confirmation.ts)?')).toBe('Worauf achten?');
     expect(ohnePfade('In src/mail/confirmation.ts: Worauf achten')).toBe('In: Worauf achten');
     expect(ohnePfade('siehe https://example.org/a/b.ts und `foo()` bitte')).toBe('siehe und bitte');
+  });
+
+  it('Windows-Pfade: ganzer Pfad nur mit `windows`, sonst wie bisher der Dateiname', () => {
+    const t = 'In C:\\work\\api\\docs\\README.md:17: warum?';
+    expect(pfadeAusFrage(t)).toEqual(['README.md']);
+    expect(pfadeAusFrage(t, { windows: true })).toEqual(['/work/api/docs/README.md']);
+    expect(pfadeAusFrage('src\\a\\b.ts:3:4에서', { windows: true })).toEqual(['src/a/b.ts']);
+    expect(pfadeAusFrage('regex \\d+\\w+ und E:\\', { windows: true })).toEqual([]);
+    expect(ohnePfade(t)).toBe('In: warum?');
+    expect(ohnePfade('C:\\a\\b.md:17について。何ですか？')).toBe('について。何ですか？');
+  });
+
+  it('ein eingefuegtes `git status` mit 5.000 Dateien und lange Luecken halten den Prompt nicht auf', () => {
+    // Vorher: 5,5 s fuer den Abgleich mit 1.000 Lektionen und 42 s fuer 200.000 Leerzeichen vor einem Pfad.
+    const status = Array.from({ length: 5000 }, (_, i) => `\tmodified:   packages/app${i % 50}/src/file${i}.ts`).join('\n');
+    const lektionen = Array.from({ length: 1000 }, (_, i) => ({
+      topic: `fix:t${i}`, what_worked: `modified ${i}`, outcome: 'success', severity: 'minor', file_paths: [`src/file${i}.ts`, `web/app/p${i}/page.tsx`],
+    }));
+    const t0 = performance.now();
+    const pfade = pfadeAusFrage(status);
+    expect(pfade).toHaveLength(5000);
+    expect(pfadTreffer(pfade, status, lektionen)).toHaveLength(1000);
+    expect(ohnePfade(status).replace(/modified|\s/g, '')).toBe(':'.repeat(5000));
+    for (const t of [`${' '.repeat(200_000)}a.ts`, `( ${'() '.repeat(50_000)}a.ts`]) ohnePfade(t);
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 
   it('GEGENPROBE: eine Frage ohne Pfad bleibt Zeichen fuer Zeichen gleich', () => {
@@ -156,5 +181,68 @@ describe('promptEinblendung mit Dateipfad im Prompt', () => {
     }) as typeof fetch;
     const live = 'in C:/work/n8n/src/invoice/pdf-render.ts:142 steht abends das falsche datum auf der rechnung, einen tag zu frueh';
     expect(await frage(live, netzOhneVektor)).toContain(lektion.topic);
+  });
+
+  describe('ein Pfad stoert die Frage nicht (26.12.2026)', () => {
+    afterEach(() => vi.unstubAllEnvs());
+    // Kein gemeinsames Wort mit der englischen Lektion, der Ordner haengt am Rueckstrich.
+    const JA = 'D:\\shop\\lib\\mail\\confirmation.ts:12について。日付が一日早く表示されるのはなぜですか？';
+
+    it('Naehe ab 0,5 genuegt fuer den passenden Pfad, gemessen auch an der Frage ohne Pfad', async () => {
+      const gesehen: string[] = [];
+      expect(await frage(JA, netz(0.52, 0.40, gesehen))).toContain(ZIEL.topic);
+      expect(gesehen).toEqual([JA, 'について。日付が一日早く表示されるのはなぜですか？']);
+    });
+
+    it('darunter bleibt die Lektion draussen, ebenso mit fremdem Pfad', async () => {
+      expect(await frage(JA, netz(0.45, 0.40))).not.toContain(ZIEL.topic);
+      expect(await frage(JA.replace('confirmation', 'other'), netz(0.52, 0.40))).not.toContain(ZIEL.topic);
+    });
+
+    it('ohne Pfad im Prompt bleibt es bei einem Fragevektor', async () => {
+      const gesehen: string[] = [];
+      await frage(FRAGE, netz(0.57, 0.40, gesehen));
+      expect(gesehen).toEqual([FRAGE]);
+    });
+
+    it('CACHLY_EINBLENDUNG_PFAD=0: wie vorher, ein Fragevektor und kein Treffer ohne gemeinsames Wort', async () => {
+      vi.stubEnv('CACHLY_EINBLENDUNG_PFAD', '0');
+      const gesehen: string[] = [];
+      expect(await frage(JA, netz(0.52, 0.40, gesehen))).not.toContain(ZIEL.topic);
+      expect(gesehen).toEqual([JA]);
+    });
+
+    describe('die Frage nennt eine Datei und meint etwas anderes', () => {
+      const mail = (n: number): EinblendLektion => ({ topic: `mail:${n}`, what_worked: `invoice mail template ${n}`, file_paths: ['lib/mail/confirmation.ts'] });
+      const antwort: EinblendLektion = { topic: 'db:pool-voll', what_worked: 'Der Pool war voll, weil Verbindungen offen blieben.', file_paths: ['lib/db/pool.ts'] };
+      const worte: EinblendLektion = { topic: 'deploy:worte', what_worked: 'Warum bricht invoice confirmation nachts ab: Zeitplan geprueft.' };
+      const PROMPT = 'In lib/mail/confirmation.ts: warum bricht die invoice nachts ab?';
+      const holen = (naehen: Record<string, number>) => (async (url: string | URL) => {
+        const alle = [mail(1), mail(2), mail(3), antwort, worte];
+        if (String(url).endsWith('/export')) {
+          return new Response(JSON.stringify({
+            lessons: alle.map((x) => JSON.stringify(x)),
+            vectors: Object.fromEntries(alle.map((l, i) => [l.topic, { v: packe(mitNaehe(naehen[l.topic!] ?? 0.1, 1 + i)) }])),
+          }), { status: 200 });
+        }
+        if (String(url).endsWith('/api/v1/embed')) return new Response(JSON.stringify({ embedding: mitNaehe(1) }), { status: 200 });
+        return new Response('{}', { status: 503 });
+      }) as typeof fetch;
+
+      it('die naehere Lektion steht vorn, die Datei behaelt ihre zwei Plaetze', async () => {
+        const naehen = { 'mail:1': 0.5, 'mail:2': 0.45, 'mail:3': 0.4, 'db:pool-voll': 0.7 };
+        expect(await frage(PROMPT, holen(naehen))).toEqual(['db:pool-voll', 'mail:1', 'mail:2']);
+        vi.stubEnv('CACHLY_EINBLENDUNG_PFAD', 'aus');
+        expect(await frage(PROMPT, holen(naehen))).not.toContain('db:pool-voll');
+      });
+
+      it('liegt eine Lektion der Datei naeher, bleibt alles wie vorher', async () => {
+        const naehen = { 'mail:1': 0.75, 'mail:2': 0.45, 'db:pool-voll': 0.7 };
+        const neu = await frage(PROMPT, holen(naehen));
+        expect(neu.slice(0, 2)).toEqual(['mail:1', 'mail:2']);
+        vi.stubEnv('CACHLY_EINBLENDUNG_PFAD', '0');
+        expect(await frage(PROMPT, holen(naehen))).toEqual(neu);
+      });
+    });
   });
 });

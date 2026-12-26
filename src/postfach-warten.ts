@@ -24,6 +24,7 @@
  */
 
 import {
+  postfachAus,
   postfachBlock,
   postfachLeser,
   postfachNameFuerEditor,
@@ -346,7 +347,7 @@ export function weckHinweis(
   env: Record<string, string | undefined> = process.env,
 ): string {
   if (!weckenEingeschaltet(env)) return '';
-  if (['0', 'off', 'aus', 'false'].includes(String(env.CACHLY_POSTFACH ?? '').trim().toLowerCase())) return '';
+  if (postfachAus(env)) return '';
   const an = postfachNameFuerEditor(editor, env);
   if (!an) return '';
   const leser = postfachLeser(an, session ?? null);

@@ -59,11 +59,13 @@ import { LeserSicherung, dateiSpeicher, frageLeser, type LeserAntwort } from './
 import {
   LESER_TIEFE_EINBLENDUNG,
   LESER_ZEITLIMIT_MS,
+  PFAD_EINBLENDUNG_MIN_NAEHE,
   SINN_EINBLENDUNG_PLAETZE,
   SINN_EINBLENDUNG_ZEITLIMIT_MS,
 } from './rangfolge-stellschrauben.js';
+import { abgeschaltet } from './schalter.js';
 import { sinnTreffer, lektionsNaehe, type ExportVektor } from './einblendung-sinn.js';
-import { pfadeAusFrage, pfadTreffer } from './einblendung-pfad.js';
+import { ohnePfade, pfadeAusFrage, pfadTreffer, pfadwegWieVorher } from './einblendung-pfad.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
 import { stufeEinblendungNachVersion } from './gueltigkeit-version.js';
 import {
@@ -247,7 +249,7 @@ export function leseVektoren(instanceId: string): Record<string, ExportVektor> |
 
 /** Ist der Bedeutungsweg abgeschaltet (CACHLY_EINBLENDUNG_SINN=0/off/aus/false)? */
 export function sinnwegAus(): boolean {
-  return ['0', 'off', 'aus', 'false'].includes(String(process.env.CACHLY_EINBLENDUNG_SINN || '').toLowerCase());
+  return abgeschaltet('CACHLY_EINBLENDUNG_SINN');
 }
 
 /**
@@ -633,7 +635,7 @@ export async function leserAnfrageApi(
   { zeitlimitMs = LESER_HOOK_ZEITLIMIT_MS, fetchFn }: { zeitlimitMs?: number; fetchFn?: typeof fetch } = {},
 ): Promise<LeserAntwort> {
   if (!cfg?.jwt || !cfg?.instanceId || texte.length === 0) return { art: 'ohne' };
-  if (['0', 'off', 'aus', 'false'].includes(String(process.env.CACHLY_LESER || '').toLowerCase())) return { art: 'ohne' };
+  if (abgeschaltet('CACHLY_LESER')) return { art: 'ohne' };
   const sicherung = new LeserSicherung(dateiSpeicher(sicherungsPfad(cfg.instanceId)));
   return frageLeser({
     url: `${cfg.apiUrl}/api/v1/rerank`,
@@ -874,6 +876,18 @@ function kandidatenFuer(sortiert: Geordnet[], ausgewaehlt: EinblendLektion[]): K
 }
 
 /**
+ * Die vorderen Plaetze aus Pfad-Nominierten und Bedeutungsweg. Nominierte stehen vorn. Liegt mit `teilen` eine Lektion ausserhalb
+ * der genannten Datei naeher an der Frage als jede Nominierte, steht sie davor: Eine Frage nennt oft eine Datei und meint etwas
+ * anderes. Die Datei behaelt ihre `plaetze`, der zusaetzliche kommt aus der Wortliste.
+ */
+function pfadUndSinn(nominiert: Geordnet[], nachSinn: Geordnet[], plaetze: number, teilen: boolean): Geordnet[] {
+  const themen = new Set(nominiert.map((x) => x.lektion.topic));
+  const [a, b] = [nominiert[0], nachSinn[0]];
+  if (teilen && a && b && !themen.has(b.lektion.topic) && (b.sinn ?? -2) > (a.sinn ?? -2)) return [b, ...nominiert.slice(0, plaetze)];
+  return [...nominiert, ...nachSinn.filter((x) => !themen.has(x.lektion.topic))].slice(0, plaetze);
+}
+
+/**
  * Der ganze Weg je Prompt: Bestand holen, sortieren, Leser, Tor, Rahmen.
  * Beide Hooks (Repo-Fassung und `cachly ambient-recall`) rufen GENAU diese
  * Funktion — es gibt keinen zweiten Weg.
@@ -906,41 +920,40 @@ export async function promptEinblendung(
   // (leser = false) zaehlt jede Sekunde: dann auch kein Bedeutungsweg.
   const mitSinn = leser && !sinnwegAus() && lessons.length > 0;
   const sinnStart = Date.now();
-  // Dateipfade (E2c): Wortweg und Fragevektor sehen die Frage unveraendert (mit Pfad).
-  // Die Pfade nominieren zusaetzlich ueber `file_paths` der Lektionen (pfadTreffer).
-  const fragePfade = pfadeAusFrage(prompt);
+  // Dateipfade: Wortweg und erster Fragevektor sehen die Frage unveraendert, mit Pfad. Die Pfade nominieren zusaetzlich ueber
+  // `file_paths` der Lektionen (pfadTreffer). Steht einer im Prompt, kommt ein zweiter Fragevektor ohne ihn dazu, und je
+  // Lektion zaehlt die groessere Naehe. Beide laufen gleichzeitig; ohne Pfad bleibt es bei einem Aufruf.
+  const wieVorher = pfadwegWieVorher();
+  const fragePfade = pfadeAusFrage(prompt, { windows: !wieVorher });
   const frage = prompt;
-  const [o, frageVektor] = await Promise.all([
+  const fassungen = [...new Set([frage, ...(!wieVorher && fragePfade.length > 0 ? [ohnePfade(frage)] : [])])].filter((t) => t.trim());
+  const [o, frageVektoren] = await Promise.all([
     ordneMitLeser(frage, lessons, cfg, {
       minBelege: BASIS_MIN_BELEGE,
       tiefe: leser ? LESER_TIEFE : 0,
       zeitlimitMs: LESER_HOOK_ZEITLIMIT_MS,
       fetchFn,
     }),
-    mitSinn ? frageVektorApi(cfg, frage, { fetchFn }) : Promise.resolve(null),
+    mitSinn
+      ? Promise.all(fassungen.map((t) => frageVektorApi(cfg, t, { fetchFn }))).then((v) => v.filter((x) => x !== null))
+      : Promise.resolve([]),
   ]);
   const sinnMs = mitSinn ? Date.now() - sinnStart : 0;
 
   // Bedeutungsweg zuerst, hoechstens SINN_EINBLENDUNG_PLAETZE Plaetze, danach
   // die Wortliste ohne Doppel. Messung und Begruendung:
   // rangfolge-stellschrauben.ts (SINN_EINBLENDUNG_*).
-  const vektoren = frageVektor ? leseVektoren(cfg.instanceId) : null;
-  const sinn: Geordnet[] = frageVektor && vektoren
-    ? sinnTreffer(frageVektor, lessons, vektoren, { plaetze: Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK) })
+  const vektoren = frageVektoren.length > 0 ? leseVektoren(cfg.instanceId) : null;
+  const plaetze = Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK);
+  const nachSinn: Geordnet[] = vektoren
+    ? sinnTreffer(frageVektoren, lessons, vektoren, { plaetze })
       .map((t) => ({ lektion: t.lektion, punkte: t.naehe, belege: 0, sinn: t.naehe }))
     : [];
-  // Pfad-Nominierte stehen VOR den Bedeutungsplaetzen; die Obergrenze bleibt.
-  // Mit Fragevektor ordnet bei gleicher Pfadguete die Naehe, sonst die Zahl der Belege.
-  const plaetze = Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK);
-  const nominiert: Geordnet[] = pfadTreffer(fragePfade, frage, lessons)
-    .map((t) => {
-      const naehe = frageVektor && vektoren ? lektionsNaehe(frageVektor, vektoren[String(t.lektion.topic ?? '')]) : -2;
-      return { t, naehe };
-    })
-    .sort((a, b) => (b.t.guete - a.t.guete) || (b.naehe - a.naehe) || (b.t.belege - a.t.belege))
-    .map(({ t, naehe }) => ({ lektion: t.lektion, punkte: naehe > -2 ? naehe : t.belege, belege: t.belege, ...(naehe > -2 ? { sinn: naehe } : {}) }));
-  const nominiertThemen = new Set(nominiert.map((x) => x.lektion.topic));
-  sinn.splice(0, sinn.length, ...[...nominiert, ...sinn.filter((x) => !nominiertThemen.has(x.lektion.topic))].slice(0, plaetze));
+  const nominiert: Geordnet[] = pfadTreffer(fragePfade, frage, lessons, {
+    minNaehe: wieVorher ? Infinity : PFAD_EINBLENDUNG_MIN_NAEHE,
+    naeheVon: (l) => (vektoren ? lektionsNaehe(frageVektoren, vektoren[String(l.topic ?? '')]) : -2),
+  }).map(({ lektion, belege, naehe }) => ({ lektion, punkte: naehe > -2 ? naehe : belege, belege, ...(naehe > -2 ? { sinn: naehe } : {}) }));
+  const sinn = pfadUndSinn(nominiert, nachSinn, plaetze, !wieVorher);
   const sinnThemen = new Set(sinn.map((x) => x.lektion.topic));
   const liste: Geordnet[] = [
     ...sinn,
@@ -1000,7 +1013,7 @@ export async function promptEinblendung(
         // kam und wie lange das dauerte. "sinn_vektor: false" bei langem
         // sinn_ms heisst: Zeitlimit oder Server ohne Antwort.
         sinn: sinn.length,
-        sinn_vektor: !!frageVektor,
+        sinn_vektor: frageVektoren.length > 0,
         sinn_ms: sinnMs,
         // WOHER der Bestand kam und WIE GROSS er war — sonst sieht "matches: 0"
         // gleich aus, egal ob der Prompt belanglos war oder der Server schwieg.
