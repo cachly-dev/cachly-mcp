@@ -30,6 +30,7 @@ import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, ist
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, bestaetigeUeberApi, ROLLEN_SEITE, type RollenAuskunft } from '../rolle.js';
 import { kontoSchluessel } from '../konto-bereich.js';
 import { loescheKlartextSchicht } from '../lesbare-schicht.js';
+import { stempelFuer } from '../server-bereich.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -552,6 +553,7 @@ export async function handleTeamTool(
         ts: new Date().toISOString(),
         recall_count: 0,
         version: 2,
+        ...stempelFuer(null, { topic, tags, file_paths }),
       };
 
       // P1-1 Lessons-Review: when the org enabled pending-mode, the lesson

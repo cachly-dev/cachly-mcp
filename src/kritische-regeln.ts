@@ -126,13 +126,9 @@ function bauBlock(alle: KritischeLektion[], kopf: string, abRang: 1 | 2, max: nu
   return { text: `🧠 Cachly Brain: ${kopf} (${themen.size}):\n${rahmeEin(zeilen.join('\n'), HINWEIS)}`, themen };
 }
 
-const AKTIV = 'active rules';
-/** Woran ein Aufrufer erkennt, dass der Block in einer Ausgabe steht (antigravity-hook.ts). */
-export const REGELBLOCK_KENNUNG = `🧠 Cachly Brain: ${AKTIV} (`;
-
 /** Beim Sitzungsstart, jede Quelle: nur die ausdruecklichen Regeln. */
 export function aktiverRegelBlock(alle: KritischeLektion[]): RegelBlock {
-  return bauBlock(alle, AKTIV, 2, KRITISCH_MAX, KRITISCH_MAX_ZEICHEN);
+  return bauBlock(alle, 'active rules', 2, KRITISCH_MAX, KRITISCH_MAX_ZEICHEN);
 }
 
 /** Nach einer Verdichtung: die ausdruecklichen Regeln, danach die kritischen Lektionen. */

@@ -18,7 +18,14 @@ import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { teamEinladungFuerRepo } from '../team-einladung.js';
 import { kontoSchluessel } from '../konto-bereich.js';
 import { schutzAn, mitUngeprueft, vormerken } from '../erweiterter-schutz.js';
-import { VERDACHT_TAG, fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
+import { leseStand, serverBereich, stempelAus, stempelFuer, waehleStand } from '../server-bereich.js';
+import { fremdesProjekt, nenntFremdes, trenne } from '../projekt-bereich.js';
+import { baueAnker } from '../anker.js';
+import { ankerNachVerdichtung } from '../sitzungs-epoche.js';
+import { darfEingeblendetWerden } from '../einblendung-zulassung.js';
+import type { KritischeLektion } from '../kritische-regeln.js';
+import { istMehrmandant } from '../remote-zugang.js';
+import { VERDACHT_TAG, fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, notizVerdacht, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
 
 // Last brain_from_git category counts — set after each run so index.ts can include them in telemetry
 export let _lastBrainFromGitCounts: { fixes: number; features: number; refactors: number; total: number } | null = null;
@@ -48,6 +55,15 @@ export const FEDBRAIN_TOOL_NAMES = new Set([
   'brain_from_git', 'brain_from_ci', 'brain_predict_failures',
   'brain_contribute_signal', 'brain_import_meta', 'brain_watch',
 ]);
+
+/** Jede teamweite Lektion (12.11.2026: private und Gruppen-Lektionen nie). Ein SCAN, dann alles in einem MGET. */
+async function leseLektionen(redis: Redis): Promise<KritischeLektion[]> {
+  const schluessel: string[] = [];
+  const strom = redis.scanStream({ match: 'cachly:lesson:best:*', count: 200 });
+  await new Promise<void>((res, rej) => { strom.on('data', (b: string[]) => schluessel.push(...b)); strom.on('end', res); strom.on('error', rej); });
+  const werte = schluessel.length ? await redis.mget(...schluessel) : [];
+  return werte.map((roh) => teamweitLesbar<KritischeLektion>(roh)).filter((l): l is KritischeLektion => l !== null);
+}
 
 export async function handleFedbrainTool(
   name: string,
@@ -257,7 +273,7 @@ export async function handleFedbrainTool(
           context: `CLS/git: sha=${sha}`, severity: 'minor' as const,
           file_paths: files.slice(0, 10), commands: sha ? [`git show ${sha}`] : [],
           tags: schutzGit ? mitUngeprueft(markiert(['cls', 'git'], tor.verdacht)) : markiert(['cls', 'git'], tor.verdacht), depends_on: [], recall_count: 0, ts, verified_at: ts,
-          confidence: 0.6, audit_trail: [{ ts, action: 'cls_git_commit' }], version: 3,
+          confidence: 0.6, audit_trail: [{ ts, action: 'cls_git_commit' }], version: 3, ...stempelFuer(null, { topic: slug, file_paths: files }),
         };
         await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
         const existing = await redis.get(`cachly:lesson:best:${slug}`);
@@ -304,7 +320,7 @@ export async function handleFedbrainTool(
             severity: 'major' as const, file_paths: [], commands: [],
             tags: schutzCi ? mitUngeprueft(markiert(['cls', 'ci'], tor.verdacht)) : markiert(['cls', 'ci'], tor.verdacht),
             depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.75,
-            audit_trail: [{ ts, action: 'cls_ci_fixed' }], version: 3,
+            audit_trail: [{ ts, action: 'cls_ci_fixed' }], version: 3, ...stempelFuer(),
           };
           await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
           await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));
@@ -349,7 +365,7 @@ export async function handleFedbrainTool(
           file_paths: file ? [file] : [], commands: [],
           tags: schutzIde ? mitUngeprueft(markiert(['cls', 'ide-diagnostic'], tor.verdacht)) : markiert(['cls', 'ide-diagnostic'], tor.verdacht),
           depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.65,
-          audit_trail: [{ ts, action: 'cls_ide_diagnostic' }], version: 3,
+          audit_trail: [{ ts, action: 'cls_ide_diagnostic' }], version: 3, ...stempelFuer(null, { topic: slug, file_paths: file ? [file] : [] }),
         };
         await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
         const existingL = await redis.get(`cachly:lesson:best:${slug}`);
@@ -935,115 +951,76 @@ export async function handleFedbrainTool(
       const redis = await getConnection(instance_id);
 
       const lines = [`🔁 **Compact Recovery Briefing**\n`];
-      lines.push(`> *Call this first after any context limit hit. Reconstructs where you left off.*\n`);
 
-      // 1. Memory Crystal
-      const crystalRaw = await redis.get('cachly:crystal:latest');
-      if (crystalRaw) {
-        type Crystal = { label: string; ts: string; session_count: number; lesson_count: number; top_patterns: Array<{ category: string; insight: string; count: number }> };
-        const crystal = safeJsonParse<Crystal | null>(crystalRaw, null);
-        if (crystal) {
-          lines.push(`### 💎 Memory Crystal: ${crystal.label}`);
-          lines.push(`Compressed from ${crystal.session_count} sessions, ${crystal.lesson_count} lessons.`);
-          const topN = focus
-            ? crystal.top_patterns.filter(p => p.category.toLowerCase().includes(focus.toLowerCase()) || p.insight.toLowerCase().includes(focus.toLowerCase())).slice(0, 4)
-            : crystal.top_patterns.slice(0, 4);
-          for (const p of topN) lines.push(`  • **${p.category}**: ${p.insight.slice(0, 100)}`);
-          lines.push('');
-        }
-      }
+      // Alle Lektionen in einer Runde; bis 0.14.84 ein GET je Lektion, nacheinander.
+      const lektionen = await leseLektionen(redis);
+      const rahmen = serverBereich({ lektionen });
+      const bereich = rahmen && nenntFremdes(focus, rahmen) ? null : rahmen;
+      const { hier } = trenne(lektionen, bereich);
 
-      // 2. Last session summary
-      const lastSession = await redis.get(kontoSchluessel(redis, 'cachly:session:last'));
-      if (lastSession) {
-        type Session = { summary?: string; ts?: string; focus?: string };
-        const sess = safeJsonParse<Session | null>(lastSession, null);
-        if (sess) {
-          lines.push(`### 🕐 Last Session`);
-          if (sess.focus) lines.push(`Focus: _${sess.focus}_`);
-          if (sess.summary) lines.push(`Summary: ${sess.summary.slice(0, 300)}`);
-          lines.push('');
-        }
-      }
+      // 1. Der Anker: Regeln, Ziel, Sperren, was nicht mehr gilt (anker.ts, hoechstens 350 Token). Er steht zuerst.
+      const anker = istMehrmandant() ? baueAnker(hier.filter(darfEingeblendetWerden), null).text : ankerNachVerdichtung(hier);
+      if (anker) lines.push(anker, '');
 
-      // 3. Session handoff
-      const handoff = await redis.get(kontoSchluessel(redis, 'cachly:session:handoff'));
-      if (handoff) {
-        type Handoff = { remaining_tasks?: string[]; instructions?: string; context_summary?: string; blocked_on?: string };
-        const h = safeJsonParse<Handoff | null>(handoff, null);
-        if (h) {
-          lines.push(`### 📋 Handoff (from last window)`);
-          if (h.context_summary) lines.push(`Context: ${h.context_summary.slice(0, 200)}`);
-          if (h.remaining_tasks?.length) {
-            lines.push(`Remaining tasks:`);
-            for (const t of h.remaining_tasks.slice(0, 5)) lines.push(`  • ${t}`);
-          }
-          if (h.instructions) lines.push(`⚠️ Instructions: ${h.instructions.slice(0, 200)}`);
-          if (h.blocked_on) lines.push(`🚧 Blocked on: ${h.blocked_on}`);
-          lines.push('');
-        }
-      }
-
-      // 4. WIP registry
-      const wipRaw = await redis.get(kontoSchluessel(redis, 'cachly:ctx:wip-registry'));
-      if (wipRaw) {
-        type Ctx = { content?: string };
-        const wip = safeJsonParse<Ctx | null>(wipRaw, null);
-        if (wip?.content) {
-          lines.push(`### 🔧 WIP Registry`);
-          lines.push(wip.content.slice(0, 400));
-          lines.push('');
-        }
-      }
-
-      // 5. Open failures (roadmap with status=blocked/in_progress)
-      const roadmapKeys: string[] = [];
-      const rStream = redis.scanStream({ match: 'cachly:roadmap:*', count: 100 });
-      await new Promise<void>((res, rej) => { rStream.on('data', (b: string[]) => roadmapKeys.push(...b)); rStream.on('end', res); rStream.on('error', rej); });
-      const openItems: Array<{ title: string; status: string; priority?: string }> = [];
-      for (const k of roadmapKeys.slice(0, 30)) {
-        const r = await redis.get(k);
-        if (!r) continue;
-        try {
-          const item = JSON.parse(r) as { title?: string; status?: string; priority?: string };
-          if (item.status === 'in_progress' || item.status === 'blocked') openItems.push({ title: item.title ?? k, status: item.status, priority: item.priority });
-        } catch { /* skip */ }
-      }
-      if (openItems.length > 0) {
-        lines.push(`### 🚧 Open Items`);
-        for (const i of openItems.slice(0, 5)) lines.push(`  • [${i.status}] ${i.title}`);
+      // 2. Memory Crystal
+      const crystal = safeJsonParse<{ label: string; session_count: number; lesson_count: number; top_patterns: Array<{ category: string; insight: string }> } | null>(
+        await redis.get('cachly:crystal:latest'), null);
+      if (crystal) {
+        const f = focus.toLowerCase();
+        const muster = crystal.top_patterns
+          .filter((p) => !bereich || !fremdesProjekt({ topic: p.category }, bereich))
+          .filter((p) => !f || p.category.toLowerCase().includes(f) || p.insight.toLowerCase().includes(f)).slice(0, 4);
+        lines.push(`### 💎 Memory Crystal: ${crystal.label}`, `Compressed from ${crystal.session_count} sessions, ${crystal.lesson_count} lessons.`);
+        for (const p of muster) lines.push(`  • **${p.category}**: ${p.insight.slice(0, 100)}`);
         lines.push('');
       }
 
-      // 6. Focus-relevant lessons
-      if (focus) {
-        const lessonKeys: string[] = [];
-        const lStream = redis.scanStream({ match: 'cachly:lesson:best:*', count: 200 });
-        await new Promise<void>((res, rej) => { lStream.on('data', (b: string[]) => lessonKeys.push(...b)); lStream.on('end', res); lStream.on('error', rej); });
-        const relevant: Array<{ topic: string; what_worked: string }> = [];
-        for (const k of lessonKeys) {
-          const r = await redis.get(k);
-          if (!r) continue;
-          // Wiederherstellung nach dem Verdichten: nur Teamweites (12.11.2026).
-          if (teamweitLesbar(r) === null) continue;
-          try {
-            const l = JSON.parse(r) as { topic: string; what_worked?: string };
-            if (l.topic.toLowerCase().includes(focus.toLowerCase()) && l.what_worked) {
-              relevant.push({ topic: l.topic, what_worked: l.what_worked });
-            }
-          } catch { /* skip */ }
+      // 3. Letzte Sitzung und 4. Uebergabe: nur aus diesem Projekt, und kein Wort aus einem Eintrag, der beim
+      // Speichern als moegliche Anweisung auffiel (wie in session_start).
+      const ZURUECK = '⚠ Withheld: flagged when saved as a possible instruction.';
+      const sess = waehleStand<{ summary?: string }>(await leseStand(redis, kontoSchluessel(redis, 'cachly:session:last')), bereich);
+      if (sess.wert?.summary) {
+        lines.push(`### 🕐 Last Session`, notizVerdacht(sess.wert) ? ZURUECK : `Summary: ${sess.wert.summary.slice(0, 300)}`, '');
+      }
+      const ueb = waehleStand<{ remaining_tasks?: string[]; instructions?: string; context_summary?: string; blocked_on?: string }>(
+        await leseStand(redis, kontoSchluessel(redis, 'cachly:session:handoff')), bereich);
+      if (ueb.wert) {
+        const h = ueb.wert;
+        lines.push(`### 📋 Handoff (from last window)`);
+        if (notizVerdacht(h)) lines.push(ZURUECK);
+        else {
+          if (h.context_summary) lines.push(`Context: ${h.context_summary.slice(0, 200)}`);
+          if (h.remaining_tasks?.length) lines.push(`Remaining tasks:`, ...h.remaining_tasks.slice(0, 5).map((t) => `  • ${t}`));
+          if (h.instructions) lines.push(`⚠️ Instructions: ${h.instructions.slice(0, 200)}`);
+          if (h.blocked_on) lines.push(`🚧 Blocked on: ${h.blocked_on}`);
         }
+        lines.push('');
+      }
+
+      // 5. WIP registry
+      const wip = safeJsonParse<{ content?: string } | null>(await redis.get(kontoSchluessel(redis, 'cachly:ctx:wip-registry')), null);
+      if (wip?.content) lines.push(`### 🔧 WIP Registry`, wip.content.slice(0, 400), '');
+
+      // 6. Offene Punkte der Roadmap: eine Hash-Tabelle je Brain, wie in session_start. Bis 0.14.84 las dieser Abschnitt
+      // sie als Text; mit einer Roadmap im Brain brach das ganze Werkzeug mit WRONGTYPE ab.
+      const openItems = Object.values(await redis.hgetall(`cachly:roadmap:${instance_id}`).catch(() => ({}))).flatMap((r) => {
+        const item = safeJsonParse<{ title?: string; status?: string } | null>(String(r), null);
+        return item && (item.status === 'in-progress' || item.status === 'blocked') ? [`  • [${item.status}] ${item.title ?? ''}`] : [];
+      });
+      if (openItems.length > 0) lines.push(`### 🚧 Open Items`, ...openItems.slice(0, 5), '');
+
+      // 7. Focus-relevant lessons: gueltige, aus diesem Projekt. Bis 0.14.84 standen hier auch ersetzte und abgelaufene.
+      if (focus) {
+        const relevant = hier.filter((l) => String(l.topic ?? '').toLowerCase().includes(focus.toLowerCase()) && l.what_worked && darfEingeblendetWerden(l));
         if (relevant.length > 0) {
-          lines.push(`### 💡 Relevant Lessons for "${focus}"`);
-          for (const l of relevant.slice(0, 4)) lines.push(`  • **${l.topic}**: ${l.what_worked.slice(0, 100)}`);
-          lines.push('');
+          lines.push(`### 💡 Relevant Lessons for "${focus}"`, ...relevant.slice(0, 4).map((l) => `  • **${l.topic}**: ${String(l.what_worked).slice(0, 100)}`), '');
         }
       }
 
-      if (lines.length <= 3) {
+      if (lines.length <= 1) {
         lines.push(`_No brain data found. Start accumulating knowledge with \`learn_from_attempts\` and \`session_start\`._`);
       }
-      lines.push(`---`, `🧠 Brain is ready. Continue your work — full context restored.`);
+      lines.push(`---`, `🧠 Brain is ready. Continue your work with what stands above.`);
       return lines.join('\n');
     }
 
@@ -1183,6 +1160,7 @@ export async function handleFedbrainTool(
           confidence: 0.55, // lower confidence for auto-inferred lessons
           audit_trail: [{ ts, action: 'brain_from_git', sha: commit.sha.slice(0, 8) }],
           version: 3,
+          ...stempelAus(repoDir),
         };
 
         // Only store if no existing lesson for this topic (avoid overwriting higher-confidence lessons)
@@ -1326,7 +1304,7 @@ export async function handleFedbrainTool(
             what_failed: `Job "${job}" was failing`, context: `brain_from_ci: ${ciCtx}`,
             severity: 'major' as const, file_paths: [], commands: [], tags: markiert(['brain_from_ci', 'ci'], tor.verdacht),
             depends_on: [], recall_count: 0, ts, verified_at: ts, confidence: 0.65,
-            audit_trail: [{ ts, action: 'brain_from_ci_fixed' }], version: 3,
+            audit_trail: [{ ts, action: 'brain_from_ci_fixed' }], version: 3, ...stempelFuer(),
           };
           await merkeVorfassung(redis, slug, JSON.stringify(lessonObj));
           await redis.set(`cachly:lesson:best:${slug}`, JSON.stringify(lessonObj));

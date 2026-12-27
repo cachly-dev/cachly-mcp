@@ -352,6 +352,11 @@ describe('Gemini — Abbildung', () => {
       hookSpecificOutput: { hookEventName: 'BeforeAgent', additionalContext: 'L' },
     });
     expect(geminiAusgabe('SessionStart', '')).toBe('{}');
+    // Die Zeile fuer den Menschen steht im eigenen Feld, nie im Kontext des Modells: 0 Token.
+    const mitZeile = JSON.stringify({ systemMessage: 'cachly: 3 rules', hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'L' } });
+    expect(JSON.parse(await geminiHookAntwort({ payload: { hook_event_name: 'SessionStart' }, args: [], claudeLauf: async () => mitZeile }))).toEqual({
+      systemMessage: 'cachly: 3 rules', hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'L' },
+    });
     const out = await geminiHookAntwort({ payload: geminiPrompt(), args: [], claudeLauf: async () => '' });
     expect(out).toBe('{}');
     const kaputt = await geminiHookAntwort({ payload: geminiPrompt(), args: [], claudeLauf: async () => { throw new Error('x'); } });

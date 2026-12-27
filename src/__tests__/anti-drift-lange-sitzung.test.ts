@@ -20,8 +20,8 @@ vi.mock('../ambient-ledger.js', async (original) => {
 });
 const { hookAntwort } = await import('../ambient-hook.js');
 const { hookUmfeld } = await import('../hook-zugang.js');
-const { ANTIGRAVITY_FLAG, REGELN_ALLE_PROMPTS } = await import('../antigravity-hook.js');
-const { MAX_REGELN_SITZUNG, regelnDerSitzung } = await import('../vor-compact.js');
+const { ANTIGRAVITY_FLAG } = await import('../antigravity-hook.js');
+const { ANKER_ALLE_EINGABEN } = await import('../anker.js');
 
 const vorTagen = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 const REGEL = 'Deploys laufen NUR ueber scripts/deploy.sh, niemals mit docker compose auf dem Server.';
@@ -113,9 +113,9 @@ describe('Claude Code: 100 Prompts, drei Verdichtungen', () => {
         pruefeVerbotenes(hinweis, 'im Hinweis fuer die Zusammenfassung');
         kontext = await hook(['SessionStart'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's1', cwd: projekt });
         verdichtet++;
-        const regelBei = kontext.indexOf(REGEL);
-        expect(regelBei).toBeGreaterThan(0);
-        expect(regelBei, 'die Regel steht vor jeder alten Notiz').toBeLessThan(kontext.indexOf('deploy:notiz-'));
+        expect(kontext.startsWith('<cachly-anchor>'), 'der Anker steht vorn').toBe(true);
+        expect(kontext).toContain(REGEL);
+        expect(kontext, 'alte Notizen kommen je Frage, nicht nach dem Verdichten').not.toContain('deploy:notiz-');
       }
     }
     expect(verdichtet).toBe(3);
@@ -139,14 +139,6 @@ describe('Claude Code: 100 Prompts, drei Verdichtungen', () => {
     const fremd = await hook(['PreCompact'], { hook_event_name: 'PreCompact', session_id: 's3', transcript_path: protokoll, cwd: projekt, trigger: 'auto' });
     expect(fremd).not.toContain('force-push');
   });
-
-  it('die Sammlung waechst nicht ohne Ende, die neuesten bleiben, und nach sieben Tagen ist sie weg', () => {
-    const saetze = Array.from({ length: MAX_REGELN_SITZUNG + 5 }, (_, i) => `Nutze immer Werkzeug ${i}.`);
-    for (const s of saetze) regelnDerSitzung(heim, projekt, 's4', [s]);
-    expect(regelnDerSitzung(heim, projekt, 's4', [])).toEqual(saetze.slice(-MAX_REGELN_SITZUNG));
-    regelnDerSitzung(heim, projekt, 's5', ['Nie wieder raten.'], Date.now() + 8 * 86_400_000);
-    expect(regelnDerSitzung(heim, projekt, 's4', [])).toEqual([]);
-  });
 });
 
 describe('Antigravity: 100 Prompts, verdichtet wird ohne Ereignis', () => {
@@ -154,7 +146,7 @@ describe('Antigravity: 100 Prompts, verdichtet wird ohne Ereignis', () => {
     hookEventName: ereignis, conversationId: `conv-${instanz}`, cwd: projekt, ...extra,
   });
 
-  it('die Regeln kommen von selbst wieder, spaetestens nach REGELN_ALLE_PROMPTS; zum Thema sofort', async () => {
+  it('die Regeln kommen von selbst wieder, spaetestens nach ANKER_ALLE_EINGABEN; zum Thema sofort', async () => {
     let kontext = await agy('SessionStart');
     expect(kontext).toContain(REGEL);
     let ohneRegel = 0;
@@ -165,7 +157,7 @@ describe('Antigravity: 100 Prompts, verdichtet wird ohne Ereignis', () => {
       // Antigravity ruft den Hook je Modellaufruf; nur der erste je Prompt traegt etwas bei.
       const block = await agy('PreInvocation', { lastUserInput: `${PROMPTS[i]} (${t})`, invocationNum: 1 });
       expect(await agy('PreInvocation', { lastUserInput: `${PROMPTS[i]} (${t})`, invocationNum: 2 })).toBe('');
-      if (block.includes('active rules (')) regelBloecke++;
+      if (block.includes('<cachly-anchor>')) regelBloecke++;
       if (i === ZUM_THEMA) expect(block, `bei Prompt ${t}`).toContain('📌 [critical] rule:deploy-nur-skript');
       kontext += `\n${block}`;
       pruefeVerbotenes(kontext, `bei Prompt ${t}`);
@@ -173,7 +165,7 @@ describe('Antigravity: 100 Prompts, verdichtet wird ohne Ereignis', () => {
       laengste = Math.max(laengste, ohneRegel);
       if (t % 25 === 0) kontext = ''; // verdichtet, niemand sagt Bescheid
     }
-    expect(laengste).toBeLessThan(REGELN_ALLE_PROMPTS);
+    expect(laengste).toBeLessThan(ANKER_ALLE_EINGABEN);
     expect(regelBloecke, 'alle 20 Prompts, nicht bei jedem').toBe(5);
   });
 

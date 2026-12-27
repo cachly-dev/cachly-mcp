@@ -6,7 +6,7 @@ export const BEKANNTE_BEFEHLE: readonly string[] = [
   'ambient-auffrischen', 'ambient-credit', 'ambient-recall', 'ambient-stats', 'autopilot', 'autosetup',
   'badge', 'bench', 'claim', 'cls-ingest', 'consolidate', 'demo', 'digest', 'doctor', 'export', 'health', 'hygiene', 'index', 'init',
   'import-docs', 'invite', 'join', 'learn-git', 'login', 'okf', 'openapi', 'postfach', 'publish', 'refer', 'secret', 'setup', 'share', 'skills', 'snapshot', 'startwissen-import', 'status',
-  'team-pack', 'tool-specs', 'uninstall', 'unindex', 'upgrade',
+  'team-pack', 'tool-specs', 'uninstall', 'unindex', 'upgrade', 'xray',
 ];
 
 export type ArgumentArt = 'server' | 'hilfe' | 'version' | 'unbekannt';
@@ -180,6 +180,7 @@ const BEFEHL_HILFE: Readonly<Record<string, readonly string[]>> = {
   uninstall: ['[--dry-run] [--yes] [--global] [--project-dir <path>]', 'Removes what init, setup and autopilot wrote.'],
   unindex: ['[--instance-id <id>] [--yes]', 'Removes the code index, both copies. Without --yes it only lists the files.'],
   upgrade: ['Shows how to upgrade your plan.'],
+  xray: ['[<folder>] [--commits <n>] [--json] [--protect]', 'Finds the files your team keeps fixing, from the last 100 commits. No account, no network.\n--protect stores the list in your Brain, so your AI reads those fixes before it edits one of the files.'],
 };
 
 /**

@@ -32,6 +32,7 @@ import {
   type PostfachConfig,
   type PostfachNachricht,
 } from './postfach.js';
+import { meldeKopf } from './melde-weg.js';
 
 export const WARTEN_HOECHSTENS_MS = 8 * 60 * 60_000;
 /** Rueckfall ohne Strom (alter Server, Deckel erreicht): so oft abfragen. */
@@ -235,7 +236,7 @@ async function quittiere(cfg: PostfachConfig, an: string, leser: string, ids: st
   try {
     await fetchFn(`${cfg.apiUrl}/api/v1/instances/${encodeURIComponent(cfg.instanceId)}/postfach/quittung`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${cfg.jwt}`, 'Content-Type': 'application/json' },
+      headers: meldeKopf(cfg.jwt),
       body: JSON.stringify({ an, leser, ids }),
       signal: AbortSignal.timeout(ABRUF_MS),
     });

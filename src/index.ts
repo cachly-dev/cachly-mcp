@@ -180,15 +180,17 @@ let _resolveInFlight: Promise<string> | null = null;
 // Gesetzt ganz unten bei server.connect.
 let _startwissenErlaubt = false;
 
+/** Die Arbeitsordner, die der Client nennt (MCP roots). Leer, wenn er keine nennt oder nicht antwortet. */
+async function wurzelnVomClient(): Promise<Array<{ uri: string }>> {
+  try {
+    if (server.getClientCapabilities()?.roots) return (await server.listRoots(undefined, { timeout: 3000 })).roots;
+  } catch { /* Client antwortet nicht: Umgebung und cwd */ }
+  return [];
+}
+
 /** Der Projektordner: erst die Wurzel, die der Client nennt (MCP roots), dann Umgebung und cwd. */
 async function projektOrdnerVomClient(): Promise<string> {
-  let wurzeln: Array<{ uri: string }> = [];
-  try {
-    if (server.getClientCapabilities()?.roots) {
-      wurzeln = (await server.listRoots(undefined, { timeout: 3000 })).roots;
-    }
-  } catch { /* Client antwortet nicht: Umgebung und cwd */ }
-  return waehleProjektOrdner({ wurzeln, env: process.env, cwd: process.cwd(), dateiPfad: fileURLToPath });
+  return waehleProjektOrdner({ wurzeln: await wurzelnVomClient(), env: process.env, cwd: process.cwd(), dateiPfad: fileURLToPath });
 }
 
 /** Darf dieser Prozess nach dem Anlegen eines Brains aus der Git-Geschichte lernen? */
@@ -943,8 +945,16 @@ import {
   istMehrmandant, setzeMehrmandant, mandantKontext, imMandant, baueKontext, poolSchluessel,
   leseBearer, leseMcpPfad, waehleRemoteInstanz, instanzWahlFehlerText, BegrenzterSpeicher, baueZugangsAufloeser, ZugangAbgelehnt,
   bauePruefGrenze, leseAufruferIp, imAufrufer, installiereApiKoepfe,
-  ANLEITUNG_OHNE_KOPF, istRemoteErlaubt, nurLokalText, bereinigeArgumente,
+  ANLEITUNG_OHNE_KOPF, istRemoteErlaubt, nurLokalText, bereinigeArgumente, leseProjektKopf,
 } from './remote-zugang.js';
+import { diesesProjekt, merkeKlientWurzeln, projektKopf, serverBereich } from './server-bereich.js';
+import { trenne } from './projekt-bereich.js';
+import { ankerFuerAntwort } from './sitzungs-epoche.js';
+import type { KritischeLektion } from './kritische-regeln.js';
+import { holeBestand } from './einblendung.js';
+import { absenderAusClient } from './handlers/postfach.js';
+import { clientName } from './herkunft.js';
+import { abgeschaltet } from './schalter.js';
 import {
   istNetzwerkBlockiertFehler, sollNachLaufUmleiten, leseTransportModus, merkeHttpsFallback, istHttpsFallbackAktiv,
   darfHttpsFallback, sollHttpsDirekt, istUeberHttpsMoeglich, fuehreUeberHttpsAus, nurDirektText,
@@ -1036,7 +1046,7 @@ async function ueberHttps(
   const erg = await fuehreUeberHttpsAus(
     name,
     args,
-    { apiUrl: API_URL, token: jwt(), instanzId },
+    { apiUrl: API_URL, token: jwt(), instanzId, projektKopf: projektKopf(args.workspace_path) },
     transportLage().einstellung,
   );
   if (!erg) return { content: [{ type: 'text', text: nurDirektText(name) }], isError: true };
@@ -1347,7 +1357,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}, _isRetry = f
 
 import { pruefeApiPfad } from './api-pfad.js';
 import { absageZuFehler, absageZuStatus, leseDaten } from './cli-absage.js';
-import { handleBrainTool, waermeRecallVor } from './handlers/brain.js';
+import { ankerLektionen, handleBrainTool, waermeRecallVor } from './handlers/brain.js';
 import { alsListe, alsNachricht, holePrompts, zaehleAbruf } from './prompts-ausliefern.js';
 import { holeRegeln, regelAbrufMitFetch, regelAnweisungsZeile, regelHinweisEinmal, regelStandImSpeicher, REGEL_FRISCH_MS, type RegelAbruf } from './firmenregeln.js';
 import { handleContextTool } from './handlers/context.js';
@@ -2809,6 +2819,8 @@ function clientErkannt(client: ClientKennung | undefined): void {
   }
   // Firmenregeln vorladen: die erste Werkzeugantwort wartet dann im Normalfall 0 s.
   if (!istMehrmandant() && _defaultInstanceId) void holeRegeln(_defaultInstanceId, regelAbruf);
+  // In welchem Projekt gearbeitet wird, fuer die Trennung der Lektionen (server-bereich.ts).
+  if (!istMehrmandant()) void wurzelnVomClient().then(merkeKlientWurzeln);
 }
 
 /**
@@ -2929,8 +2941,44 @@ const MAX_BATCH_STEPS = 10;
 /** JSON-RPC-Stapel im HTTP-Betrieb: so viele Nachrichten je Anfrage. */
 const MAX_STAPEL = 20;
 
+/** Die Lektionen fuer den Anker: aus dem Wortbestand im Speicher, ueber HTTPS :443 aus dem Bestand der Hooks. */
+async function lektionenFuerAnker(instanz: string): Promise<KritischeLektion[]> {
+  if (!instanz) return [];
+  if (!sollHttpsDirekt(instanz, transportLage())) return ankerLektionen(await getConnection(instanz));
+  const { lessons } = await holeBestand({ apiUrl: API_URL, jwt: jwt(), instanceId: instanz });
+  return trenne(lessons, serverBereich({ lektionen: lessons })).hier;
+}
+
+/**
+ * Steht der Anfang der Sitzung vermutlich nicht mehr im Kontext, haengt an dieser Antwort der Anker: Regeln, Ziel,
+ * Sperren, hoechstens 350 Token (sitzungs-epoche.ts). Fuer Klienten ohne Hooks. Ein Stapel antwortet in JSON: er
+ * zaehlt mit, bekommt aber keinen.
+ */
+async function haengeAnkerAn(
+  request: { params: { name: string; arguments?: unknown } }, antwort: Awaited<ReturnType<typeof fuehreWerkzeugAus>>,
+): Promise<void> {
+  if (istMehrmandant() || abgeschaltet('CACHLY_ANKER')) return;
+  const letzter = antwort.content.at(-1);
+  if (!letzter) return;
+  const { name, arguments: roh } = request.params;
+  const a = argumenteAusText(roh ?? {}) as Record<string, unknown>;
+  const schritte = name !== VERTEILER ? [{ tool: name, arguments: a }] : Array.isArray(a.steps) ? a.steps as Array<Record<string, unknown>> : [a];
+  for (const s of schritte) {
+    const args = (argumenteAusText(s.arguments ?? {}) ?? {}) as Record<string, unknown>;
+    const instanz = echterWert(args.instance_id) || standardInstanz() || echterWert(process.env.CACHLY_BRAIN_INSTANCE_ID) || '';
+    const anker = await ankerFuerAntwort(String(s.tool ?? ''), args, { text: letzter.text, fehler: antwort.isError === true }, {
+      heim: heimOrdner(),
+      editor: absenderAusClient(clientName()),
+      projektId: diesesProjekt(args.workspace_path)?.id,
+      lektionen: () => lektionenFuerAnker(instanz),
+    });
+    if (anker) letzter.text += `\n\n${anker}`;
+  }
+}
+
 export const callToolHandler = async (request: { params: { name: string; arguments?: unknown } }) => {
   const antwort = await fuehreWerkzeugAus(request);
+  await haengeAnkerAn(request, antwort);
   // Eine Stelle fuer alle Werkzeuge und Wege: gekuerzte Texte (rund 30 slice-Stellen,
   // dazu fremde Lektionen) koennen halbe Emojis enthalten (kuerzen.ts, wohlgeformt).
   for (const c of antwort.content) c.text = wohlgeformt(c.text);
@@ -5135,6 +5183,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   zeile('health', 'Check key, API, editor configs and git hook');
   zeile('digest', 'What your Brain learned this week');
   console.log('  \x1b[1mSet up:\x1b[0m');
+  zeile('xray', 'Files your team keeps fixing, from git (no account)');
   zeile('demo', 'Try it first (no account)');
   zeile('login', 'Sign in again / fix a rejected key (same as autopilot)');
   zeile('setup', 'Interactive setup (pick editors)');
@@ -7092,6 +7141,23 @@ if (process.argv[2] === 'learn-git') {
   process.exit(0);
 }
 
+// ── CLI: cachly-mcp xray ─────────────────────────────────────────────────────────
+// Usage: npx -y @cachly-dev/mcp-server@latest xray [<folder>] [--commits <n>] [--json] [--protect]
+// Liest nur Git, ohne Konto und ohne Netz (xray.ts). Erst --protect spricht mit dem Brain.
+
+if (process.argv[2] === 'xray') {
+  const { xrayBefehl } = await import('./xray.js');
+  const argv = process.argv.slice(3);
+  verlangeWerte(argv, ['commits', 'repo', 'instance-id']);
+  const instanceId = cliInstanz();
+  process.exit(await xrayBefehl({
+    argv, cwd: process.cwd(), mitBrain: !!instanceId && !!JWT,
+    lerne: async (lektion) => String(await handleTool('learn_from_attempts', { instance_id: instanceId, ...lektion })),
+    schreib: (text) => { process.stdout.write(text); },
+    seitStart: () => performance.now() / 1000,
+  }));
+}
+
 // ── CLI: cachly-mcp hygiene ───────────────────────────────────────────────────────
 // Usage: npx -y @cachly-dev/mcp-server@latest hygiene [--instance-id <id>] [--dry-run]
 // Runs brain_hygiene once: the weekly job of the GitHub Action and the GitLab
@@ -7386,7 +7452,7 @@ if (!JWT) {
 //   • Editor as an MCP stdio server (non-TTY)  → ONE stderr hint, then KEEP RUNNING
 //     so tools/list works and the first tool call gets its access (zugang.ts).
 // Skip entirely for CLI subcommands that intentionally run without credentials.
-const _cliNoAuthCommands = ['demo', 'share', 'publish', 'health', 'autosetup', 'setup', 'autopilot', 'login', 'init', 'digest', 'invite', 'refer', 'badge', 'join', 'upgrade', 'bench', 'tool-specs', 'openapi', 'ambient-credit', 'ambient-stats', 'doctor', 'uninstall'];
+const _cliNoAuthCommands = ['demo', 'share', 'publish', 'health', 'autosetup', 'setup', 'autopilot', 'login', 'init', 'digest', 'invite', 'refer', 'badge', 'join', 'upgrade', 'bench', 'tool-specs', 'openapi', 'ambient-credit', 'ambient-stats', 'doctor', 'uninstall', 'xray'];
 if (!JWT && !_cliNoAuthCommands.includes(process.argv[2] ?? '')) {
   // Launched as an MCP stdio server (or HTTP) without credentials. NEVER touch
   // stdout here — it carries the JSON-RPC protocol. Emit a single actionable
@@ -7684,6 +7750,10 @@ if (httpPort) {
             return zugangGescheitert(err);
           }
         }
+
+        // Aus welchem Projekt der Aufruf kommt, sagt nur der Kopf (server-bereich.ts).
+        const projekt = leseProjektKopf(req.headers);
+        if (kontext && projekt) kontext = { ...kontext, projekt };
 
         // ── 2c. GET: hier gibt es keinen eigenen Ereignisstrom. ──
         // Der Server ist zustandslos, jede Antwort kommt auf ihrem POST. Bis

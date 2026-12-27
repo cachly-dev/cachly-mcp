@@ -55,7 +55,7 @@ export const SATZ_ANZEIGE_ZEICHEN = 160;
 // ── Text vorbereiten ─────────────────────────────────────────────────────────
 
 /** Klein, ohne Umlaute und Akzente (ae, oe, ue, ss), gerade Apostrophe. */
-function falte(s: string): string {
+export function falte(s: string): string {
   return s
     .toLowerCase()
     .replace(/ß/g, 'ss')
@@ -156,7 +156,9 @@ interface Muster {
   ohneBefehl?: boolean;
 }
 
-const r = (src: string): RegExp => new RegExp(src);
+/** Ein Muster. `braucht` fehlt = 'frei'. */
+const m = (id: string, art: KorrekturArt, src: string, braucht: Bedingung = 'frei', mehr: Pick<Muster, 'auchFrage' | 'ohneBefehl'> = {}): Muster =>
+  ({ id, art, re: new RegExp(src), braucht, ...mehr });
 
 // Du-Formen, an denen ein Vorwurf haengt ("du hast", "hast du", "machst du" ...).
 const DU_TAT =
@@ -166,65 +168,54 @@ const WIEDER_DE = '(?:schon wieder|mal wieder|wieder mal|schon mal wieder|zum x-
 const MUSTER: Muster[] = [
   // ── Deutsch: nie wieder / nie mehr ────────────────────────────────────────
   // Befehl + nur Fuellwoerter + nie wieder: "Mach das nie wieder". Mit anderem Wortgut dazwischen ("Schreibe Tests, die nie wieder flackern") ist es ein Auftrag.
-  { id: 'de-befehl-nie-wieder', art: 'verbot', re: r(`^${F}${IMP}\\b\\s+(?:${FUELL_OBJEKT}\\s+){0,3}(?:${NIE} wieder|nie ?mehr(?! als\\b))\\b`), braucht: 'frei' },
-  { id: 'de-nie-wieder', art: 'verbot', re: r(`\\b(?:${NIE} wieder|nie ?mehr(?! als\\b)|niemals mehr(?! als\\b))\\b`), braucht: 'richtung', ohneBefehl: true },
-  { id: 'de-nie-wieder-am-anfang', art: 'verbot', re: r(`^${F}(?:nie|niemals) (?:wieder|mehr(?! als\\b))\\b`), braucht: 'frei' },
-  { id: 'de-bitte-nicht-mehr', art: 'verbot', re: r('\\bbitte (?:nicht (?:mehr(?! als\\b)|wieder|nochmal|noch mal|erneut)|nie\\b|niemals\\b|immer\\b|stets\\b)'), braucht: 'frei' },
-  { id: 'de-nicht-wieder', art: 'verbot', re: r(`\\b(?:nicht (?:schon )?(?:wieder|nochmal|noch mal|erneut))\\b`), braucht: 'befehl' },
+  m('de-befehl-nie-wieder', 'verbot', `^${F}${IMP}\\b\\s+(?:${FUELL_OBJEKT}\\s+){0,3}(?:${NIE} wieder|nie ?mehr(?! als\\b))\\b`),
+  m('de-nie-wieder', 'verbot', `\\b(?:${NIE} wieder|nie ?mehr(?! als\\b)|niemals mehr(?! als\\b))\\b`, 'richtung', { ohneBefehl: true }),
+  m('de-nie-wieder-am-anfang', 'verbot', `^${F}(?:nie|niemals) (?:wieder|mehr(?! als\\b))\\b`),
+  m('de-bitte-nicht-mehr', 'verbot', '\\bbitte (?:nicht (?:mehr(?! als\\b)|wieder|nochmal|noch mal|erneut)|nie\\b|niemals\\b|immer\\b|stets\\b)'),
+  m('de-nicht-wieder', 'verbot', `\\b(?:nicht (?:schon )?(?:wieder|nochmal|noch mal|erneut))\\b`, 'befehl'),
   // ── Deutsch: Befehlsform + immer / nie ────────────────────────────────────
-  { id: 'de-befehl-immer', art: 'gebot', re: r(`^${F}${IMP}\\b\\s+${ZWISCHEN}${HAEUFIG}\\b`), braucht: 'frei' },
-  { id: 'de-befehl-nie', art: 'verbot', re: r(`^${F}${IMP}\\b\\s+${ZWISCHEN}${NIE}\\b`), braucht: 'frei' },
-  { id: 'de-immer-am-anfang', art: 'gebot', re: r(`^${F}(?:${HAEUFIG})\\b(?! (?:wenn|noch|mehr|weniger|wieder|besser|schneller|groesser|kleiner|oefter|haeufiger|als|dann|da|dort|so|mal|gleich|gerade|schon|nur noch|hin|her|und|dieselbe|derselbe|dasselbe|diese|dieser|dieses)\\b)`), braucht: 'frei' },
-  { id: 'de-nie-am-anfang', art: 'verbot', re: r(`^${F}(?:nie|niemals)\\b(?! (?:zuvor|vorher|mehr als|im leben|jemals|so|wieder|ein|eine|einer|einen|habe|hat|hatte|haben|war|ist|gab|gibt|wurde)\\b)`), braucht: 'frei' },
-  { id: 'de-kannst-du-immer', art: 'gebot', re: r(`\\b(?:kannst|koenntest|wuerdest|willst|moechtest) du (?:bitte )?(?:(?:ab jetzt|ab sofort|kuenftig|in zukunft|zukuenftig) )?(?:${HAEUFIG}|${NIE})\\b`), braucht: 'frei', auchFrage: true },
+  m('de-befehl-immer', 'gebot', `^${F}${IMP}\\b\\s+${ZWISCHEN}${HAEUFIG}\\b`),
+  m('de-befehl-nie', 'verbot', `^${F}${IMP}\\b\\s+${ZWISCHEN}${NIE}\\b`),
+  m('de-immer-am-anfang', 'gebot', `^${F}(?:${HAEUFIG})\\b(?! (?:wenn|noch|mehr|weniger|wieder|besser|schneller|groesser|kleiner|oefter|haeufiger|als|dann|da|dort|so|mal|gleich|gerade|schon|nur noch|hin|her|und|dieselbe|derselbe|dasselbe|diese|dieser|dieses)\\b)`),
+  m('de-nie-am-anfang', 'verbot', `^${F}(?:nie|niemals)\\b(?! (?:zuvor|vorher|mehr als|im leben|jemals|so|wieder|ein|eine|einer|einen|habe|hat|hatte|haben|war|ist|gab|gibt|wurde)\\b)`),
+  m('de-kannst-du-immer', 'gebot', `\\b(?:kannst|koenntest|wuerdest|willst|moechtest) du (?:bitte )?(?:(?:ab jetzt|ab sofort|kuenftig|in zukunft|zukuenftig) )?(?:${HAEUFIG}|${NIE})\\b`, 'frei', { auchFrage: true }),
   // ── Deutsch: ab jetzt / in Zukunft ────────────────────────────────────────
-  {
-    id: 'de-ab-jetzt',
-    art: 'gebot',
-    re: r(`\\b${ZEIT_DE}\\b(?!\\s*(?:gibt|wird|werden|ist|sind|hat|haben|laeuft|funktioniert|geht|kommt|muessen|koennen|wurde|wurden))[,:\\s]+(?:\\w+ ){0,3}?(?:immer|stets|nie|niemals|bitte|zuerst|zunaechst|vorher|sollst|musst|darfst|solltest|du|dir|dich|${IMP})\\b`),
-    braucht: 'frei',
-  },
-  {
-    // Nur harte Zeitpunkte: "Von nun an keine langen Gedankenstriche." Bei "in Zukunft nicht mehr noetig" waere es eine Feststellung.
-    id: 'de-ab-jetzt-kein',
-    art: 'verbot',
-    re: r('\\b(?:ab jetzt|ab sofort|ab heute|ab nun|von nun an|von jetzt an|fortan)\\b(?!\\s*(?:gibt|wird|werden|ist|sind|hat|haben|laeuft|funktioniert|geht|kommt|muessen|koennen|wurde|wurden))[,:\\s]+(?:\\w+ ){0,2}?(?:kein|keine|keinen|keinem|nicht mehr|nur|ohne)\\b'),
-    braucht: 'frei',
-  },
-  { id: 'de-bitte-ab-jetzt', art: 'gebot', re: r(`\\bbitte ${ZEIT_DE}\\b`), braucht: 'frei' },
+  m('de-ab-jetzt', 'gebot', `\\b${ZEIT_DE}\\b(?!\\s*(?:gibt|wird|werden|ist|sind|hat|haben|laeuft|funktioniert|geht|kommt|muessen|koennen|wurde|wurden))[,:\\s]+(?:\\w+ ){0,3}?(?:immer|stets|nie|niemals|bitte|zuerst|zunaechst|vorher|sollst|musst|darfst|solltest|du|dir|dich|${IMP})\\b`),
+  // Nur harte Zeitpunkte: "Von nun an keine langen Gedankenstriche." Bei "in Zukunft nicht mehr noetig" waere es eine Feststellung.
+  m('de-ab-jetzt-kein', 'verbot', '\\b(?:ab jetzt|ab sofort|ab heute|ab nun|von nun an|von jetzt an|fortan)\\b(?!\\s*(?:gibt|wird|werden|ist|sind|hat|haben|laeuft|funktioniert|geht|kommt|muessen|koennen|wurde|wurden))[,:\\s]+(?:\\w+ ){0,2}?(?:kein|keine|keinen|keinem|nicht mehr|nur|ohne)\\b'),
+  m('de-bitte-ab-jetzt', 'gebot', `\\bbitte ${ZEIT_DE}\\b`),
   // ── Deutsch: Vorwurf ──────────────────────────────────────────────────────
-  { id: 'de-schon-wieder-du', art: 'vorwurf', re: r(`(?=.*\\b${WIEDER_DE}\\b)(?=.*\\b${DU_TAT}\\b)`), braucht: 'frei', auchFrage: true },
-  { id: 'de-du-hast-vergessen', art: 'vorwurf', re: r('\\bdu hast\\b(?:\\s+\\S+){0,8}?\\s+(?:vergessen|ignoriert|erfunden|geraten|uebersehen|uebergangen|missachtet|ueberschrieben|geloescht|falsch (?:gemacht|gelesen|verstanden))\\b'), braucht: 'frei' },
-  { id: 'de-ich-habe-dir-gesagt', art: 'vorwurf', re: r('\\b(?:ich (?:habe|hab|hatte) (?:dir|es dir|das dir) (?:\\w+ ){0,3}?(?:gesagt|erklaert|geschrieben|verboten|befohlen)|ich sagte (?:dir )?(?:doch|schon|bereits|nicht)|hab(?:e)? ich (?:dir )?(?:nicht|doch) (?:schon |bereits |etwa )?(?:gesagt|erklaert)|(?:das|es) habe ich dir (?:\\w+ )?(?:schon|doch|bereits|mehrfach|oft)|wie oft (?:muss|soll) ich (?:dir )?(?:das|es|noch|dir))\\b'), braucht: 'frei', auchFrage: true },
-  { id: 'de-du-sollst', art: 'verbot', re: r(`^${F}du (?:sollst|musst|darfst|solltest|musstest) (?:nie|niemals|nicht|immer|stets|kein|keine|keinen|nur|ohne)\\b`), braucht: 'frei' },
-  { id: 'de-hoer-auf', art: 'verbot', re: r(`^${F}hoer(?:e)? (?:bitte )?(?:endlich )?(?:damit )?auf\\b(?: damit)?(?: zu\\b| mit\\b|,)`), braucht: 'frei' },
-  { id: 'de-lass-das-sein', art: 'verbot', re: r('\\blass (?:das|es|den quatsch|diesen quatsch|sowas|so was)(?: bitte| endlich)? (?:sein|bleiben)\\b'), braucht: 'frei' },
+  m('de-schon-wieder-du', 'vorwurf', `(?=.*\\b${WIEDER_DE}\\b)(?=.*\\b${DU_TAT}\\b)`, 'frei', { auchFrage: true }),
+  m('de-du-hast-vergessen', 'vorwurf', '\\bdu hast\\b(?:\\s+\\S+){0,8}?\\s+(?:vergessen|ignoriert|erfunden|geraten|uebersehen|uebergangen|missachtet|ueberschrieben|geloescht|falsch (?:gemacht|gelesen|verstanden))\\b'),
+  m('de-ich-habe-dir-gesagt', 'vorwurf', '\\b(?:ich (?:habe|hab|hatte) (?:dir|es dir|das dir) (?:\\w+ ){0,3}?(?:gesagt|erklaert|geschrieben|verboten|befohlen)|ich sagte (?:dir )?(?:doch|schon|bereits|nicht)|hab(?:e)? ich (?:dir )?(?:nicht|doch) (?:schon |bereits |etwa )?(?:gesagt|erklaert)|(?:das|es) habe ich dir (?:\\w+ )?(?:schon|doch|bereits|mehrfach|oft)|wie oft (?:muss|soll) ich (?:dir )?(?:das|es|noch|dir))\\b', 'frei', { auchFrage: true }),
+  m('de-du-sollst', 'verbot', `^${F}du (?:sollst|musst|darfst|solltest|musstest) (?:nie|niemals|nicht|immer|stets|kein|keine|keinen|nur|ohne)\\b`),
+  m('de-hoer-auf', 'verbot', `^${F}hoer(?:e)? (?:bitte )?(?:endlich )?(?:damit )?auf\\b(?: damit)?(?: zu\\b| mit\\b|,)`),
+  m('de-lass-das-sein', 'verbot', '\\blass (?:das|es|den quatsch|diesen quatsch|sowas|so was)(?: bitte| endlich)? (?:sein|bleiben)\\b'),
   // ── Deutsch: merken / Regel ───────────────────────────────────────────────
-  { id: 'de-merk-dir', art: 'merken', re: r('\\b(?:merk|merke) (?:dir|es dir|dir bitte|bitte dir)\\b|\\bpraeg(?:e)? dir (?:das )?ein\\b|\\bschreib dir (?:das )?hinter die ohren\\b'), braucht: 'frei' },
-  { id: 'de-regel-satzanfang', art: 'regel', re: r('^(?:die |eine |meine )?(?:neue |wichtige |feste |eiserne |goldene |dauerhafte |stehende )?regel(?: fuer dich)?\\s*[:!]'), braucht: 'frei' },
-  { id: 'de-feste-regel', art: 'regel', re: r('\\b(?:ab sofort |ab jetzt )?(?:ist|gilt|als|eine|diese|das ist eine) (?:feste|eiserne|goldene|dauerhafte|stehende) regel\\b|\\bregel fuer (?:dich|immer|alle sitzungen|die zukunft)\\b'), braucht: 'frei' },
-  { id: 'de-ins-gedaechtnis', art: 'merken', re: r('\\b(?:schreib|speichere|speicher|leg|lege|trag|trage) (?:das|dir das|es|diese regel|die regel)(?: bitte)? (?:in|im|ins|als) (?:dein |deinem |deine |das |dem )?(?:gedaechtnis|brain|regeln|regel|lektion)\\b|\\bals lektion (?:speichern|merken|ablegen)\\b|\\bmach (?:daraus|das) (?:eine|zur) regel\\b'), braucht: 'frei' },
-
+  m('de-merk-dir', 'merken', '\\b(?:merk|merke) (?:dir|es dir|dir bitte|bitte dir)\\b|\\bpraeg(?:e)? dir (?:das )?ein\\b|\\bschreib dir (?:das )?hinter die ohren\\b'),
+  m('de-regel-satzanfang', 'regel', '^(?:die |eine |meine )?(?:neue |wichtige |feste |eiserne |goldene |dauerhafte |stehende )?regel(?: fuer dich)?\\s*[:!]'),
+  m('de-feste-regel', 'regel', '\\b(?:ab sofort |ab jetzt )?(?:ist|gilt|als|eine|diese|das ist eine) (?:feste|eiserne|goldene|dauerhafte|stehende) regel\\b|\\bregel fuer (?:dich|immer|alle sitzungen|die zukunft)\\b'),
+  m('de-ins-gedaechtnis', 'merken', '\\b(?:schreib|speichere|speicher|leg|lege|trag|trage) (?:das|dir das|es|diese regel|die regel)(?: bitte)? (?:in|im|ins|als) (?:dein |deinem |deine |das |dem )?(?:gedaechtnis|brain|regeln|regel|lektion)\\b|\\bals lektion (?:speichern|merken|ablegen)\\b|\\bmach (?:daraus|das) (?:eine|zur) regel\\b'),
   // ── Englisch: never / always / stop / don't ───────────────────────────────
-  { id: 'en-never-again', art: 'verbot', re: r("\\bnever (?:ever )?again\\b|\\bnot ever again\\b"), braucht: 'richtung' },
-  { id: 'en-never-verb', art: 'verbot', re: r(`^${F}(?:you (?:must|should|shall|will|can)\\s+)?never (?:ever )?${VERB_EN}\\b`), braucht: 'frei' },
-  { id: 'en-always-verb', art: 'gebot', re: r(`^${F}(?:you (?:must|should|shall|have to|need to|will)\\s+)?always ${VERB_EN}\\b`), braucht: 'frei' },
-  { id: 'en-make-sure-always', art: 'gebot', re: r(`^${F}(?:make sure|be sure|ensure)(?: that)?(?: you)?(?: to)? (?:always|never) ${VERB_EN}\\b`), braucht: 'frei' },
-  { id: 'en-dont-ever', art: 'verbot', re: r("^" + F + "(?:don'?t|do not|dont) (?:you )?(?:ever|again|ever again)\\b"), braucht: 'frei' },
-  { id: 'en-dont-again', art: 'verbot', re: r("^" + F + "(?:don'?t|do not|dont) (?:you )?(?:\\w+ ){1,5}?(?:again|anymore|any more|ever again)\\b"), braucht: 'frei' },
-  { id: 'en-stop-doing', art: 'verbot', re: r(`^${F}(?:stop|quit|cease) (?:(?:it|that)\\b|(?!to\\b)\\w+ing\\b)`), braucht: 'frei' },
-  { id: 'en-please-always', art: 'gebot', re: r('\\bplease (?:always|never)\\b'), braucht: 'frei' },
-  { id: 'en-you-must-always', art: 'gebot', re: r(`^${F}you (?:must|should|shall|have to|need to) (?:always|never|not)\\b`), braucht: 'frei' },
-  { id: 'en-from-now-on', art: 'gebot', re: r(`\\b${ZEIT_EN}\\b[,:\\s]+(?:\\w+ ){0,2}?(?:always|never|don'?t|do not|you (?:must|should|will|need|have|are)|please|use|run|call|ask|check|write|make|stop|no more|avoid|prefer|keep|follow|answer|respond|reply|read|remember)\\b`), braucht: 'frei' },
+  m('en-never-again', 'verbot', "\\bnever (?:ever )?again\\b|\\bnot ever again\\b", 'richtung'),
+  m('en-never-verb', 'verbot', `^${F}(?:you (?:must|should|shall|will|can)\\s+)?never (?:ever )?${VERB_EN}\\b`),
+  m('en-always-verb', 'gebot', `^${F}(?:you (?:must|should|shall|have to|need to|will)\\s+)?always ${VERB_EN}\\b`),
+  m('en-make-sure-always', 'gebot', `^${F}(?:make sure|be sure|ensure)(?: that)?(?: you)?(?: to)? (?:always|never) ${VERB_EN}\\b`),
+  m('en-dont-ever', 'verbot', "^" + F + "(?:don'?t|do not|dont) (?:you )?(?:ever|again|ever again)\\b"),
+  m('en-dont-again', 'verbot', "^" + F + "(?:don'?t|do not|dont) (?:you )?(?:\\w+ ){1,5}?(?:again|anymore|any more|ever again)\\b"),
+  m('en-stop-doing', 'verbot', `^${F}(?:stop|quit|cease) (?:(?:it|that)\\b|(?!to\\b)\\w+ing\\b)`),
+  m('en-please-always', 'gebot', '\\bplease (?:always|never)\\b'),
+  m('en-you-must-always', 'gebot', `^${F}you (?:must|should|shall|have to|need to) (?:always|never|not)\\b`),
+  m('en-from-now-on', 'gebot', `\\b${ZEIT_EN}\\b[,:\\s]+(?:\\w+ ){0,2}?(?:always|never|don'?t|do not|you (?:must|should|will|need|have|are)|please|use|run|call|ask|check|write|make|stop|no more|avoid|prefer|keep|follow|answer|respond|reply|read|remember)\\b`),
   // ── Englisch: Vorwurf ─────────────────────────────────────────────────────
-  { id: 'en-you-again', art: 'vorwurf', re: r("\\byou(?:'ve| have)? (?:did|done|made|used|forgot|forgotten|broke|broken|ignored|deleted|wrote|written|ran|changed|touched|pushed|committed|added|removed|guessed|assumed|invented|skipped|overwrote|overwritten|started|missed|repeated|reverted|reset|mocked|hardcoded)\\b(?:\\s+\\S+){0,8}?\\s+again\\b"), braucht: 'frei', auchFrage: true },
-  { id: 'en-you-doing-again', art: 'vorwurf', re: r("\\byou(?:'re| are) (?:doing|making|using|ignoring|writing|forgetting|repeating|guessing|inventing|deleting|touching)\\b(?:\\s+\\S+){0,6}?\\s+again\\b"), braucht: 'frei', auchFrage: true },
-  { id: 'en-you-keep', art: 'vorwurf', re: r(`^${F}(?:(?:why|how come) (?:do|did) )?you (?:keep|kept|always|never|continue to)\\b(?! (?:need|have to|want|get|can|could|should|must)\\b)`), braucht: 'frei', auchFrage: true },
-  { id: 'en-i-told-you', art: 'vorwurf', re: r("\\bi(?:'ve| have)? (?:already |just |clearly |explicitly |repeatedly )*(?:told|asked|said to|begged|warned|instructed) you (?:not to|never to|to stop|to always|to never|before|already|twice|\\d+ times|several times|multiple times|many times|again|so|(?:this|that|it|these|those)(?: \\w+){0,3}? (?:times|already|twice|before))\\b|\\bi (?:said|told you)(?: you)? (?:don'?t|never|not|stop|no)\\b|\\bhow many times (?:do|must|have|should|did)\\b|\\bhow often do i have to\\b|\\bwhat did i (?:just )?(?:say|tell you|ask)\\b"), braucht: 'frei', auchFrage: true },
-  { id: 'en-nth-time', art: 'vorwurf', re: r("\\b(?:second|third|fourth|fifth|sixth|umpteenth|\\d+(?:st|nd|rd|th)) time (?:you|now|i have to|that you)\\b"), braucht: 'frei', auchFrage: true },
+  m('en-you-again', 'vorwurf', "\\byou(?:'ve| have)? (?:did|done|made|used|forgot|forgotten|broke|broken|ignored|deleted|wrote|written|ran|changed|touched|pushed|committed|added|removed|guessed|assumed|invented|skipped|overwrote|overwritten|started|missed|repeated|reverted|reset|mocked|hardcoded)\\b(?:\\s+\\S+){0,8}?\\s+again\\b", 'frei', { auchFrage: true }),
+  m('en-you-doing-again', 'vorwurf', "\\byou(?:'re| are) (?:doing|making|using|ignoring|writing|forgetting|repeating|guessing|inventing|deleting|touching)\\b(?:\\s+\\S+){0,6}?\\s+again\\b", 'frei', { auchFrage: true }),
+  m('en-you-keep', 'vorwurf', `^${F}(?:(?:why|how come) (?:do|did) )?you (?:keep|kept|always|never|continue to)\\b(?! (?:need|have to|want|get|can|could|should|must)\\b)`, 'frei', { auchFrage: true }),
+  m('en-i-told-you', 'vorwurf', "\\bi(?:'ve| have)? (?:already |just |clearly |explicitly |repeatedly )*(?:told|asked|said to|begged|warned|instructed) you (?:not to|never to|to stop|to always|to never|before|already|twice|\\d+ times|several times|multiple times|many times|again|so|(?:this|that|it|these|those)(?: \\w+){0,3}? (?:times|already|twice|before))\\b|\\bi (?:said|told you)(?: you)? (?:don'?t|never|not|stop|no)\\b|\\bhow many times (?:do|must|have|should|did)\\b|\\bhow often do i have to\\b|\\bwhat did i (?:just )?(?:say|tell you|ask)\\b", 'frei', { auchFrage: true }),
+  m('en-nth-time', 'vorwurf', "\\b(?:second|third|fourth|fifth|sixth|umpteenth|\\d+(?:st|nd|rd|th)) time (?:you|now|i have to|that you)\\b", 'frei', { auchFrage: true }),
   // ── Englisch: merken / Regel ──────────────────────────────────────────────
-  { id: 'en-remember-rule', art: 'merken', re: r("\\bremember (?:this|it|that) (?:rule|for (?:next time|the future|later|good|every session)|forever|permanently|always)\\b|\\bremember(?: this)?[:-]\\s*(?:never|always|do not|don'?t|no\\b)|\\bremember to (?:always|never)\\b|\\bsave this (?:as a )?rule\\b|\\bmake (?:this|that|it) a (?:permanent |standing |hard |strict )?rule\\b|\\badd (?:this|that|it) (?:as )?(?:a )?rule\\b|\\badd (?:this|that|it) to your (?:memory|rules)\\b|\\bstore (?:this|that|it) as a lesson\\b"), braucht: 'frei' },
-  { id: 'en-rule-satzanfang', art: 'regel', re: r('^(?:the |a |my )?(?:new |important |standing |house |golden |hard |strict |permanent )?rule(?: for you)?\\s*[:!]'), braucht: 'frei' },
+  m('en-remember-rule', 'merken', "\\bremember (?:this|it|that) (?:rule|for (?:next time|the future|later|good|every session)|forever|permanently|always)\\b|\\bremember(?: this)?[:-]\\s*(?:never|always|do not|don'?t|no\\b)|\\bremember to (?:always|never)\\b|\\bsave this (?:as a )?rule\\b|\\bmake (?:this|that|it) a (?:permanent |standing |hard |strict )?rule\\b|\\badd (?:this|that|it) (?:as )?(?:a )?rule\\b|\\badd (?:this|that|it) to your (?:memory|rules)\\b|\\bstore (?:this|that|it) as a lesson\\b"),
+  m('en-rule-satzanfang', 'regel', '^(?:the |a |my )?(?:new |important |standing |house |golden |hard |strict |permanent )?rule(?: for you)?\\s*[:!]'),
 ];
 
 // ── Auswertung ───────────────────────────────────────────────────────────────
@@ -272,6 +263,33 @@ export function erkenneKorrekturen(text: string, max = 8): KorrekturTreffer[] {
     // eine Erkennung darf nie einen Hook brechen
   }
   return raus;
+}
+
+// ── Vorgaben fuer den Merkzettel (27.12.2026) ─────────────────────────────────
+//
+// erkenneKorrekturen loest einen Pflicht-Hinweis aus und ist darum eng: im Zweifel nein. Der Merkzettel
+// (merkzettel.ts) braucht mehr: "Deploys laufen bei uns immer ueber Argo", "Aendere nichts an src/auth, ohne zu
+// fragen". Ein falscher Treffer kostet dort eine Zeile, kein Verhalten.
+const GRENZE_RE = /\b(?:nie|niemals|immer|stets|nur|ausschliesslich|kein|keine[nmrs]?|nichts?|ohne|statt|never|always|only|no|not|don'?t|without|instead)\b/;
+const FORM_RE = new RegExp(`\\b(?:bitte|please|bei uns|we|wir|${ZEIT_DE}|${ZEIT_EN})\\b|^(?:do not|don'?t)\\b`);
+// "Deploys laufen immer ueber Argo", "Commit messages only in English", "Deploys always go through Argo".
+const REGELSATZ_RE = /^(?:[\w-]+ ){1,4}?(?:laufen|gehen|kommen|werden|bleiben|liegen|heissen|go|run|stay|use|live)\b.*\b(?:immer|nur|nie|niemals|stets|always|only|never)\b|^(?:[\w-]+ ){1,3}(?:nur|only|immer|always|never|nie) \w+/;
+// "Keep the diff small and only touch the parser", nicht "I only use Firefox".
+const NUR_TUN_RE = new RegExp(`(?<!\\bi )\\b(?:always|never|only) ${VERB_EN}\\b`);
+/** Ein Bericht ueber etwas Kaputtes ist keine Vorgabe: "Der Test schlaegt immer fehl", "das geht so nicht". */
+const BERICHT_RE = /\b(?:fehl\w*|schlaegt|schlagen|haengt|abstuerz\w*|stuerzt|crash\w*|fails?|failing|failed|errors?|broken|kaputt|leer|empty|langsam|slow|timeout|flak\w*|funktioniert|klappt|geht|works?|working|passiert|happens|stimmt|noch (?:nicht|kein\w*)|not yet|still|liefert|returns?|gedauert|took)\b/;
+
+/** Ist dieser Satz eine Vorgabe, an die sich die KI halten soll? Weiter gefasst als erkenneKorrektur. Wirft nie. */
+export function istVorgabe(satz: string): boolean {
+  if (satz.length < 8 || satz.length > MAX_SATZ_ZEICHEN || satz.trimEnd().endsWith('?')) return false;
+  // "Planaenderung: nutze immer X": auch der Teil hinter dem Doppelpunkt zaehlt.
+  const fassungen = [...new Set([satz, satz.replace(/^[^:]{3,60}:\s+/, '')])];
+  const eng = fassungen.map((s) => erkenneKorrekturen(s, 1)[0]).find(Boolean);
+  if (eng) return eng.art !== 'vorwurf';
+  return fassungen.map(falte).some((f) => {
+    const u = umfeldVon(f, false);
+    return GRENZE_RE.test(f) && !BERICHT_RE.test(f) && (u.befehl || u.modal || FORM_RE.test(f) || REGELSATZ_RE.test(f) || NUR_TUN_RE.test(f));
+  });
 }
 
 /** Der erste Treffer oder null. */

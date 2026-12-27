@@ -32,6 +32,7 @@ import { handleRoadmapTool } from '../handlers/roadmap.js';
 import { handleAdvancedTool } from '../handlers/advanced.js';
 import { handleSyndicateTool } from '../handlers/syndicate.js';
 import { MockRedis } from './redis-mock.js';
+import { imTestProjekt, mitEigenemHeim } from './test-projekt.js';
 import {
   merkeNeuesBrain, neuesBrain, _neueBrainsZuruecksetzen, startetLautLetztemBlick, NEUES_BRAIN,
 } from '../leeres-brain.js';
@@ -68,6 +69,7 @@ async function antwortOderFrist(antwort: Promise<string | null>, ms = 1500): Pro
   return String(await Promise.race([antwort, warte(ms).then(() => FRIST)]));
 }
 
+mitEigenemHeim();
 beforeEach(() => {
   _neueBrainsZuruecksetzen();
   _startwissenZuruecksetzen();
@@ -304,7 +306,11 @@ describe('Startvorrat: neues Brain in einem Ordner ohne Git', () => {
 });
 
 describe('session_start: ein gefuelltes Brain bleibt unberuehrt', () => {
-  it('keine Abfrage des Instanzstands, das volle Briefing wie bisher', async () => {
+  imTestProjekt();
+  // Bis 0.14.84: gar keine Abfrage der Instanz. Seither genau eine, und sie fragt nicht nach dem Stand, sondern nach
+  // den gebundenen Projekten (server-bereich.ts); das erste smart_recall nimmt sie aus dem Merker. Das Briefing wartet
+  // hoechstens 1,5 s darauf.
+  it('kein Warten auf den Instanzstand, das volle Briefing wie bisher', async () => {
     const redis = new MockRedis();
     await redis.set('cachly:session:last', JSON.stringify({ summary: 'prior work', ts: new Date().toISOString() }));
     await redis.set('cachly:lesson:best:deploy:api', JSON.stringify({
@@ -317,7 +323,7 @@ describe('session_start: ein gefuelltes Brain bleibt unberuehrt', () => {
     expect(text).toContain('📊 **Brain:** 1 lessons');
     expect(text).toContain('deploy:api');
     expect(text).not.toContain(NEUES_BRAIN);
-    expect(api.mock.calls.map((c) => String(c[0]))).not.toContain('/api/v1/instances/voll-s1');
+    expect(api.mock.calls.filter((c) => String(c[0]) === '/api/v1/instances/voll-s1')).toHaveLength(1);
     expect(startetLautLetztemBlick('voll-s1')).toBe(false);
   });
 });

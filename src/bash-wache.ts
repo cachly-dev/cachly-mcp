@@ -11,7 +11,7 @@
 //     hoechstens 5 Eintraege, 2 Stunden haltbar). Keine Ausgabe, kein Netz.
 //     Laut Hook-Doku feuert bei einem Bash-Exit ungleich 0 NICHT PostToolUse,
 //     sondern PostToolUseFailure. Ein Abbruch (`is_interrupt`) zaehlt nicht.
-//   • PostToolUse (Erfolg): liegt fuer denselben Befehlskern (vor-compact.ts
+//   • PostToolUse (Erfolg): liegt fuer denselben Befehlskern (protokoll-lesen.ts
 //     befehlsKern) ein Fehlschlag im Puffer, entsteht EIN Lernvorschlag fuer
 //     POST /learn: was scheiterte, welche Dateien dazwischen geaendert wurden
 //     (aus dem Protokollende), was danach lief. Alles geht vorher durch
@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { schwaerzeFelder } from './geheimnis-filter.js';
 import { befehlLiestNur } from './lern-rueckfrage.js';
-import { befehlsKern, bloecke, eintraegeAus, fehlerZeile, leseSchwanz, relativ, schreibPfad } from './vor-compact.js';
+import { befehlsKern, bloecke, eintraegeAus, fehlerZeile, leseSchwanz, relativ, schreibPfad } from './protokoll-lesen.js';
 
 /** Hoechstens so viele offene Fehlschlaege je Sitzung. */
 export const WACHE_PLAETZE = 5;

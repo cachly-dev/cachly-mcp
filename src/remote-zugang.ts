@@ -41,6 +41,12 @@ export interface MandantKontext {
   readonly instanzId: string;
   /** Inhaber (sub) einer OAuth-Anmeldung; bei cky_-Schluesseln undefined. */
   readonly sub?: string;
+  /**
+   * Das Projekt des Aufrufers aus X-Cachly-Project-Id/-Name (leseProjektKopf). Der lokale Server schickt es mit,
+   * wenn er einen Aufruf hierher weiterreicht. Es entscheidet nur, welche Lektionen ausgeblendet und wie neue
+   * gestempelt werden (server-bereich.ts), nie ueber einen Zugang.
+   */
+  readonly projekt?: { readonly id: string; readonly name: string };
 }
 
 const speicher = new AsyncLocalStorage<MandantKontext>();
@@ -130,6 +136,13 @@ export function leseBearer(kopf: string | string[] | undefined, opt?: { ausstell
     return { art: 'jwt', token: m[1] };
   }
   return { art: 'abgelehnt', grund: 'form' };
+}
+
+/** Kennung und Repo-Name aus den Kopfzeilen; undefined, wenn eines fehlt oder die Form nicht stimmt. */
+export function leseProjektKopf(koepfe: Record<string, string | string[] | undefined>): { id: string; name: string } | undefined {
+  const [id, name] = [koepfe['x-cachly-project-id'], koepfe['x-cachly-project-name']];
+  return typeof id === 'string' && /^p_[0-9a-f]{16}$/.test(id) && typeof name === 'string' && /^[A-Za-z0-9._-]{1,60}$/.test(name)
+    ? { id, name } : undefined;
 }
 
 export type InstanzKopf =

@@ -1,34 +1,18 @@
 /**
- * Arbeitsstand vor dem Verdichten (vor-compact.ts) und Bash-Wache (bash-wache.ts).
- *
- * Geprueft wird ohne Netz: was aus dem Protokollende gelesen wird, dass jedes
- * Geheimnis geschwaerzt ist, bevor es auf die Platte geht, dass die Sicherung
- * genau einmal zurueckkommt, und dass nur "rot, dann gruen" desselben Befehls
- * eine Lektion ergibt. Die Laeufe mit dem echten Buendel stehen in plugin-hooks.test.ts.
+ * PreCompact (vor-compact.ts), die Bausteine zum Lesen des Protokolls (protokoll-lesen.ts) und die
+ * Bash-Wache (bash-wache.ts). Ohne Netz: Jedes Geheimnis ist geschwaerzt, bevor es auf die Platte oder ins Netz
+ * geht, und nur "rot, dann gruen" desselben Befehls ergibt eine Lektion. Was aus dem Protokoll herausgelesen wird,
+ * steht in merkzettel.test.ts, der Block nach dem Verdichten in anker.test.ts, die Laeufe mit dem echten Buendel
+ * in plugin-hooks.test.ts.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  arbeitsstandAus,
-  befehlsKern,
-  fehlerZeile,
-  holeSicherung,
-  leseSchwanz,
-  schreibeSicherung,
-  vorCompactSichern,
-  wiederherstellungsText,
-  arbeitsstandText,
-  istLeer,
-  FREMDE_SITZUNG_MS,
-  KONTEXT_ZEICHEN,
-  MAX_REGELN,
-  MENSCH_NACHRICHTEN,
-  SICHERUNG_HALTBAR_MS,
-  type Sicherung,
-} from '../vor-compact.js';
+import { befehlsKern, fehlerZeile, leseSchwanz } from '../protokoll-lesen.js';
+import { vorCompactSichern } from '../vor-compact.js';
+import { leseZettel } from '../merkzettel.js';
 import { bashErfolg, bashFehlschlag, bashWache, WACHE_HALTBAR_MS } from '../bash-wache.js';
 
 // Ein unechtes Token in der Form eines GitHub-Tokens: der Filter muss es schwaerzen.
@@ -84,34 +68,6 @@ describe('befehlsKern und fehlerZeile', () => {
   });
 });
 
-describe('arbeitsstandAus', () => {
-  it('Dateien, offene Fehler, Auftrag und Vorgaben; der behobene Fehler und die Sidechain fehlen', () => {
-    const s = arbeitsstandAus(protokoll(), { cwd: '/repo', anweisungen: 'Fokus auf den Hook' });
-    expect(s.dateien).toEqual(['sdk/mcp/src/bash-wache.ts', 'sdk/mcp/src/vor-compact.ts']);
-    // npm test lief danach gruen: nur tsc bleibt offen.
-    expect(s.fehler).toHaveLength(1);
-    expect(s.fehler[0].befehl).toContain('npx tsc --noEmit');
-    expect(s.fehler[0].meldung).toContain('TS2304');
-    expect(s.auftrag).toContain('Bau den PreCompact-Hook');
-    expect(s.vorgaben[0]).toBe('/compact: Fokus auf den Hook');
-    expect(s.vorgaben.some((v) => v.includes('Niemals force-push'))).toBe(true);
-    // Die Systemerinnerung ist keine Nachricht des Menschen.
-    expect(JSON.stringify(s)).not.toContain('nie das hier uebernehmen');
-    expect(JSON.stringify(s)).not.toContain('geheim-sidechain');
-  });
-
-  it('jedes Geheimnis ist geschwaerzt, bevor es die Funktion verlaesst', () => {
-    const s = arbeitsstandAus(protokoll(), { cwd: '/repo' });
-    expect(JSON.stringify(s)).not.toContain(TOKEN);
-    expect(s.auftrag).toContain('[GESCHWAERZT]');
-  });
-
-  it('leeres oder unlesbares Protokoll: leerer Stand, kein Wurf', () => {
-    const s = arbeitsstandAus(['', 'kein json', '{"type":"summary"}']);
-    expect(s).toEqual({ auftrag: '', dateien: [], fehler: [], vorgaben: [], regeln: [] });
-  });
-});
-
 describe('leseSchwanz', () => {
   it('liest nur das Ende und verwirft die abgeschnittene erste Zeile', () => {
     const datei = join(heim, 'p.jsonl');
@@ -121,160 +77,58 @@ describe('leseSchwanz', () => {
   });
 });
 
-describe('Sicherung: ablegen und einmal zurueckholen', () => {
-  const sicherung = (ts: number, sitzung = 's1'): Sicherung => ({
-    v: 1, ts, sitzung, ausloeser: 'manual', auftrag: 'weiter', dateien: ['a.ts'], fehler: [], vorgaben: [], regeln: [],
-  });
-
-  it('gleiche Sitzung: genau einmal, danach weg', () => {
-    expect(schreibeSicherung(heim, '/repo', sicherung(1000))).toBe(true);
-    expect(holeSicherung(heim, '/repo', 's1', 2000)?.dateien).toEqual(['a.ts']);
-    expect(holeSicherung(heim, '/repo', 's1', 2000)).toBeNull();
-  });
-
-  it('anderes Projekt: nichts', () => {
-    schreibeSicherung(heim, '/repo', sicherung(1000));
-    expect(holeSicherung(heim, '/anderes', 's1', 2000)).toBeNull();
-  });
-
-  it('fremde Sitzung nur, solange die Sicherung jung ist; zu alt: nie', () => {
-    schreibeSicherung(heim, '/repo', sicherung(0));
-    expect(holeSicherung(heim, '/repo', 's2', FREMDE_SITZUNG_MS + 1)).toBeNull();
-    expect(holeSicherung(heim, '/repo', 's1', FREMDE_SITZUNG_MS + 1)).not.toBeNull();
-    schreibeSicherung(heim, '/repo', sicherung(0));
-    expect(holeSicherung(heim, '/repo', 's1', SICHERUNG_HALTBAR_MS + 1)).toBeNull();
-  });
-
-  it('vorCompactSichern: lokal ohne Schluessel, Text fuer die Zusammenfassung, nichts im Klartext', async () => {
+describe('vorCompactSichern', () => {
+  const lauf = (mehr: Partial<Parameters<typeof vorCompactSichern>[0]> = {}, payload: object = {}) => {
     const datei = join(heim, 't.jsonl');
-    writeFileSync(datei, protokoll().join('\n'));
-    const aus = await vorCompactSichern({
-      payload: { session_id: 's1', transcript_path: datei, cwd: '/repo', trigger: 'auto', custom_instructions: null },
-      heim,
-      projekt: '/repo',
-    });
-    expect(aus).toContain('Keep these facts in the summary');
-    expect(aus).toContain('sdk/mcp/src/bash-wache.ts');
-    const ordner = join(heim, '.cachly', 'vor-compact');
-    const roh = readFileSync(join(ordner, readdirSync(ordner)[0]), 'utf-8');
+    writeFileSync(datei, `${protokoll().join('\n')}\n`);
+    return vorCompactSichern({ payload: { session_id: 's1', transcript_path: datei, cwd: '/repo', trigger: 'auto', custom_instructions: null, ...payload }, heim, projekt: '/repo', ...mehr });
+  };
+
+  it('ohne Schluessel: der Zettel liegt lokal, der Hinweis fuer die Zusammenfassung nennt Regel, offenen Fehler und Ziel', async () => {
+    const aus = await lauf();
+    expect(aus).toMatch(/^Keep these facts in the summary \(cachly\)\. Leave out what is listed as no longer valid:/);
+    expect(aus).toContain('Niemals force-push, keine langen Striche.');
+    expect(aus).toContain('npx tsc --noEmit');
+    expect(aus, 'npm test lief danach gruen').not.toContain('npm test');
+    expect(aus).toContain('Goal: Bau den PreCompact-Hook.');
+    expect(aus).not.toMatch(/uebernehmen|geheim-sidechain/);
+    const ordner = join(heim, '.cachly', 'sitzungen');
+    const roh = readFileSync(join(ordner, readdirSync(ordner)[0]!), 'utf-8');
     expect(roh).not.toContain(TOKEN);
-    const s = holeSicherung(heim, '/repo', 's1')!;
-    expect(s.ausloeser).toBe('auto');
-    expect(wiederherstellungsText(s)).toMatch(/^\[cachly\] In-flight work saved right before compaction \(auto\)/);
+    expect(leseZettel(heim, '/repo', 's1').vorgaben).toEqual(['Niemals force-push, keine langen Striche.']);
+    expect(leseZettel(heim, '/repo', 's2').vorgaben, 'eine andere Sitzung bekommt nichts').toEqual([]);
   });
 
-  it('vorCompactSichern: Server haengt, die Frist von 1 s haelt; Protokoll fehlt: kein Wurf', async () => {
-    const haengt = (() => new Promise(() => {})) as unknown as typeof fetch;
+  it('mit Schluessel geht derselbe Text an /context, ohne ein Geheimnis im Klartext', async () => {
+    const gesendet: Array<{ url: string; body: { key: string; content: string } }> = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => { gesendet.push({ url, body: JSON.parse(String(init?.body)) }); return new Response('{}'); }) as unknown as typeof fetch;
+    const aus = await lauf({ cfg: { apiUrl: 'http://127.0.0.1:9', jwt: 'k', instanceId: 'i' }, fetchFn }, { custom_instructions: `Fokus auf den Hook, token: ${TOKEN}` });
+    expect(gesendet).toHaveLength(1);
+    expect(gesendet[0]!.url).toBe('http://127.0.0.1:9/api/v1/instances/i/context');
+    expect(gesendet[0]!.body.key).toBe('vor-compact_s1');
+    expect(gesendet[0]!.body.content).toContain('/compact: Fokus auf den Hook');
+    expect(aus).toContain(gesendet[0]!.body.content);
+    expect(JSON.stringify(gesendet)).not.toContain(TOKEN);
+  });
+
+  it('haengt der Server, haelt die Frist von 1 s; fehlt das Protokoll, gilt die Anweisung an /compact', async () => {
     const start = Date.now();
     const aus = await Promise.race([
       vorCompactSichern({
         payload: { session_id: 's1', transcript_path: join(heim, 'fehlt.jsonl'), custom_instructions: 'nur das' },
-        heim,
-        projekt: '/repo',
-        cfg: { apiUrl: 'http://127.0.0.1:9', jwt: 'k', instanceId: 'i' },
-        fetchFn: (url, init) => Promise.race([haengt(url, init), new Promise((_, nein) => init?.signal?.addEventListener('abort', () => nein(new Error('abort'))))]) as Promise<Response>,
+        heim, projekt: '/repo', cfg: { apiUrl: 'http://127.0.0.1:9', jwt: 'k', instanceId: 'i' },
+        fetchFn: ((_url, init) => new Promise((_, nein) => { init?.signal?.addEventListener('abort', () => nein(new Error('abort'))); })) as typeof fetch,
       }),
       new Promise<string>((r) => setTimeout(() => r('ZU-SPAET'), 2500)),
     ]);
     expect(aus).toContain('/compact: nur das');
     expect(Date.now() - start).toBeLessThan(2000);
   });
-});
 
-describe('Korrekturen und Dauerregeln des Menschen werden vor dem Verdichten mitgesichert (17.12.2026)', () => {
-  const KORREKTUR_ALT = 'Nutze immer pnpm statt npm.';
-  const fueller = (n: number) => Array.from({ length: n }, (_, i) => mensch(`Bitte pruefe Schritt ${i} des Plans und sag mir, was noch fehlt.`));
-
-  it('eine Regel, die weiter als die letzten ' + MENSCH_NACHRICHTEN + ' Nachrichten zurueckliegt, bleibt erhalten', () => {
-    const zeilen = [mensch(KORREKTUR_ALT), ...fueller(MENSCH_NACHRICHTEN + 6), werkzeug('t1', 'Edit', { file_path: '/repo/a.ts' }), ergebnis('t1', 'ok')];
-    const s = arbeitsstandAus(zeilen, { cwd: '/repo' });
-    expect(s.regeln).toEqual([KORREKTUR_ALT]);
-    // Die alte Vorgaben-Suche (nur die letzten Nachrichten) haette sie verloren: das ist die Luecke.
-    expect(s.vorgaben.some((v) => v.includes('pnpm'))).toBe(false);
-  });
-
-  it('englische und deutsche Korrekturen, alte zuerst; Fragen und Werkzeugergebnisse zaehlen nicht', () => {
-    const zeilen = [
-      mensch('Mach das nie wieder!'),
-      mensch('Should I always use async/await?'),
-      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Never do that again, noted.' }] } }),
-      ergebnis('t9', 'Never do that again.'),
-      mensch('You did it again. Stop using var, always use const.'),
-    ];
-    const s = arbeitsstandAus(zeilen);
-    expect(s.regeln).toEqual(['Mach das nie wieder!', 'You did it again.', 'Stop using var, always use const.']);
-  });
-
-  it('normale Gespraeche liefern keine Regeln', () => {
-    const s = arbeitsstandAus([mensch('Wie funktioniert der Hook?'), mensch('Erkläre mir, warum der Test schon wieder fehlschlägt.'), mensch('Schreibe einen Test fuer die Funktion.')]);
-    expect(s.regeln).toEqual([]);
-  });
-
-  it('hoechstens ' + MAX_REGELN + ': die neuesten bleiben, in zeitlicher Reihenfolge', () => {
-    const zeilen = Array.from({ length: MAX_REGELN + 3 }, (_, i) => mensch(`Nutze immer Werkzeug${i} statt Werkzeug${i + 100}.`));
-    const s = arbeitsstandAus(zeilen);
-    expect(s.regeln).toHaveLength(MAX_REGELN);
-    expect(s.regeln[0]).toContain('Werkzeug3 ');
-    expect(s.regeln[MAX_REGELN - 1]).toContain(`Werkzeug${MAX_REGELN + 2} `);
-  });
-
-  it('ein Geheimnis in der Regel ist geschwaerzt, bevor es die Funktion verlaesst', () => {
-    const s = arbeitsstandAus([mensch(`Nutze immer diesen Schluessel ${TOKEN} fuer den Zugriff.`)]);
-    expect(s.regeln).toHaveLength(1);
-    expect(JSON.stringify(s)).not.toContain(TOKEN);
-    expect(s.regeln[0]).toContain('[GESCHWAERZT]');
-  });
-
-  it('dieselbe Regel steht im Text nicht zusaetzlich unter den Vorgaben', () => {
-    const s = arbeitsstandAus([mensch('Niemals force-push. Bitte nur kleine Commits machen.')]);
-    expect(s.regeln).toEqual(['Niemals force-push.']);
-    const text = arbeitsstandText(s);
-    const vorgabenTeil = text.slice(text.indexOf('User constraints and decisions'));
-    expect(vorgabenTeil).not.toContain('force-push'); // schon unter den Regeln
-    expect(vorgabenTeil).toContain('Bitte nur kleine Commits machen.'); // die uebrige Vorgabe bleibt
-  });
-
-  it('die Regeln stehen ganz vorn im Text und ueberleben das Kuerzen auf ' + 'KONTEXT_ZEICHEN', () => {
-    const lang = 'x'.repeat(200);
-    const s = arbeitsstandAus([
-      mensch('Mach das nie wieder!'),
-      mensch(`Auftrag: ${lang}`),
-      ...Array.from({ length: 8 }, (_, i) => werkzeug(`w${i}`, 'Edit', { file_path: `/repo/${'d'.repeat(120)}${i}.ts` })),
-    ]);
-    const text = arbeitsstandText(s);
-    expect(text.length).toBeLessThanOrEqual(KONTEXT_ZEICHEN);
-    expect(text.startsWith('User corrections and standing rules from this session')).toBe(true);
-    expect(text).toContain('- Mach das nie wieder!');
-    expect(text).toContain('learn_from_attempts(topic="rule:<keyword>"');
-  });
-
-  it('nur eine Regel, sonst nichts: der Stand ist nicht leer', () => {
-    expect(istLeer({ auftrag: '', dateien: [], fehler: [], vorgaben: [], regeln: ['Mach das nie wieder!'] })).toBe(false);
-    expect(istLeer({ auftrag: '', dateien: [], fehler: [], vorgaben: [], regeln: [] })).toBe(true);
-  });
-
-  it('eine Sicherung aus der Zeit vor diesem Feld kommt mit leeren Regeln zurueck', () => {
-    schreibeSicherung(heim, '/repo', { v: 1, ts: 1000, sitzung: 's1', ausloeser: 'manual', auftrag: 'weiter', dateien: [], fehler: [], vorgaben: ['x'] } as unknown as Sicherung);
-    const s = holeSicherung(heim, '/repo', 's1', 2000)!;
-    expect(s.regeln).toEqual([]);
-    expect(() => wiederherstellungsText(s)).not.toThrow();
-  });
-
-  it('vorCompactSichern: die Regel steht im Hinweis fuer die Zusammenfassung, lokal und im /context-Eintrag', async () => {
-    const datei = join(heim, 'regel.jsonl');
-    writeFileSync(datei, [mensch(KORREKTUR_ALT), ...fueller(10)].join('\n'));
-    const gesendet: string[] = [];
-    const fetchFn = (async (_u: string, init?: RequestInit) => { gesendet.push(String(init?.body)); return new Response('{}', { status: 200 }); }) as unknown as typeof fetch;
-    const hinweis = await vorCompactSichern({
-      payload: { session_id: 's1', transcript_path: datei, cwd: '/repo', trigger: 'manual' },
-      heim, projekt: '/repo', cfg: { apiUrl: 'http://127.0.0.1:9', jwt: 'k', instanceId: 'i' }, fetchFn,
-    });
-    expect(hinweis).toContain('Keep these facts in the summary');
-    expect(hinweis).toContain(KORREKTUR_ALT);
-    expect(JSON.parse(gesendet[0]!).content).toContain(KORREKTUR_ALT);
-    const s = holeSicherung(heim, '/repo', 's1')!;
-    expect(s.regeln).toEqual([KORREKTUR_ALT]);
-    expect(wiederherstellungsText(s)).toContain(KORREKTUR_ALT);
+  it('nichts zu sichern: keine Ausgabe, kein Aufruf', async () => {
+    let rufe = 0;
+    const aus = await vorCompactSichern({ payload: { session_id: 's9' }, heim, projekt: '/repo', cfg: { apiUrl: 'x', jwt: 'k', instanceId: 'i' }, fetchFn: (async () => { rufe++; return new Response('{}'); }) as unknown as typeof fetch });
+    expect([aus, rufe]).toEqual(['', 0]);
   });
 });
 

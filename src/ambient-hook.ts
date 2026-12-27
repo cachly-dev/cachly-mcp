@@ -32,6 +32,7 @@
 // codex-hook.ts, gemini-hook.ts, grok-hook.ts bilden nur Eingabe und Antwort ab;
 // gerechnet wird hier.
 
+import { basename } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { parseHookPayload, runEinblendung, stopLernanfrage, stopObservation } from './ambient-cli.js';
@@ -85,12 +86,16 @@ import {
   type AntigravityNutzlast,
 } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok-hook.js';
-import { holeSicherung, vorCompactSichern, wiederherstellungsText } from './vor-compact.js';
+import { vorCompactSichern } from './vor-compact.js';
+import { ANKER_ALLE_EINGABEN, baueAnker, type Anker } from './anker.js';
+import { hookOrt, leseZettel, nimmEingabe, nimmProtokoll, raeumeZettel, schreibeZettel } from './merkzettel.js';
+import { abgeschaltet } from './schalter.js';
 import { loeseInstanzRechtzeitig } from './hook-instanz.js';
 import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
 import { selbstbewertungOrdner, selbstbewertungEinstellungen, selbstbewertungVerarbeite } from './selbstbewertung.js';
 import { guardrailHook } from './plugins/guardrails/hook.js';
 import { holeWissensVorrat, raeumeWissensVorraete } from './wissenssuche.js';
+import { meldeKopf } from './melde-weg.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -161,6 +166,8 @@ async function cursorLauf(a: HookAufruf, payload: CursorNutzlast | null): Promis
     if (cursorEreignis(payload, a.args) !== 'sessionStart' || cursorHatHook(a.umfeld)) return '';
   }
   const plugin = a.args.filter((x) => x === '--plugin');
+  // Mehrere Projekte in einem Fenster: alle gehoeren dazu (projekt-bereich.ts).
+  if (payload?.workspace_roots?.[1]) a.umfeld.env.CACHLY_PROJEKT_AUCH ??= payload.workspace_roots.map((o) => basename(o)).join();
   return cursorHookAntwort({
     payload,
     args: a.args,
@@ -256,9 +263,10 @@ async function legeKontoAn(a: HookAufruf): Promise<{ apiKey: string; instanzId?:
   return { apiKey: ergebnis.test.apiKey, instanzId: ergebnis.test.instanzId, hinweis: sofortTestHinweis(ergebnis.test) };
 }
 
-/** Haengt den Hinweis VOR den Inhalt der SessionStart-Antwort (oder macht ihn zur Antwort). */
+/** Haengt den Hinweis VOR den Inhalt der SessionStart-Antwort (oder macht ihn zur Antwort). Leer = unveraendert. */
 function mitHinweis(ausgabe: string, hinweis: string): string {
   const kopf = hinweis.replace(/^\s+/, '');
+  if (!kopf) return ausgabe;
   if (!ausgabe) return hookAusgabe('SessionStart', kopf);
   try {
     const j = JSON.parse(ausgabe) as { hookSpecificOutput?: { additionalContext?: unknown } };
@@ -338,11 +346,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       if (!jwtB || !instB) return '';
       await (a.fetchFn ?? fetch)(`${a.apiUrl}/api/v1/instances/${instB}/learn`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${jwtB}`,
-          ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
-        },
+        headers: { ...meldeKopf(jwtB), ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)) },
         body: JSON.stringify(lern),
         signal: AbortSignal.timeout(WACHE_ABRUF_MS),
       }).catch(() => undefined);
@@ -361,16 +365,12 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
         projekt: a.umfeld.projekt,
         cfg: jwtC && instC ? { apiUrl: a.apiUrl, jwt: jwtC, instanceId: instC } : null,
         kopf: projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
+        env: a.umfeld.env,
         fetchFn: a.fetchFn,
       });
     }
 
-    // Nach dem Verdichten: der gesicherte Arbeitsstand steht vor dem Briefing,
-    // auch ohne Schluessel (er liegt lokal).
-    const nachCompact = ereignis === 'SessionStart' && payload?.source === 'compact' && a.editor === 'claude'
-      ? holeSicherung(a.umfeld.heim, a.umfeld.projekt, payload.session_id ?? '')
-      : null;
-    const sicherungsText = nachCompact ? wiederherstellungsText(nachCompact) : '';
+    const wache = sitzungsWache(a, ereignis, payload);
 
     // Schreibbeleg (07.10.2026): braucht keinen Schluessel, nur das Protokoll
     // des Zugs. Behauptet die Antwort eine Speicherung ohne erfolgreichen
@@ -397,7 +397,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     if (!jwt && ereignis === 'SessionStart' && a.args.includes('--plugin') && !istInstanzKennung(instanceId)) {
       const konto = await legeKontoAn(a);
       if (konto?.anmeldungNoetig) {
-        return hookAusgabe('SessionStart', [sicherungsText, konto.hinweis].filter(Boolean).join('\n\n'));
+        return hookAusgabe('SessionStart', [wache.ohneBrain(), konto.hinweis].filter(Boolean).join('\n\n'));
       }
       if (konto) {
         jwt = konto.apiKey;
@@ -410,7 +410,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     if (jwt && !a.keineInstanzAufloesung) {
       instanceId = await loeseInstanzRechtzeitig({ apiUrl: a.apiUrl, jwt, instanceId, fetchFn: a.fetchFn }, ((a.bis ?? Infinity) - Date.now()) / 2);
     }
-    if (!jwt || !instanceId) return sicherungsText ? hookAusgabe('SessionStart', sicherungsText) : '';
+    if (!jwt || !instanceId) return hookAusgabe(ereignis, wache.ohneBrain());
     const cfg = { apiUrl: a.apiUrl, jwt, instanceId };
 
     // Startmarke fuer die Lern-Rueckfrage ohne Protokoll (lern-rueckfrage.ts):
@@ -445,11 +445,7 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       const lernen = obs
         ? (a.fetchFn ?? fetch)(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/learn`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cfg.jwt}`,
-            ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
-          },
+          headers: { ...meldeKopf(cfg.jwt), ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)) },
           body: JSON.stringify(stopLernanfrage(obs)),
           signal: AbortSignal.timeout(8000),
         }).then((r) => (r && r.ok ? melden('auto_learn_saved') : undefined)).catch(() => undefined)
@@ -476,6 +472,8 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       env: aufgeloesteEnv,
       fetchFn: a.fetchFn,
       bis: a.bis,
+      ort: { ordner: a.umfeld.projekt, heim: a.umfeld.heim, env: a.umfeld.env },
+      anker: wache.anker,
       onInject: (tokens, event) => {
         const entry = { ts: new Date().toISOString(), event, injected: tokens, prevented: 0, instanz: cfg.instanceId };
         void appendLedgerEntry(entry);
@@ -502,11 +500,68 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     }
     // Ohne Bestand auf der Platte kam nichts an. Ein leeres Brain hat einen (leeren) Bestand und schweigt.
     const hinweis = kontoHinweis || (ereignis === 'SessionStart' && !out && !existsSync(bestandPfad(instanceId)) ? NICHT_GELADEN_HINWEIS : '');
-    const antwort = hinweis ? mitHinweis(out, hinweis) : out;
-    return sicherungsText ? mitHinweis(antwort, sicherungsText) : antwort;
+    wache.fertig(!!out && ereignis === 'SessionStart');
+    // Kam der Server nicht rechtzeitig, steht wenigstens der Merkzettel da: er liegt lokal.
+    return mitHinweis(out, [out || ereignis !== 'SessionStart' ? '' : wache.ohneBrain(), hinweis].filter(Boolean).join('\n\n'));
   } catch {
     return '';
   }
+}
+
+/** Editoren, die ein Verdichten nicht melden. Codex tut es nur laut Doku: dort gilt es, bis das erste Signal kommt. */
+const MELDET_VERDICHTEN = new Set(['claude', 'opencode']);
+
+interface SitzungsWache {
+  /** Baut den Anker, wenn er in diesem Lauf faellig ist; sonst undefined. */
+  anker?: (lektionen: Parameters<typeof baueAnker>[0]) => Anker;
+  /** Der Anker nur aus dem Merkzettel (kein Schluessel, Server antwortet nicht). '' wenn keiner faellig ist. */
+  ohneBrain: () => string;
+  /** Nach der Antwort: `regelnGezeigt`, wenn das Briefing die Regeln enthielt. Schreibt den Zettel. */
+  fertig: (regelnGezeigt: boolean) => void;
+}
+
+/**
+ * Fuehrt den Merkzettel dieser Sitzung (merkzettel.ts) und entscheidet, ob der Anker faellig ist:
+ *   nach dem Verdichten                 SessionStart mit source "compact"
+ *   alle ANKER_ALLE_EINGABEN Eingaben   in Editoren, die ein Verdichten nicht melden
+ * CACHLY_ANKER=0 schaltet beides ab. Wirft nie; ohne Sitzungskennung passiert nichts.
+ */
+function sitzungsWache(a: HookAufruf, ereignis: string, payload: ReturnType<typeof parseHookPayload>): SitzungsWache {
+  const nichts: SitzungsWache = { ohneBrain: () => '', fertig: () => {} };
+  const sitzung = payload?.session_id;
+  if (!payload || !sitzung || !['SessionStart', 'UserPromptSubmit'].includes(ereignis) || abgeschaltet('CACHLY_ANKER', a.umfeld.env)) return nichts;
+  const { heim, projekt } = a.umfeld;
+  const zettel = leseZettel(heim, projekt, sitzung);
+  zettel.wo = hookOrt(a.editor, ermittleProjektIdentitaet(projekt)?.id);
+  let faellig = false;
+  if (ereignis === 'UserPromptSubmit') {
+    nimmEingabe(zettel, String(payload.prompt ?? ''));
+    const meldet = MELDET_VERDICHTEN.has(a.editor ?? '') || (a.editor === 'codex' && zettel.verdichtet > 0);
+    faellig = !meldet && zettel.n - zettel.ankerBei >= ANKER_ALLE_EINGABEN;
+  } else {
+    raeumeZettel(heim);
+    if (payload.source === 'compact') {
+      // Auch ohne PreCompact (aeltere Einrichtung mit `init`): dasselbe Protokoll liegt noch da.
+      if (a.editor === 'claude') nimmProtokoll(zettel, payload.transcript_path, payload.cwd ?? projekt);
+      zettel.verdichtet++;
+      faellig = true;
+    }
+  }
+  const bau = (lektionen: Parameters<typeof baueAnker>[0]) => {
+    const anker = baueAnker(lektionen, zettel);
+    if (anker.text) zettel.ankerBei = zettel.n;
+    return anker;
+  };
+  const schreibe = () => schreibeZettel(heim, projekt, sitzung, zettel);
+  schreibe(); // schon jetzt: endet der Lauf an der Gesamtfrist, fehlt sonst diese Eingabe
+  return {
+    anker: faellig ? bau : undefined,
+    ohneBrain: () => (faellig ? bau([]).text : ''),
+    fertig: (regelnGezeigt) => {
+      if (regelnGezeigt) zettel.ankerBei = zettel.n;
+      if (regelnGezeigt || faellig) schreibe();
+    },
+  };
 }
 
 async function leseStdin(): Promise<string> {

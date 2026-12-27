@@ -207,7 +207,7 @@ export interface AmbientHookPaths {
   /** Ausbau hooks — optional so MVP-era (v1) callers keep working. */
   preToolUse?: string;
   stop?: string;
-  /** Nur das Plugin (buildPluginHooksJson): Arbeitsstand vor dem Verdichten sichern (vor-compact.ts). */
+  /** Plugin und `init`: den Merkzettel vor dem Verdichten fortschreiben (vor-compact.ts). */
   preCompact?: string;
   /** Nur das Plugin: Bash-Wache (bash-wache.ts), Erfolg und Fehlschlag, Matcher BASH_MATCHER. */
   postToolUse?: string;
@@ -235,8 +235,8 @@ const EVENT_TIMEOUTS: Record<string, number> = {
   UserPromptSubmit: 10,
   PreToolUse: 10,
   Stop: 60, // auto-learn may do a real write; Stop is not latency-critical
-  // Plugin only. The hook ends on its own after 1.5 s (PreCompact) and 3 s
-  // (Bash watch, HOOK_FRIST_MS); these are only the outer safety net.
+  // PreCompact ends on its own after 1.5 s, the Bash watch (plugin only) after
+  // 3 s (HOOK_FRIST_MS); these are only the outer safety net.
   PreCompact: 5,
   PostToolUse: 5,
   PostToolUseFailure: 5,
@@ -463,6 +463,9 @@ export async function installAmbientHooks(
     userPromptSubmit: commandFor('UserPromptSubmit'),
     preToolUse: commandFor('PreToolUse'),
     stop: commandFor('Stop'),
+    // Vor dem Verdichten (27.12.2026): bisher nur im Plugin. Dasselbe Skript wie beim Sitzungsstart, das Ereignis
+    // steht in der Nutzlast. So bleibt es bei vier Skripten, und SETTINGS_VORLAGE (VS Code, JetBrains) unveraendert.
+    preCompact: commandFor('SessionStart'),
     // Opt-in: nur wenn CACHLY_PLUGINS=guardrails beim Installieren gesetzt ist (plugins/registry.ts).
     ...((options.guardrails ?? istPluginAktiv('guardrails')) ? { guardrails: true } : {}),
   });

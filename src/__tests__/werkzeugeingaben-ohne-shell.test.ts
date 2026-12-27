@@ -31,6 +31,9 @@ import {
   schluesselFuerSkript,
 } from '../git-ohne-shell.js';
 import { MockRedis } from './redis-mock.js';
+import { mitEigenemHeim } from './test-projekt.js';
+
+mitEigenemHeim();
 
 const INSTANCE = 'test-ohne-shell-instanz';
 const NO_FETCH = (async () => { throw new Error('no fetch'); }) as unknown as Parameters<typeof handleBrainTool>[3];

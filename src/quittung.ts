@@ -23,7 +23,11 @@
  *     Etiketten) und auf eine Zeile gekuerzt.
  */
 
+import type { Anker } from './anker.js';
 import { entschaerfe } from './einblendung-rahmen.js';
+import { darfEingeblendetWerden } from './einblendung-zulassung.js';
+import { regelRang, type KritischeLektion } from './kritische-regeln.js';
+import { summe, zaehlung } from './projekt-bereich.js';
 
 export const QUITTUNG_MARKE = '✓ Cachly Memory';
 
@@ -68,4 +72,36 @@ export function quittungsZeile(lektionen: ReadonlyArray<QuittungsLektion>): stri
   const datum = quittungsDatum(beste.verified_at) || quittungsDatum(beste.ts);
   const mehr = lektionen.length > 1 ? ` +${lektionen.length - 1}` : '';
   return `${QUITTUNG_MARKE} (${datum ? `${datum} · ` : ''}${thema}${mehr})`;
+}
+
+// ── Beim Sitzungsstart und nach dem Verdichten (27.12.2026) ──────────────────
+//
+// Dieselbe Regel wie oben: nur Gezaehltes, nur fuer den Menschen (systemMessage). Das Modell zahlt dafuer
+// kein Token. Was null ist, fehlt.
+
+const mehrzahl = (n: number, eins: string, viele = `${eins}s`): string => `${n} ${n === 1 ? eins : viele}`;
+
+/** "cachly: 3 active rules · 65 lessons · 2 of other projects kept out (fambande 2)", '' bei einem leeren Brain. */
+export function startZeile(hier: readonly KritischeLektion[], woanders: ReadonlyMap<string, readonly unknown[]>): string {
+  const da = hier.filter((l) => darfEingeblendetWerden(l));
+  if (!da.length && !woanders.size) return '';
+  const regeln = da.filter((l) => regelRang(l) === 2).length;
+  return `cachly: ${[
+    regeln && mehrzahl(regeln, 'active rule'),
+    mehrzahl(da.length, 'lesson'),
+    woanders.size && `${summe(woanders)} of other projects kept out (${entschaerfe(zaehlung(woanders))})`,
+  ].filter(Boolean).join(' · ')}`;
+}
+
+/** Was der Anker nach dem Verdichten zurueckgebracht hat. */
+export function ankerZeile({ zahl }: Pick<Anker, 'zahl'>, token: number): string {
+  const teile = [
+    zahl.regeln && mehrzahl(zahl.regeln, 'rule'),
+    zahl.vorgaben && mehrzahl(zahl.vorgaben, 'instruction') + ' of yours',
+    zahl.ziel && 'the goal',
+    zahl.sperren && mehrzahl(zahl.sperren, 'lock'),
+    zahl.offen && mehrzahl(zahl.offen, 'failing command'),
+    zahl.zahlen && mehrzahl(zahl.zahlen, 'fact'),
+  ].filter(Boolean);
+  return `cachly: brought back after compaction: ${teile.join(', ')}${zahl.abgeloest ? `; ${zahl.abgeloest} marked as outdated` : ''} (about ${token} tokens)`;
 }

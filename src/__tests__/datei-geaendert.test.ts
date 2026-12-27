@@ -24,6 +24,9 @@ import {
   zerlegeStatus, type GitAufruf,
 } from '../datei-geaendert.js';
 import { MockRedis } from './redis-mock.js';
+import { mitEigenemHeim } from './test-projekt.js';
+
+mitEigenemHeim();
 
 const LEKTION_TS = '2026-11-01T10:00:00.000Z';
 const VOR = '2026-10-20T10:00:00+00:00';

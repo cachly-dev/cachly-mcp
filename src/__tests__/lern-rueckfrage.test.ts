@@ -218,7 +218,7 @@ describe('Lern-Rueckfrage am Zugende', () => {
  */
 describe('Lern-Rueckfrage: Arbeit per Befehl', () => {
   it('lesende Befehle erkennt sie als lesend', () => {
-    for (const b of ['ls -la', 'cat a.js | grep x', 'cd relay && git status', 'git log --oneline -5', 'rg foo src', 'sed -n 1,20p a.ts', 'wc -l a.txt 2>&1 | tail -5', 'head a.txt > /dev/null', 'echo "a > b"']) {
+    for (const b of ['ls -la', 'cat a.js | grep x', 'cd relay && git status', 'git log --oneline -5', 'rg foo src', 'sed -n 1,20p a.ts', 'wc -l a.txt 2>&1 | tail -5', 'head a.txt > /dev/null', 'echo "a > b"', 'grep -n "a\\|b; c" x.ts | head']) {
       expect(befehlLiestNur(b), b).toBe(true);
     }
   });

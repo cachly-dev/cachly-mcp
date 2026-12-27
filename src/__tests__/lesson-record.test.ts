@@ -16,6 +16,7 @@ import type { Redis } from 'ioredis';
 import { handleBrainTool } from '../handlers/brain.js';
 import { MockRedis } from './redis-mock.js';
 import { IM_MONOREPO } from './im-monorepo.js';
+import { imTestProjekt, mitEigenemHeim } from './test-projekt.js';
 import { REPO_ROOT, loadBrainModule, speicherVon } from './openclaw-brain.js';
 
 interface Vertrag {
@@ -41,6 +42,8 @@ describe('Lektions-Datensatz: MCP-Server und Adapter (docs/spec/lesson-record.js
     it.skip('ausserhalb des Monorepos uebersprungen', () => {});
     return;
   }
+  mitEigenemHeim();
+  imTestProjekt();
   const v = JSON.parse(readFileSync(path.join(REPO_ROOT, 'docs/spec/lesson-record.json'), 'utf8')) as Vertrag;
   const brainModule = loadBrainModule();
   const schluessel = `cachly:lesson:best:${v.mcp_eingabe.topic}`;

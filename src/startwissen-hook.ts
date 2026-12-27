@@ -38,6 +38,7 @@ import { STARTWISSEN_COMMITS, ausschlussGrund, echteGitWurzel, startvorratErlaub
 import { startwissenEingeschaltet, type HookImport } from './konto-anlegen.js';
 import { holeBestand, schreibeVorabBestand, type EinblendConfig } from './einblendung.js';
 import type { EinblendLektion } from './einblendung-kern.js';
+import { meldeKopf } from './melde-weg.js';
 
 /** Unterbefehl des Hook-Buendels fuer den Nebenlauf. */
 export const STARTWISSEN_IMPORT = 'startwissen-import';
@@ -185,7 +186,7 @@ async function sende(u: HookImportUmfeld, anfragen: readonly Lernanfrage[]): Pro
         try {
           const res = await holen(`${u.cfg.apiUrl}/api/v1/instances/${u.cfg.instanceId}/learn`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${u.cfg.jwt}` },
+            headers: meldeKopf(u.cfg.jwt),
             body: JSON.stringify(anfrage),
             signal: AbortSignal.timeout(LERN_FRIST_MS),
           });

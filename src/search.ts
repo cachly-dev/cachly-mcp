@@ -365,25 +365,28 @@ function farsiLightStem(word: string): string {
 }
 
 /**
+ * Endungen mit der Laenge, die ein Wort mindestens UEBERSCHREITEN muss, damit eine abgeschnitten wird. Die erste
+ * passende gewinnt, darum stehen die langen vorn. Bis 27.12.2026 stand jede Endung als eigene Wenn-Zeile da.
+ */
+type Endungen = ReadonlyArray<readonly [number, string]>;
+const endungen = (tafel: Endungen): Endungen => tafel.flatMap(([n, e]) => e.split(' ').map((x) => [n, x] as const));
+function ohneEndung(wort: string, tafel: Endungen): string {
+  const treffer = tafel.find(([n, e]) => wort.length > n && wort.endsWith(e));
+  return treffer ? wort.slice(0, -treffer[1].length) : wort;
+}
+
+/**
  * Hindi light stemmer — strips the most common inflectional suffixes.
  * Handles basic verb forms and oblique plural markers.
  * Avoids over-stemming loanwords (most tech terms in Hindi are English loanwords).
  * Only strips when result is still \u2265 3 chars.
  */
-function hindiLightStem(word: string): string {
-  const result = word;
-  // Infinitive / verb suffixes (longest first to avoid partial match)
-  if (result.endsWith('\u0928\u093e') && result.length > 4) return result.slice(0, -2); // \u0928\u093e (nā) infinitive
-  if (result.endsWith('\u0928\u0947') && result.length > 4) return result.slice(0, -2); // \u0928\u0947 (ne) ergative
-  if (result.endsWith('\u0928\u0940') && result.length > 4) return result.slice(0, -2); // \u0928\u0940 (nī) fem infinitive
-  if (result.endsWith('\u0924\u093e') && result.length > 4) return result.slice(0, -2); // \u0924\u093e (tā) m present participle
-  if (result.endsWith('\u0924\u0940') && result.length > 4) return result.slice(0, -2); // \u0924\u0940 (tī) f present participle
-  if (result.endsWith('\u0915\u0930') && result.length > 4) return result.slice(0, -2); // \u0915\u0930 (kar) conjunctive
-  if (result.endsWith('\u0913\u0902') && result.length > 4) return result.slice(0, -2); // \u0913\u0902 (oṃ) oblique plural
-  if (result.endsWith('\u0907\u092f\u093e\u0902') && result.length > 5) return result.slice(0, -4); // \u0907\u092f\u093e\u0902 (iyāṃ) f plural
-  if (result.endsWith('\u0940\u092f\u093e\u0902') && result.length > 5) return result.slice(0, -4); // \u0940\u092f\u093e\u0102 (īyāṃ)
-  return result;
-}
+// ना ने नी ता ती कर ओं, इयां ईयां
+const HINDI_ENDUNGEN = endungen([
+  [4, '\u0928\u093e \u0928\u0947 \u0928\u0940 \u0924\u093e \u0924\u0940 \u0915\u0930 \u0913\u0902'],
+  [5, '\u0907\u092f\u093e\u0902 \u0940\u092f\u093e\u0902'],
+]);
+const hindiLightStem = (word: string): string => ohneEndung(word, HINDI_ENDUNGEN);
 
 /**
  * Russian light stemmer — strips common inflectional suffixes.
@@ -396,38 +399,13 @@ function hindiLightStem(word: string): string {
  *  установить → установ  (infinitive)
  *  настройки → настройк  (genitive plural)
  */
-function russianLightStem(word: string): string {
-  const w = word;
-  // Longest first to avoid partial stripping
-  // Verb infinitives / gerunds
-  if (w.endsWith('ывание') && w.length > 7) return w.slice(0, -6);
-  if (w.endsWith('ивание') && w.length > 7) return w.slice(0, -6);
-  if (w.endsWith('ование') && w.length > 7) return w.slice(0, -6);
-  if (w.endsWith('вание')  && w.length > 6) return w.slice(0, -5);
-  if (w.endsWith('ение')   && w.length > 5) return w.slice(0, -4);
-  if (w.endsWith('ание')   && w.length > 5) return w.slice(0, -4);
-  if (w.endsWith('ить')    && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('ать')    && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('еть')    && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('уть')    && w.length > 4) return w.slice(0, -3);
-  // Noun plural/genitive
-  if (w.endsWith('ки')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ги')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ов')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ев')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ей')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ий')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ый')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ая')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ое')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ую')     && w.length > 4) return w.slice(0, -2);
-  // Verb present tense
-  if (w.endsWith('ет')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ют')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ут')     && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ят')     && w.length > 4) return w.slice(0, -2);
-  return w;
-}
+const RUSSIAN_ENDUNGEN = endungen([
+  [7, 'ывание ивание ование'],
+  [6, 'вание'],
+  [5, 'ение ание'],
+  [4, 'ить ать еть уть ки ги ов ев ей ий ый ая ое ую ет ют ут ят'],
+]);
+const russianLightStem = (word: string): string => ohneEndung(word, RUSSIAN_ENDUNGEN);
 
 /**
  * Turkish light stemmer — strips common agglutinative suffixes.
@@ -439,43 +417,13 @@ function russianLightStem(word: string): string {
  *  dağıtımı → dağıtım  (-ı/-i/-u/-ü accusative)
  *  yüklemek → yükle  (-mek/-mak infinitive)
  */
-function turkishLightStem(word: string): string {
-  const w = word;
-  // Suffixes longest-first
-  if (w.endsWith('lardaki') && w.length > 7) return w.slice(0, -7);
-  if (w.endsWith('lerdeki') && w.length > 7) return w.slice(0, -7);
-  if (w.endsWith('ların')   && w.length > 6) return w.slice(0, -5);
-  if (w.endsWith('lerin')   && w.length > 6) return w.slice(0, -5);
-  if (w.endsWith('larda')   && w.length > 6) return w.slice(0, -5);
-  if (w.endsWith('lerde')   && w.length > 6) return w.slice(0, -5);
-  if (w.endsWith('ları')    && w.length > 5) return w.slice(0, -4);
-  if (w.endsWith('leri')    && w.length > 5) return w.slice(0, -4);
-  if (w.endsWith('mek')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('mak')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('ler')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('lar')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('nın')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('nin')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('nun')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('nün')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('da')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('de')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ta')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('te')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('dan')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('den')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('tan')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('ten')     && w.length > 4) return w.slice(0, -3);
-  if (w.endsWith('ın')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('in')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('un')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ün')      && w.length > 4) return w.slice(0, -2);
-  if (w.endsWith('ı')       && w.length > 4) return w.slice(0, -1);
-  if (w.endsWith('i')       && w.length > 4) return w.slice(0, -1);
-  if (w.endsWith('u')       && w.length > 4) return w.slice(0, -1);
-  if (w.endsWith('ü')       && w.length > 4) return w.slice(0, -1);
-  return w;
-}
+const TURKISH_ENDUNGEN = endungen([
+  [7, 'lardaki lerdeki'],
+  [6, 'ların lerin larda lerde'],
+  [5, 'ları leri'],
+  [4, 'mek mak ler lar nın nin nun nün da de ta te dan den tan ten ın in un ün ı i u ü'],
+]);
+const turkishLightStem = (word: string): string => ohneEndung(word, TURKISH_ENDUNGEN);
 
 /**
  * Bengali (Bangla) light stemmer — strips common verbal and nominal suffixes.
@@ -487,27 +435,21 @@ function turkishLightStem(word: string): string {
  *  সার্ভারগুলো → সার্ভার  (-গুলো plural)
  *  সমস্যাটি → সমস্যা  (-টি singular marker)
  */
-function bengaliLightStem(word: string): string {
-  const w = word;
-  // Plural / collective markers (longest first)
-  if (w.endsWith('\u0997\u09c1\u09b2\u09cb') && w.length > 5) return w.slice(0, -4); // গুলো (-gulo plural)
-  if (w.endsWith('\u0997\u09c1\u09b2\u09bf') && w.length > 5) return w.slice(0, -4); // গুলি (-guli plural)
-  if (w.endsWith('\u09a6\u09c7\u09b0') && w.length > 4) return w.slice(0, -3); // দের (genitive plural)
-  if (w.endsWith('\u09a6\u09bf\u0997\u09c7') && w.length > 5) return w.slice(0, -4); // দিগে
-  // Definiteness / case markers
-  if (w.endsWith('\u099f\u09bf') && w.length > 3) return w.slice(0, -2); // টি (singular definite)
-  if (w.endsWith('\u099f\u09be') && w.length > 3) return w.slice(0, -2); // টা (singular definite)
-  if (w.endsWith('\u0996\u09be\u09a8\u09be') && w.length > 5) return w.slice(0, -4); // খানা
-  // Verbal suffixes
-  if (w.endsWith('\u099b\u09c7') && w.length > 3) return w.slice(0, -2); // ছে (progressive)
-  if (w.endsWith('\u099b\u09bf\u09b2') && w.length > 4) return w.slice(0, -3); // ছিল (past progressive)
-  if (w.endsWith('\u09af\u09be\u09ac\u09c7') && w.length > 5) return w.slice(0, -4); // যাবে (future)
-  if (w.endsWith('\u0995\u09b0\u09be') && w.length > 4) return w.slice(0, -3); // করা (infinitive)
-  if (w.endsWith('\u0995\u09b0\u09c7') && w.length > 4) return w.slice(0, -3); // করে (present)
-  if (w.endsWith('\u09b9\u09df') && w.length > 3) return w.slice(0, -2); // হয় (is/becomes)
-  if (w.endsWith('\u09b9\u09ac\u09c7') && w.length > 4) return w.slice(0, -3); // হবে (will be)
-  return w;
-}
+// Mehrzahl গুলো গুলি, দের দিগে; Artikel টি টা খানা; Verben ছে ছিল যাবে করা করে হয় হবে
+const BENGALI_ENDUNGEN = endungen([
+  [5, '\u0997\u09c1\u09b2\u09cb \u0997\u09c1\u09b2\u09bf'],
+  [4, '\u09a6\u09c7\u09b0'],
+  [5, '\u09a6\u09bf\u0997\u09c7'],
+  [3, '\u099f\u09bf \u099f\u09be'],
+  [5, '\u0996\u09be\u09a8\u09be'],
+  [3, '\u099b\u09c7'],
+  [4, '\u099b\u09bf\u09b2'],
+  [5, '\u09af\u09be\u09ac\u09c7'],
+  [4, '\u0995\u09b0\u09be \u0995\u09b0\u09c7'],
+  [3, '\u09b9\u09df'],
+  [4, '\u09b9\u09ac\u09c7'],
+]);
+const bengaliLightStem = (word: string): string => ohneEndung(word, BENGALI_ENDUNGEN);
 
 /**
  * Pre-process text BEFORE tokenization to split code identifiers.

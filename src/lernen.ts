@@ -61,6 +61,7 @@ import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { letzterZug, type LetzterZug } from './schreibbeleg.js';
+import { meldeKopf } from './melde-weg.js';
 
 /** Zugang zur API — dieselbe Form wie EinblendConfig in einblendung.ts. */
 export interface LernZugang {
@@ -547,7 +548,7 @@ async function sende(
   try {
     const r = await fetchFn(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/einblendungen`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.jwt}` },
+      headers: meldeKopf(cfg.jwt),
       body: JSON.stringify({ entscheidungen: saetze.map((s) => fuerServer(cfg.instanceId, s)) }),
       signal: AbortSignal.timeout(zeitlimitMs),
     });

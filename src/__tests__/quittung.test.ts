@@ -179,14 +179,15 @@ describe('Hook-Weg: runEinblendung', () => {
     expect(aus).toBe('');
   });
 
-  it('das SessionStart-Briefing bekommt keine Quittung (es ist kein Treffer auf eine Frage)', async () => {
+  it('das SessionStart-Briefing bekommt keine Quittung, sondern die Startzeile: gezaehlt, nur fuer den Menschen', async () => {
     const aus = await runEinblendung(
       JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd: '/repo' }),
       { cfg: cfg('sitzung'), fetchFn: netz(BESTAND), protokoll: false },
     );
     const j = JSON.parse(aus);
     expect(j.hookSpecificOutput.additionalContext).toContain(RICHTIG);
-    expect('systemMessage' in j).toBe(false);
+    expect(j.systemMessage).toBe(`cachly: 1 lesson`);
+    expect(j.hookSpecificOutput.additionalContext).not.toContain(j.systemMessage);
   });
 });
 

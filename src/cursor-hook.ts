@@ -115,14 +115,16 @@ export function claudeNutzlast(e: 'sessionStart' | 'beforeSubmitPrompt', p: Curs
 }
 
 /** Der Einblendetext aus der Claude-Antwort (`hookSpecificOutput.additionalContext`) oder ''. */
-export function kontextAus(claudeAusgabe: string): string {
-  if (!claudeAusgabe) return '';
+export const kontextAus = (claudeAusgabe: string): string => antwortTeile(claudeAusgabe).kontext;
+
+/** Dazu die Zeile fuer den Menschen (`systemMessage`), wo ein Editor sie zeigt (gemini-hook.ts). */
+export function antwortTeile(claudeAusgabe: string): { kontext: string; mensch: string } {
   try {
-    const k = (JSON.parse(claudeAusgabe) as { hookSpecificOutput?: { additionalContext?: unknown } })
-      ?.hookSpecificOutput?.additionalContext;
-    return typeof k === 'string' ? k : '';
+    const j = JSON.parse(claudeAusgabe || '{}') as { systemMessage?: unknown; hookSpecificOutput?: { additionalContext?: unknown } };
+    const text = (x: unknown) => (typeof x === 'string' ? x : '');
+    return { kontext: text(j?.hookSpecificOutput?.additionalContext), mensch: text(j?.systemMessage) };
   } catch {
-    return '';
+    return { kontext: '', mensch: '' };
   }
 }
 
@@ -156,8 +158,15 @@ interface Ablage {
   at: number;
 }
 
-/** Legt die Einblendung fuer diese Generation ab. Leerer Text loescht eine alte Ablage. */
+/** Der Anker in einem Text, '' wenn keiner da ist (anker.ts). */
+const ankerIn = (text: string | undefined): string => /<cachly-anchor>[\s\S]*<\/cachly-anchor>/.exec(text ?? '')?.[0] ?? '';
+
+/**
+ * Legt die Einblendung fuer diese Generation ab. Leerer Text loescht eine alte Ablage. Ein Anker, den der vorige
+ * Zug nicht abgeholt hat (kein Werkzeugaufruf), kommt mit: der naechste ist erst in 20 Eingaben faellig.
+ */
 export function ablegen(pfad: string, generationId: string | undefined, kontext: string): void {
+  kontext = [ankerIn(kontext) ? '' : ankerIn(lies(pfad)?.kontext), kontext].filter(Boolean).join('\n\n');
   if (!kontext) {
     rmSync(pfad, { force: true });
     return;

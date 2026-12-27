@@ -16,6 +16,8 @@ import { createRequire } from 'node:module';
 import { istMehrmandant } from '../remote-zugang.js';
 import { trageInBestandEin } from '../bestand-datei.js';
 import type { EinblendLektion } from '../einblendung-kern.js';
+import { ANDERER_BEREICH, geltungsort } from '../einblendung.js';
+import { andererBereich } from '../geltungs-marke.js';
 import type { Redis } from 'ioredis';
 import { calculateConfidence, confidenceBadge, STRUCTURED_TEMPLATES,
          CONFIDENCE_WARN_VALUE } from '../confidence.js';
@@ -25,6 +27,12 @@ import { pruefeMeldung, wendeAn, type Pruefmeldung } from '../pruefung-melden.js
 import { updateArt, mitNachtrag, mitAutor, nachtragBlock } from '../bestaetigung.js';
 import { bringtNichtsNeues, findeGleiche, findeUnterNebennamen, fuehreZusammen } from '../zusammenfuehren.js';
 import { bleibtBeimUpdate } from '../update-felder.js';
+import { fremdesProjekt, nenntFremdes, summe, trenne, zaehlung, type ProjektLektion } from '../projekt-bereich.js';
+import {
+  anderswoZeile, diesesProjekt, leseStand, schreibeStand, serverBereich, stempelAus, stempelFuer, stempelImBestand, suchBereich, waehleStand,
+} from '../server-bereich.js';
+import { bilanzZeile, zaehleFerngehaltene } from '../sitzungs-epoche.js';
+import type { KritischeLektion } from '../kritische-regeln.js';
 import { ergebniswechselText, nachtragText, bestaetigungText, zusammengefuehrtText } from '../fremder-schreiber-text.js';
 import { ckgSlug, extractProblemConcept, ckgUpsertNode, ckgUpdateEdge,
          ckgUpsertPersonNode, ckgUpsertFileNode, ckgRecordCollaboration,
@@ -267,6 +275,14 @@ export async function waermeRecallVor(redis: Redis): Promise<void> {
   }
   await bestandHolen(redis, recallSuchMuster(redis)).catch(() => null);
   zeitpunkt('vorwaermen: Wortbestand steht');
+}
+
+/** Die Lektionen dieses Projekts aus dem Wortbestand, fuer den Anker (sitzungs-epoche.ts). Leer, wenn es keinen gibt. */
+export async function ankerLektionen(redis: Redis): Promise<KritischeLektion[]> {
+  const bestand = await bestandHolen(redis, recallSuchMuster(redis)).catch(() => null);
+  const lektionen = (bestand?.docs ?? []).filter((d) => d.key.startsWith('cachly:lesson:best:'))
+    .map((d) => safeJsonParse<KritischeLektion | null>(d.content, null)).filter((l): l is KritischeLektion => l !== null);
+  return bestand ? trenne(lektionen, serverBereich({ lektionen: stempelImBestand(bestand) })).hier : [];
 }
 
 /**
@@ -822,6 +838,8 @@ export interface Instance {
   // org_id links the instance to an Organization; present when the instance is
   // owned by an org. Used by brain_predict(scope="org") to resolve the org graph.
   org_id?: string;
+  /** Projekte, an die dieses Brain gebunden ist (nur in der Antwort an den Besitzer). */
+  bound_projects?: Array<{ project_id?: string; project_name?: string }>;
 }
 
 interface SemanticSearchResponse {
@@ -1580,6 +1598,7 @@ async function handleBrainToolInner(
             by: durch,
           });
           neu.audit_trail = spur.slice(-20);
+          Object.assign(neu, stempelFuer(vorhanden, { topic, tags, file_paths }));
           const autoren = mitAutor(vorhanden, autorFeld, ermittleQuelle());
           if (autoren.length > 1) neu.authors = autoren;
           if (urteil.art === 'nachtrag') {
@@ -1614,6 +1633,7 @@ async function handleBrainToolInner(
           && suchfragenEingabe === undefined && sichtEingabe === undefined && gruppeEingabe === undefined;
         if (nurText && !istMarkiert(vorhanden) && bringtNichtsNeues(vorhanden, { what_worked, what_failed, context: ctx, commands, outcome })) {
           const neu = fuehreZusammen(vorhanden, { topic, file_paths, tags, severity });
+          Object.assign(neu, stempelFuer(vorhanden, { topic, tags, file_paths }));
           delete neu.auch_unter;
           if (vorhanden.auch_unter) neu.auch_unter = vorhanden.auch_unter;
           await tauscheOderNeu(redis, `cachly:lesson:best:${topic}`, existingRaw, JSON.stringify(wendeAn(neu, { topic, haelt: true, ts })));
@@ -1653,6 +1673,8 @@ async function handleBrainToolInner(
           const alt = altRoh ? findeGleiche(neuFelder, [teamweitLesbar<Record<string, unknown>>(altRoh) ?? {}]) : null;
           if (alt) {
             const neu = wendeAn(fuehreZusammen(alt, neuFelder), { topic: alt.topic, haelt: true, ts });
+            // In einem zweiten Projekt gelernt: sie gilt ueberall. Mit dem alten Stempel waere sie hier sofort unsichtbar.
+            Object.assign(neu, stempelFuer(alt as { projekt?: unknown }, { topic, tags, file_paths }));
             const spur = Array.isArray(alt.audit_trail) ? [...alt.audit_trail] : [];
             spur.push({ ts, action: 'merged', from: topic, by: quelleZeile(autorFeld, ermittleQuelle()).replace('👤 **Source:** ', '') });
             neu.audit_trail = spur.slice(-20);
@@ -1847,6 +1869,8 @@ async function handleBrainToolInner(
         // Pruefspur und Ersetzungs-Verweise der Vorfassung bleiben (update-felder.ts); ein neu
         // uebergebenes gilt_ab oder `ersetzt` ueberschreibt sie weiter unten.
         ...vorherBleibt,
+        // Aus welchem Projekt die Lektion stammt (projekt-bereich.ts). Nur Kennung und Repo-Name, nie ein Pfad.
+        ...stempelFuer(existingRaw ? safeJsonParse<{ projekt?: unknown }>(existingRaw, {}) : null, { topic, tags, file_paths }),
         // Karte 4l030ay5xtj9 (Mads Hansen): ab wann die TATSACHE gilt —
         // etwas anderes als ts (wann sie aufgeschrieben wurde). Fehlt das
         // Feld, gilt ts. AUSDRUECKLICH KEIN Verfall: Alter im Ranking riss
@@ -3096,7 +3120,8 @@ async function handleBrainToolInner(
         author: requester = '',
         context_files: rawContextFiles = [],
         limit: rawLimit,
-      } = args as { instance_id: string; query: string; threshold?: number; author?: string; context_files?: unknown[]; limit?: unknown };
+        scope = '',
+      } = args as { instance_id: string; query: string; threshold?: number; author?: string; context_files?: unknown[]; limit?: unknown; scope?: unknown };
       // Gekappt (ki-07, 04.11.2026): eine eingefuegte Logdatei als query gab 60 KB
       // Antwort und liess die Einbettung mit HTTP 400 (ueber 32.000 Zeichen) scheitern.
       const query = kappeAnfrage(rohQuery);
@@ -3838,7 +3863,7 @@ async function handleBrainToolInner(
       // Kanten-Suche, Tarif und Sinn-Dienst sind oben gestartet und laufen
       // seitdem neben Wortsuche, Bedeutungspfad und Leser (siehe dort).
       // Dieselbe Frist wie der Bedeutungspfad: Zusatztreffer, auf die niemand wartet.
-      const semHits = (await bisFrist(sinnUndTarif, frist))?.semHits ?? [];
+      const { semHits, inst: instanz } = (await bisFrist(sinnUndTarif, frist)) ?? { semHits: [] as SemHit[], inst: null };
       zeitpunkt('smart_recall: Tarif abgefragt');
 
       // ── Layer 3: Hybrid merge — one unified ranked list ──────────────────────
@@ -4000,7 +4025,7 @@ async function handleBrainToolInner(
       // Fachwissen. Gefiltert im ganzen Kandidatenkreis, vor Reihung und Schnitt,
       // damit die Trefferzahl voll bleibt. Wer nach inbox: fragt, bekommt sie (E7).
       const postGefragt = fragtNachPost(query);
-      const sichtbareTreffer = [...hybridMap.values()]
+      const alleSichtbaren = [...hybridMap.values()]
         .filter(r => {
           if (!r.key.startsWith('cachly:lesson:best:')) return true;
           if (!postGefragt && istPostfachThema(r.key.slice('cachly:lesson:best:'.length))) return false;
@@ -4017,11 +4042,29 @@ async function handleBrainToolInner(
           if (istMarkiert(ld)) { markierteTreffer.push(r.content); return false; }
           return true;
         });
+      // Lektionen anderer Projekte bleiben draussen (projekt-bereich.ts), vor Reihung und Schnitt: die Plaetze gehoeren
+      // den eigenen. scope="all", scope="<projekt>" und eine Frage, die das Projekt nennt, heben das auf.
+      const bereich = suchBereich(scope, { lektionen: stempelImBestand(wortbestand), gebunden: instanz?.bound_projects });
+      const LEKTION_KOPF = 'cachly:lesson:best:';
+      const { hier, woanders } = trenne(
+        alleSichtbaren.map((r): ProjektLektion & { r: HybridResult } => (r.key.startsWith(LEKTION_KOPF)
+          ? { ...safeJsonParse<ProjektLektion>(r.content, {}), topic: r.key.slice(LEKTION_KOPF.length), r } : { r })),
+        bereich.kontext, query,
+      );
       // Im Sinnpfad entscheidet die Hausordnung (siehe "Die Hausordnung kommt
       // in der Ausgabe an" oben); sonst wie bisher der Wert.
-      const hybridResults = hausWerte
-        ? ordneNachHausordnung(sichtbareTreffer, hausRang)
-        : sichtbareTreffer.sort((a, b) => b.hybridScore - a.hybridScore);
+      const inReihe = (liste: HybridResult[]): HybridResult[] => (hausWerte
+        ? ordneNachHausordnung(liste, hausRang)
+        : liste.sort((a, b) => b.hybridScore - a.hybridScore));
+      const hybridResults = inReihe(hier.map((h) => h.r));
+      // Genannt wird nur, was ohne die Trennung in dieser Antwort gestanden haette, und nur mit Beleg.
+      const ferngehalten = woanders.size === 0 ? [] : inReihe([...alleSichtbaren]).slice(0, verlangt ?? TIEFE_VOLL)
+        .filter((r) => istBelegt(r)).flatMap((r) => {
+          const projekt = [...woanders].find(([, l]) => l.some((x) => x.r === r))?.[0];
+          return projekt ? [{ projekt, topic: r.key.slice(LEKTION_KOPF.length) }] : [];
+        });
+      if (!istMehrmandant()) zaehleFerngehaltene(ferngehalten.length);
+      const anderswo = anderswoZeile(ferngehalten);
 
       /*
        * ── Ersetzte Fassungen verdraengen, NICHT verschlucken (exa5ya3w2m0w) ──
@@ -4033,7 +4076,8 @@ async function handleBrainToolInner(
        * beide stehen: sonst waere aus dem Mischen ein stilles Verschlucken
        * geworden (Gegenprobe im Test).
        */
-      const ersetzungsNotizen: string[] = [];
+      const bereichNotizen = [bereich.hinweis, anderswo].filter(Boolean);
+      const ersetzungsNotizen: string[] = [...bereichNotizen];
       // Widerlegte Lektionen (recall-vorrang.ts): genannt, nie als Treffer gezeigt.
       let widerlegtNotizen: string[] = [];
       {
@@ -4365,7 +4409,8 @@ async function handleBrainToolInner(
         // Ohne die Bedeutungssuche heisst "nichts gefunden" nur "kein gemeinsames Wort".
         if (lauf.zuSpaet) lines.push('', sinnBudgetZeile());
         // Der einzige passende Treffer war widerlegt: das ist die Antwort, nicht Stille.
-        if (widerlegtNotizen.length > 0) lines.push('', ...widerlegtNotizen.map((n) => `> ${n}`));
+        const statt = [...widerlegtNotizen, ...bereichNotizen];
+        if (statt.length > 0) lines.push('', ...statt.map((n) => `> ${n}`));
         // Zweite Stufe (01.12.2026, SINN_LOKAL_HINWEIS_SCHWELLE): kein Beleg,
         // aber eine Lektion liegt nach Bedeutung nah. Statt still zu bleiben,
         // die naechsten als UNBESTAETIGT zeigen. Gilt nur hier, im
@@ -4452,6 +4497,21 @@ async function handleBrainToolInner(
             })
           : { sichtbar: hybridResults.slice(0, visibleCount), uebersprungenOhneBeleg: 0 };
         const angezeigteTreffer = mitRegelnVorn(anzeigeAuswahl.sichtbar, regelnVorn, hoechstens(visibleCount));
+        // Mehrere Themen in einer Frage: dort zeigt ein eigener Zweig (unten) die Treffer je Teilfrage.
+        const tiefeMehrthemig = recallTiefe({ ueberLimit: gateActive, gesamt: hybridResults.length, volleTiefe: verlangt ?? TIEFE_VOLL_MEHRTHEMIG });
+        const mehrthemenSichtbar = subQueries.length <= 1 ? []
+          : mitRegelnVorn(hybridResults.slice(0, tiefeMehrthemig.sichtbar), regelnVorn, hoechstens(tiefeMehrthemig.sichtbar));
+        // Teilt nur Worte mit der Frage, gehoert aber zu etwas anderem (geltungs-marke.ts): Platz und Text bleiben.
+        const inAnzeige = subQueries.length > 1 ? mehrthemenSichtbar : angezeigteTreffer;
+        const andere = new Set([...andererBereich(query, inAnzeige.map((r) => ({
+          topic: r.key.startsWith(LEKTION_KOPF) ? r.key.slice(LEKTION_KOPF.length) : '', wort: r.bm25Score, naehe: r.lokalNaehe ?? r.semScore,
+        })))].map((i) => inAnzeige[i]).filter((r) => r.key.startsWith(LEKTION_KOPF)));
+        if (andere.size > 0) ersetzungsNotizen.push(`"${ANDERER_BEREICH}" = shares words, but is about something else: do not mix it into this task.`);
+        /** In welchem Ordner die Lektion spielt, und ob sie zu etwas anderem gehoert als zur Frage. */
+        const bereichMarke = (r: HybridResult): string => {
+          const ort = r.key.startsWith(LEKTION_KOPF) ? geltungsort(safeJsonParse<EinblendLektion>(r.content, {} as EinblendLektion)) : '';
+          return `${ort ? ` · [${ort}]` : ''}${andere.has(r) ? ` · ${ANDERER_BEREICH}` : ''}`;
+        };
         // Die Quittung fuer den Menschen (quittung.ts): gleich unter der Kopfzeile, mit dem besten gezeigten
         // Treffer. Nicht im Kompakt-Modus (Bench): dort bleibt die Antwort rein, und die Messung unveraendert.
         if (!kompakt) {
@@ -4523,8 +4583,6 @@ async function handleBrainToolInner(
         // Group by sub-query for multi-topic queries
         if (subQueries.length > 1) {
           const grouped = new Map<string, HybridResult[]>();
-          const tiefeMehrthemig = recallTiefe({ ueberLimit: gateActive, gesamt: hybridResults.length, volleTiefe: verlangt ?? TIEFE_VOLL_MEHRTHEMIG });
-          const mehrthemenSichtbar = mitRegelnVorn(hybridResults.slice(0, tiefeMehrthemig.sichtbar), regelnVorn, hoechstens(tiefeMehrthemig.sichtbar));
           merkeGezeigt(args, alsGezeigt(mehrthemenSichtbar));
           const klartextMapMulti = await leseKlartextSchichtenBatch(redis, mehrthemenSichtbar);
           const auffaelligMulti = await verdaechtigeNotizen(redis, mehrthemenSichtbar.map((r) => r.key));
@@ -4553,7 +4611,7 @@ async function handleBrainToolInner(
                 ? recallVorschau(r.key, r.content, 300)
                 : recallVorschau(r.key, r.content, RECALL_VOLLTEXT_ZEICHEN, 300);
               const alterMulti = r.key.startsWith('cachly:lesson:best:') ? altersMarke(r.content) : '';
-              lines.push(kompakt ? `  **${label}**${alterMulti}${regelMarke(r)}` : `  **${label}**${alterMulti}${regelMarke(r)} _(${scorePart})_`);
+              lines.push(`  **${label}**${alterMulti}${bereichMarke(r)}${regelMarke(r)}${kompakt ? '' : ` _(${scorePart})_`}`);
               // Lesbares Brain (docs/produkt/team-puls.md P1): plain-language layer
               // stored at lesson:human:<topic> — display-only, ranking untouched.
               if (r.key.startsWith('cachly:lesson:best:')) {
@@ -4605,8 +4663,8 @@ async function handleBrainToolInner(
               && !istBelegt({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })
               ? ' · ⚠️ no evidence' : '';
             lines.push(kompakt
-              ? `**${label}**${alterBadge}${regelMarke(r)}${ohneBelegMarke}`
-              : `**${label}**${authorBadge}${contextBadge}${alterBadge}${regelMarke(r)} _(${scorePart})_${ohneBelegMarke}`);
+              ? `**${label}**${alterBadge}${bereichMarke(r)}${regelMarke(r)}${ohneBelegMarke}`
+              : `**${label}**${authorBadge}${contextBadge}${alterBadge}${bereichMarke(r)}${regelMarke(r)} _(${scorePart})_${ohneBelegMarke}`);
             // Entscheidungs-Gedaechtnis (WOW #2): eine gemerkte Entscheidung
             // steht VOR dem Auszug — sie ist der Grund, warum diese Lektion
             // mehr ist als ein aehnlicher Text.
@@ -4827,6 +4885,12 @@ async function handleBrainToolInner(
       // Gemessen mit fester Laufzeit je Befehl
       // (start-und-recall-netzrunden.test.ts): 40 -> 11 Runden nacheinander.
       const vorLektionsSchluessel = vorab(scanSchluessel(redis, 'cachly:lesson:best:*'));
+      // Ab hier weiss der Prozess, in welchem Projekt gearbeitet wird (server-bereich.ts). Welche Projekte die API an
+      // dieses Brain gebunden hat, steht in der Instanz; die erste Suche braucht sie ohnehin, der Merker haelt sie bereit.
+      const imProjekt = diesesProjekt(workspace_path) !== null;
+      const vorInstanz = imProjekt
+        ? vorab(gemerkterTarif(instance_id, () => apiFetch<Instance | null>(`/api/v1/instances/${instance_id}`)))
+        : null;
       const vorFragender = vorab(fragenderAusweis(redis, instance_id, author));
       const vorCtxSchluessel = scanSchluessel(redis, kontoSchluessel(redis, 'cachly:ctx:*'));
       const vorCtxZahl = vorab(vorCtxSchluessel
@@ -4846,7 +4910,7 @@ async function handleBrainToolInner(
           meta: safeJsonParse<RegelKontext['meta']>(werte[2 * i + 1] ?? null, null),
         }));
       }).catch(() => [] as RegelKontext[]));
-      const vorLetzteSitzung = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:last')));
+      const vorLetzteSitzung = vorab(leseStand(redis, kontoSchluessel(redis, 'cachly:session:last'), workspace_path));
       const vorSerie = vorab(zaehleSerie(redis));
       const vorSitzungsbeginn = vorab(merkeSitzungsbeginn(redis, focus, provider));
       const vorRaum = vorab(raumZeile(redis));
@@ -4857,8 +4921,8 @@ async function handleBrainToolInner(
           ? kontoSchluessel(redis, `cachly:session:first_briefing:${author}`)
           : `cachly:team:first_briefing:${author}`))
         : null;
-      const vorHandoff = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:handoff')));
-      const vorCheckpoint = vorab(redis.get(kontoSchluessel(redis, 'cachly:session:checkpoint')));
+      const vorHandoff = vorab(leseStand(redis, kontoSchluessel(redis, 'cachly:session:handoff'), workspace_path));
+      const vorCheckpoint = vorab(leseStand(redis, kontoSchluessel(redis, 'cachly:session:checkpoint'), workspace_path));
       const vorWirkung = vorab(redis.lrange(kontoSchluessel(redis, `cachly:wirkung:${instance_id}`), 0, -1)
         .catch(() => [] as string[]));
       const vorKonflikte = vorab(scanSchluessel(redis, 'cachly:ckg:conflict:*'));
@@ -4941,6 +5005,21 @@ async function handleBrainToolInner(
       }
       lessons.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
 
+      // Lektionen anderer Projekte stehen in keinem Abschnitt des Briefings, nur als EINE Zeile mit Zahlen
+      // (projekt-bereich.ts). Nennt der Fokus das andere Projekt, bleibt alles, wie es war.
+      const rahmen = !imProjekt ? null : serverBereich({
+        workspacePath: workspace_path,
+        lektionen: [...lessons, ...ueberholte],
+        gebunden: (await bisFrist(vorInstanz ?? Promise.resolve(null), Date.now() + 1_500))?.bound_projects,
+      });
+      const bereich = rahmen && nenntFremdes(focus, rahmen) ? null : rahmen;
+      const alleLektionen = [...lessons];
+      const { hier: eigeneLektionen, woanders } = trenne(lessons, bereich);
+      lessons.splice(0, lessons.length, ...eigeneLektionen);
+      ueberholte.splice(0, ueberholte.length, ...trenne(ueberholte, bereich).hier);
+      const istFremd = (topic: string): boolean => bereich !== null && fremdesProjekt({ topic }, bereich) !== null;
+      const fremdeThemen = new Set([...woanders.values()].flat().map((l) => l.topic));
+
       // 3. Count context entries (filter :meta keys)
       let ctxCount = 0;
       zeitpunkt('session_start: Lektionswerte da');
@@ -4948,9 +5027,9 @@ async function handleBrainToolInner(
 
       // 4. Last session
       zeitpunkt('session_start: ctx-SCAN fertig');
-      const lastSessionRaw = await vorLetzteSitzung;
       type LastSession = { summary: string; ts: string; files_changed?: string[]; duration_min?: number };
-      const lastSession = safeJsonParse<LastSession | null>(lastSessionRaw, null);
+      const letzteSitzung = waehleStand<LastSession>(await vorLetzteSitzung, bereich);
+      const lastSession = letzteSitzung.wert;
 
       // 5. Focus filtering
       const focusTerms = focus.toLowerCase().split(/\s+/).filter(Boolean);
@@ -4977,7 +5056,7 @@ async function handleBrainToolInner(
       const lines: string[] = [`🧠 **Session Briefing**${providerLabel}`, ''];
       // Stehende Regeln ganz oben (stehende-regeln.ts): gespeicherte Arbeitsregeln
       // stehen sonst nur als Zahl "N context entries" da und gehen unter.
-      const regelBlock = regelBlockZeilen(await vorRegelKontexte, lessons);
+      const regelBlock = regelBlockZeilen((await vorRegelKontexte).filter((r) => !istFremd(r.key)), lessons);
       lines.push(...regelBlock.zeilen);
       const regelThemen = new Set(regelBlock.themen);
       // Fristen ganz oben, unabhaengig vom Fokus (02.12.2026).
@@ -5061,7 +5140,8 @@ async function handleBrainToolInner(
       } catch { /* non-critical */ }
 
       // ── First-time welcome (empty brain) ───────────────────────────────────
-      const isFirstSession = !lastSession && lessons.length === 0 && ueberholte.length === 0 && markierteAusgelassen === 0 && ctxCount === 0;
+      const isFirstSession = !lastSession && !letzteSitzung.fremd && alleLektionen.length === 0 && ueberholte.length === 0
+        && markierteAusgelassen === 0 && ctxCount === 0;
       if (isFirstSession) {
         lines.push('🎉 **Welcome! Your AI Brain is live.**', '');
         if (workspace_path) {
@@ -5150,15 +5230,15 @@ async function handleBrainToolInner(
 
       // Handoff from previous window (if any)
       zeitpunkt('session_start: Version und Briefing-Merker');
-      const handoffRaw = await vorHandoff;
-      if (handoffRaw) {
+      type Uebergabe = {
+        ts: string; completed_tasks: string[]; remaining_tasks: string[];
+        files_changed?: { path: string; status: string; description?: string }[];
+        instructions?: string; context_summary?: string; blocked_on?: string;
+      };
+      const uebergabe = waehleStand<Uebergabe>(await vorHandoff, bereich);
+      if (uebergabe.wert) {
         try {
-          type Uebergabe = {
-            ts: string; completed_tasks: string[]; remaining_tasks: string[];
-            files_changed?: { path: string; status: string; description?: string }[];
-            instructions?: string; context_summary?: string; blocked_on?: string;
-          };
-          const roheUebergabe = JSON.parse(handoffRaw) as Uebergabe;
+          const roheUebergabe = uebergabe.wert;
           // Das Briefing kommt ungefragt und liest sich wie ein Auftrag: aus einer auffaelligen
           // Uebergabe steht kein Wort darin.
           const handoff: Uebergabe = notizVerdacht(roheUebergabe)
@@ -5187,12 +5267,12 @@ async function handleBrainToolInner(
       }
 
       // ── Last checkpoint (session_ping) — shown when no session_end found ────
-      const checkpointRaw = await vorCheckpoint;
-      if (checkpointRaw) {
+      const zwischenstand = waehleStand<{
+        ts: string; task: string; files_touched: string[]; next_step?: string; provider?: string;
+      }>(await vorCheckpoint, bereich);
+      if (zwischenstand.wert) {
         try {
-          const cp = JSON.parse(checkpointRaw) as {
-            ts: string; task: string; files_touched: string[]; next_step?: string; provider?: string;
-          };
+          const cp = zwischenstand.wert;
           // Only show checkpoint if it's more recent than last session_end
           const cpTime = new Date(cp.ts).getTime();
           const lastSessionTime = lastSession ? new Date(lastSession.ts).getTime() : 0;
@@ -5255,7 +5335,20 @@ async function handleBrainToolInner(
       }
 
       // Brain health
-      lines.push(`📊 **Brain:** ${lessons.length} lessons · ${ctxCount} context entries`, '');
+      if (woanders.size === 0) lines.push(`📊 **Brain:** ${lessons.length} lessons · ${ctxCount} context entries`, '');
+      else {
+        lines.push(
+          `📊 **Brain:** ${lessons.length} lessons for this project · ${ctxCount} context entries`,
+          `🔒 ${summe(woanders)} lessons from other projects kept out (${zaehlung(woanders)}). \`smart_recall(query, scope="all")\` searches them.`,
+          '',
+        );
+      }
+      // Was zuletzt in einem anderen Projekt geschah, steht hier nicht, nur dass es dort liegt.
+      const drueben = [
+        letzteSitzung.fremd && !lastSession ? `last session: \`${letzteSitzung.fremd}\`` : '',
+        uebergabe.fremd && !uebergabe.wert ? `open handoff: \`${uebergabe.fremd}\`` : '',
+      ].filter(Boolean);
+      if (drueben.length > 0) lines.push(`↪ In another project, not shown here: ${drueben.join(' · ')}.`, '');
       if (markierteAusgelassen > 0) {
         lines.push(
           `⚠ ${markierteAusgelassen} lesson(s) were flagged as suspicious when saved and are not in this briefing. ` +
@@ -5339,7 +5432,8 @@ async function handleBrainToolInner(
       // ── Layer 7 MCM: Active belief conflicts ─────────────────────────────────
       try {
         zeitpunkt('session_start: Wirkung gelesen');
-        const conflictKeys: string[] = await vorKonflikte;
+        const conflictKeys: string[] = (await vorKonflikte)
+          .filter((k) => !fremdeThemen.has(k.slice('cachly:ckg:conflict:'.length)));
         if (conflictKeys.length > 0) {
           lines.push(`⚡ **Active belief conflicts (${conflictKeys.length}):**`);
           // Die (hoechstens drei) Konflikte gleichzeitig lesen, angewandt in alter Reihenfolge.
@@ -5351,6 +5445,7 @@ async function handleBrainToolInner(
             if (!cf) continue;
             // Der Name einer nicht sichtbaren Lektion steht auch hier nicht.
             if (!briefingSichtbar.has(cf.topic) && (await redis.exists(`cachly:lesson:best:${cf.topic}`))) continue;
+            if (fremdeThemen.has(cf.topic)) continue;
             lines.push(`  ⚠️ \`${cf.topic}\` — previously confirmed fix (${(cf.fix_confidence * 100).toFixed(0)}%, n=${cf.fix_trials}) now contradicted. Use \`ckg_inspect(concept="${ckgSlug(cf.topic)}")\``);
           }
           lines.push('');
@@ -5388,7 +5483,7 @@ async function handleBrainToolInner(
           lines.push('');
         }
       } else {
-        lines.push('📭 No lessons yet. Use `learn_from_attempts` after solving tasks.', '');
+        lines.push(`📭 No lessons ${alleLektionen.length > 0 ? 'for this project ' : ''}yet. Use \`learn_from_attempts\` after solving tasks.`, '');
       }
 
       // Team invite prompt — fires once after 10th lesson if no team use yet
@@ -5538,7 +5633,7 @@ async function handleBrainToolInner(
             const crystalAge = Math.round((Date.now() - new Date(crystal.ts).getTime()) / 86_400_000);
             if (crystalAge <= 90) {
               lines.push(`💎 **Memory Crystal** (${crystal.label} · ${crystal.session_count} sessions compressed):`);
-              for (const p of crystal.top_patterns.slice(0, 3)) {
+              for (const p of crystal.top_patterns.filter((m) => !istFremd(m.category)).slice(0, 3)) {
                 lines.push(`  • **${p.category}** (${p.count}×): ${p.insight.slice(0, 90)}`);
               }
               lines.push('');
@@ -5587,10 +5682,10 @@ async function handleBrainToolInner(
         const calRaw = await vorKalibrierung;
         const lastCalMs = safeJsonParse<{ ts?: number } | null>(calRaw, null)?.ts ?? 0;
         const daysSinceCal = (Date.now() - lastCalMs) / 86_400_000;
-        if (daysSinceCal >= 30 && lessons.length >= 5) {
+        if (daysSinceCal >= 30 && alleLektionen.length >= 5) {
           // Quick calibration pass on recalled lessons (recall_count > 0, outcome=success)
-          const recalledSuccess = lessons.filter(l => l.outcome === 'success' && (l.recall_count ?? 0) > 0);
-          const recalledAll     = lessons.filter(l => (l.recall_count ?? 0) > 0);
+          const recalledSuccess = alleLektionen.filter(l => l.outcome === 'success' && (l.recall_count ?? 0) > 0);
+          const recalledAll     = alleLektionen.filter(l => (l.recall_count ?? 0) > 0);
           if (recalledAll.length >= 3) {
             const precision = recalledAll.length > 0 ? recalledSuccess.length / recalledAll.length : 1;
             const lowPrecisionDomains: string[] = [];
@@ -5637,9 +5732,9 @@ async function handleBrainToolInner(
       // "Unresolved" und "Stale lessons" dastanden.
       const openFailureCount = lessons.filter(l => l.outcome === 'failure' || l.outcome === 'partial').length;
       const staleCount = lessons.filter(l => l.outcome === 'success' && calculateConfidence(l) < CONFIDENCE_WARN_VALUE).length;
-      if (lessons.length === 0 || openFailureCount > 0 || staleCount > 0) {
+      if (alleLektionen.length === 0 || openFailureCount > 0 || staleCount > 0) {
         const reasons: string[] = [];
-        if (lessons.length === 0) reasons.push('brain is empty');
+        if (alleLektionen.length === 0) reasons.push('brain is empty');
         if (openFailureCount > 0) reasons.push(`${openFailureCount} open failure${openFailureCount > 1 ? 's' : ''}`);
         if (staleCount > 0) reasons.push(`${staleCount} stale lesson${staleCount > 1 ? 's' : ''}`);
         lines.push(`🩺 _Run \`brain_doctor\` for details: ${reasons.join(', ')}._`);
@@ -5695,8 +5790,8 @@ async function handleBrainToolInner(
       // ── Stack Vaccine + ehrlicher Trial-Claim (nur lokal, wirft nie) ──
       try {
         const schluessel = resolveApiKey();
-        const claim = trialClaimBlock(schluessel, lessons.length);
-        const vaccine = lessons.length <= 5 || claim
+        const claim = trialClaimBlock(schluessel, alleLektionen.length);
+        const vaccine = alleLektionen.length <= 5 || claim
           ? stackVaccineBlock(erkenneProjektStack(workspace_path || process.cwd()))
           : '';
         if (vaccine) lines.push('', vaccine);
@@ -5751,8 +5846,14 @@ async function handleBrainToolInner(
           if (!istMarkiert(l) && !istBlossesThema(l.topic)) lessons.push(l);
         }
       }
+      // Wie session_start: Lektionen anderer Projekte nur als Zahl (projekt-bereich.ts).
+      const { hier: eigene, woanders } = trenne(lessons, serverBereich({ lektionen: lessons }), focus);
+      lessons.splice(0, lessons.length, ...eigene);
 
       // 2. If brain has 0 lessons return graceful empty message
+      if (lessons.length === 0 && woanders.size > 0) {
+        return `🧠 Brain Summary — no lessons for this project yet\n\n🔒 ${summe(woanders)} lessons from other projects kept out (${zaehlung(woanders)}). \`smart_recall(query, scope="all")\` searches them.`;
+      }
       if (lessons.length === 0) {
         return [
           `🧠 Brain Summary — no lessons yet`,
@@ -5840,6 +5941,7 @@ async function handleBrainToolInner(
         summaryLines.push(`💡 All ${shown} lesson${shown !== 1 ? 's' : ''} shown · \`session_start\` for full briefing`);
       }
 
+      if (woanders.size > 0) summaryLines.push(`🔒 ${summe(woanders)} lessons from other projects kept out (${zaehlung(woanders)}).`);
       summaryLines.push(...await raumZeile(redis));
       return summaryLines.join('\n');
     }
@@ -5923,10 +6025,10 @@ async function handleBrainToolInner(
       };
 
       // Save as "last session"
-      await redis.set(kontoSchluessel(redis, 'cachly:session:last'), JSON.stringify(sessionRecord));
+      const sitzungsText = await schreibeStand(redis, kontoSchluessel(redis, 'cachly:session:last'), sessionRecord, { workspacePath: workspace_path });
 
       // Append to history list (keep last 50 sessions, TTL 90 days)
-      await redis.lpush(kontoSchluessel(redis, 'cachly:session:history'), JSON.stringify(sessionRecord));
+      await redis.lpush(kontoSchluessel(redis, 'cachly:session:history'), sitzungsText);
       await redis.ltrim(kontoSchluessel(redis, 'cachly:session:history'), 0, 49);
       await redis.expire(kontoSchluessel(redis, 'cachly:session:history'), 90 * 86400);
 
@@ -5981,6 +6083,7 @@ async function handleBrainToolInner(
             auto_learned: true,
             session_ts: now.toISOString(),
             version: 2,
+            ...stempelFuer(existing ? safeJsonParse<{ projekt?: unknown }>(existing, {}) : null, undefined, workspace_path),
             ...(tor.verdacht.length || schutzSitzung
               ? { tags: [...(tor.verdacht.length ? [VERDACHT_TAG] : []), ...(schutzSitzung ? [UNGEPRUEFT_TAG] : [])] }
               : {}),
@@ -6090,6 +6193,7 @@ async function handleBrainToolInner(
                 auto_learned: true,
                 source: 'ambient-git',
                 version: 3,
+                ...stempelAus(endeOrdner),
                 ...(commitTor.verdacht.length || schutzSitzung
                   ? { tags: [...(commitTor.verdacht.length ? [VERDACHT_TAG] : []), ...(schutzSitzung ? [UNGEPRUEFT_TAG] : [])] }
                   : {}),
@@ -6130,6 +6234,7 @@ async function handleBrainToolInner(
         ...hinweise(tor, 'notiz'),
         ...zaehlHinweise(ambientGeschwaerzt, ambientMarkiert, `${ambientLearned.length} git lessons`, ambientPersonen),
         totalAutoLearned > 0 ? `📚 **Learned this session:** ${totalAutoLearned} lesson${totalAutoLearned > 1 ? 's' : ''}` : '',
+        istMehrmandant() ? '' : bilanzZeile(),
         ``,
         `💡 Next session: \`session_start(focus="...")\` to see this summary.`,
       ].filter(l => l !== '').join('\n');
@@ -6167,10 +6272,10 @@ async function handleBrainToolInner(
       };
 
       // Store as the latest checkpoint — session_start reads this when no session_end found
-      await redis.set(kontoSchluessel(redis, 'cachly:session:checkpoint'), JSON.stringify(checkpoint), 'EX', 86400 * 3); // 3-day TTL
+      const standText = await schreibeStand(redis, kontoSchluessel(redis, 'cachly:session:checkpoint'), checkpoint, { sekunden: 86400 * 3 }); // 3-day TTL
 
       // Also keep a short rolling log (last 20 checkpoints for history)
-      await redis.lpush(kontoSchluessel(redis, 'cachly:session:checkpoint:log'), JSON.stringify(checkpoint));
+      await redis.lpush(kontoSchluessel(redis, 'cachly:session:checkpoint:log'), standText);
       await redis.ltrim(kontoSchluessel(redis, 'cachly:session:checkpoint:log'), 0, 19);
 
       const providerStr = provider ? ` [${provider}]` : '';
@@ -6231,10 +6336,10 @@ async function handleBrainToolInner(
       };
 
       // Store handoff — never expires until next handoff overwrites it
-      await redis.set(kontoSchluessel(redis, 'cachly:session:handoff'), JSON.stringify(handoff));
+      const uebergabeText = await schreibeStand(redis, kontoSchluessel(redis, 'cachly:session:handoff'), handoff);
 
       // Also append to history
-      await redis.lpush(kontoSchluessel(redis, 'cachly:session:handoff:history'), JSON.stringify(handoff));
+      await redis.lpush(kontoSchluessel(redis, 'cachly:session:handoff:history'), uebergabeText);
       await redis.ltrim(kontoSchluessel(redis, 'cachly:session:handoff:history'), 0, 19);
 
       const totalTasks = completed_tasks.length + remaining_tasks.length;
@@ -6310,6 +6415,7 @@ async function handleBrainToolInner(
           recall_count: 0,
           auto_learned: true,
           version: 2,
+          ...stempelFuer(existing ? safeJsonParse<{ projekt?: unknown }>(existing, {}) : null),
           ...(tor.verdacht.length || schutzBeob
             ? { tags: [...(tor.verdacht.length ? [VERDACHT_TAG] : []), ...(schutzBeob ? [UNGEPRUEFT_TAG] : [])] }
             : {}),

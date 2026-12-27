@@ -29,6 +29,7 @@
  */
 
 import { build } from 'esbuild';
+import ts from 'typescript';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +84,10 @@ const UNSICHTBAR = /[\u00A0\u00AD\u1680\u2000-\u200F\u202A-\u202F\u205F\u2066-\u
 //      mehr in Gebrauch, faellt es ganz weg statt nur zum Teil. Betroffen waren 10 Module des
 //      Servers (rolle, raeume, remote-oauth ...), die nur an plattenkopie.ts hingen.
 //   2. Jedes node:-Modul wird EINMAL importiert statt je Quelldatei: 8 statt 86 Zeilen.
+//   3. Lange Wortlisten werden zu EINER Zeichenkette (verdichteListen), rund 5,6 KB, und wiederholte Woerter darin zu
+//      Nummern (mitWortverweisen), 1,6 KB.
+//   4. Eine Konstante, die niemand benutzt, faellt weg, auch wenn ihr Wert ein Aufruf ist
+//      (`[…].join('\\n')`). esbuild laesst Aufrufe sonst stehen; nach 1. haben sie keine Wirkung. 1,5 KB.
 
 const OHNE_NEBENWIRKUNG = {
   name: 'ohne-nebenwirkung',
@@ -91,6 +96,91 @@ const OHNE_NEBENWIRKUNG = {
       if (pluginData === OHNE_NEBENWIRKUNG) return undefined;
       return { ...await b.resolve(path, { importer, resolveDir, kind, pluginData: OHNE_NEBENWIRKUNG }), sideEffects: false };
     });
+  },
+};
+
+/** Ab so vielen Eintraegen lohnt sich die Umformung einer Liste. */
+const LISTE_AB = 50;
+
+/**
+ * Eine Liste einfacher Zeichenketten kostet je Eintrag drei Byte Rahmen (`"…",`), als eine
+ * Zeichenkette mit Zeilenumbruechen eines. In den Quellen bleiben die Listen lesbar und kommentiert.
+ * Drei Formen: ['a', 'b'], [['a', 'b'], …] und [['a', ['b', 'c']], …]. In der ersten steht ein Schwanz, der
+ * schon da war (`部署|deploy|deployment` nach `デプロイ|deploy|deployment`), nur noch als Nummer: `部署~0`.
+ * Jede Umformung wird hier sofort ausgewertet und mit dem Original verglichen.
+ */
+export function verdichteListen(text, name = 'quelle.ts') {
+  const wort = (e) => ts.isStringLiteralLike(e) && !/[\n|]/.test(e.text);
+  const liste = (e, von) => ts.isArrayLiteralExpression(e) && e.elements.length >= von && e.elements.every(wort);
+  const form = (n) => {
+    const e = n.elements;
+    if (e.every((x) => ts.isStringLiteralLike(x) && !/[\n~]/.test(x.text))) return mitSchwaenzen(e.map((x) => x.text)) ?? [e.map((x) => x.text), ''];
+    if (!e.every((x) => ts.isArrayLiteralExpression(x) && x.elements.length === 2 && wort(x.elements[0]))) return null;
+    if (e.every((x) => wort(x.elements[1]))) return [e.map((x) => x.elements.map((y) => y.text).join('|')), '.map((z) => z.split("|"))'];
+    if (e.every((x) => liste(x.elements[1], 1))) {
+      return [e.map((x) => [x.elements[0], ...x.elements[1].elements].map((y) => y.text).join('|')), '.map((z) => { const [a, ...b] = z.split("|"); return [a, b]; })'];
+    }
+    return null;
+  };
+  const stellen = [];
+  const quelle = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true);
+  for (const s of quelle.statements) {
+    if (!ts.isVariableStatement(s)) continue;
+    for (const d of s.declarationList.declarations) {
+      const w = d.initializer;
+      if (w && (ts.isCallExpression(w) || ts.isNewExpression(w))) stellen.push([w.getStart(), w.getStart(), '/* @__PURE__ */ ']);
+    }
+  }
+  const besuche = (n) => {
+    const f = ts.isArrayLiteralExpression(n) && n.elements.length >= LISTE_AB ? form(n) : null;
+    if (!f) { ts.forEachChild(n, besuche); return; }
+    const neu = `${mitWortverweisen(f[0].join('\n'))}.split("\\n")${f[1]}`;
+    const wert = (js) => JSON.stringify(new Function(`return ${js}`)());
+    if (wert(neu) !== wert(n.getText())) throw new Error(`plugin-hooks-schreiben: Liste in ${name} liesse sich nicht gleich umformen`);
+    stellen.push([n.getStart(), n.getEnd(), neu]);
+  };
+  besuche(quelle);
+  // Von hinten nach vorn, damit die Stellen davor stimmen. Am selben Ort zuerst die Liste, dann die Notiz davor.
+  return stellen.sort((a, b) => b[0] - a[0] || b[1] - a[1]).reduce((t, [von, bis, neu]) => t.slice(0, von) + neu + t.slice(bis), text);
+}
+
+/** `schluessel|rest`: ein Rest, der schon vorkam, wird zur Nummer seines ersten Vorkommens. null, wenn es nichts bringt. */
+function mitSchwaenzen(worte) {
+  if (!worte.every((w) => /^[^|]+\|/.test(w))) return null;
+  const nummer = new Map();
+  const zeilen = worte.map((w) => {
+    const [kopf, rest] = [w.slice(0, w.indexOf('|')), w.slice(w.indexOf('|'))];
+    if (nummer.has(rest)) return `${kopf}~${nummer.get(rest).toString(36)}`;
+    nummer.set(rest, nummer.size);
+    return w;
+  });
+  return [zeilen, '.map(((r) => (z) => { const [k, n] = z.split("~"); return n ? k + r[parseInt(n, 36)] : (r.push(z.slice(z.indexOf("|"))), z); })([]))'];
+}
+
+/**
+ * Der Text als Ausdruck; ein Wort, das darin schon vorkam, steht nur noch als Nummer seines ersten Vorkommens (`#2f`).
+ * Bringt es weniger als sein Entpacker kostet, bleibt der Text, wie er ist. Gemessen an den Suchwoertern: 1,6 KB.
+ */
+function mitWortverweisen(text) {
+  const roh = JSON.stringify(text);
+  if (text.includes('#')) return roh;
+  const nummer = new Map();
+  let n = 0;
+  const kurz = text.replace(/[^|\n~]+/g, (w) => {
+    const verweis = nummer.has(w) ? `#${nummer.get(w).toString(36)}` : w;
+    if (Buffer.byteLength(verweis) < Buffer.byteLength(w)) return verweis;
+    if (!nummer.has(w)) nummer.set(w, n);
+    n++; // der Entpacker zaehlt jedes ausgeschriebene Wort
+    return w;
+  });
+  const neu = `${JSON.stringify(kurz)}.replace(/[^|\\n~]+/g, ((w) => (x) => (x[0] === "#" ? w[parseInt(x.slice(1), 36)] : (w.push(x), x)))([]))`;
+  return Buffer.byteLength(neu) < Buffer.byteLength(roh) - 50 ? neu : roh;
+}
+
+const LISTEN_VERDICHTEN = {
+  name: 'listen-verdichten',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]src[\\/].*\.ts$/ }, ({ path }) => ({ contents: verdichteListen(readFileSync(path, 'utf8'), path), loader: 'ts' }));
   },
 };
 
@@ -134,9 +224,9 @@ function nodeNamen(texte) {
 
 /** Das Buendel als Text. */
 export async function erzeugeBuendel(einstieg = EINSTIEG, kopf = KOPF) {
-  const erst = await buendle(einstieg, kopf, [OHNE_NEBENWIRKUNG]);
+  const erst = await buendle(einstieg, kopf, [OHNE_NEBENWIRKUNG, LISTEN_VERDICHTEN]);
   const quellen = erst.quellen.map((q) => readFileSync(join(WURZEL, q), 'utf8'));
-  const { js } = await buendle(einstieg, kopf, [OHNE_NEBENWIRKUNG, nodeEinmal(nodeNamen([erst.js]), nodeNamen(quellen))]);
+  const { js } = await buendle(einstieg, kopf, [OHNE_NEBENWIRKUNG, LISTEN_VERDICHTEN, nodeEinmal(nodeNamen([erst.js]), nodeNamen(quellen))]);
   if (js.includes(FEHLT)) throw new Error('plugin-hooks-schreiben: ein node:-Import fehlt im Buendel (nodeEinmal)');
   return js;
 }

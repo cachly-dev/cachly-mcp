@@ -46,6 +46,7 @@ import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { rahmeEin } from './einblendung-rahmen.js';
 import { schwaerze } from './geheimnis-filter.js';
+import { meldeKopf } from './melde-weg.js';
 
 /**
  * Frist fuer den Abruf. Er laeuft parallel zur Einblendung (Hook-Frist 8 s).
@@ -486,7 +487,7 @@ async function holeEinPostfach(
           try {
             await fetchFn(`${basis}/quittung`, {
               method: 'POST',
-              headers: { Authorization: `Bearer ${cfg.jwt}`, 'Content-Type': 'application/json' },
+              headers: meldeKopf(cfg.jwt),
               body: JSON.stringify({ an: name, leser, ids }),
               signal: AbortSignal.timeout(POSTFACH_QUITTUNG_MS),
             });

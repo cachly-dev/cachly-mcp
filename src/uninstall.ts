@@ -24,6 +24,8 @@ import { defaultLedgerPath, readLedger } from './ambient-ledger.js';
 import { defaultMilestonePath } from './funnel-milestones.js';
 import { defaultKostprobePath } from './kostprobe.js';
 import { standPfad } from './neue-fassung.js';
+import { registerPfad } from './projekt-bereich.js';
+import { sitzungsOrdner } from './merkzettel.js';
 import { AUFTRAG, FEHLSCHLAG, SPERRE } from './konto-anlegen.js';
 import { netBalance } from './ambient-recall.js';
 import { schreibeSicher, sichere } from './datei-sicher.js';
@@ -97,6 +99,7 @@ const HEIM_DATEIEN: readonly string[] = [
   defaultMilestonePath(),
   defaultKostprobePath(),
   standPfad(''),
+  registerPfad(''),
   SPERRE,
   FEHLSCHLAG,
   AUFTRAG,
@@ -718,7 +721,9 @@ function planeGlobal(o: PlanEingabe, plan: Plan): void {
   const uebrig: string[] = [];
   for (const n of namen.sort()) {
     const pfad = join(cachlyDir, n);
-    if ((HEIM_DATEI_MUSTER.test(n) || SCHNAPPSCHUSS_MUSTER.test(n)) && liesDatei(pfad) !== null) {
+    if (n === basename(sitzungsOrdner('')) && istVerzeichnis(pfad)) {
+      plan.funde.push({ stufe: 'global', aktion: 'ordner-loeschen', pfad, was: 'session notes (goal, rules and locks you gave in the last seven days)' });
+    } else if ((HEIM_DATEI_MUSTER.test(n) || SCHNAPPSCHUSS_MUSTER.test(n)) && liesDatei(pfad) !== null) {
       const was = n === basename(credentialsPath({ home: '' }))
         ? 'your key and Brain id; other projects on this computer lose their access'
         : 'cachly data on this computer';

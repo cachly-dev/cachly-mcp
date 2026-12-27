@@ -30,6 +30,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mitgliedDarfSchreiben } from './schluessel-klassen.js';
 import type { Raeume } from './raeume.js';
 import { ergebniswechselText, nachtragText, bestaetigungText } from './fremder-schreiber-text.js';
+import { stempelFuer } from './server-bereich.js';
 
 // ── Rolle ─────────────────────────────────────────────────────────────────
 
@@ -492,7 +493,8 @@ export async function lerneUeberApi(
   try {
     antwort = await api<LernAntwort>(`/api/v1/instances/${encodeURIComponent(instanceId)}/learn`, {
       method: 'POST',
-      body: JSON.stringify({ source: 'mcp', ...anfrage }),
+      // Ohne Angabe naehme die API das Projekt aus den Kopfzeilen; null heisst: das Thema gehoert zu einem anderen.
+      body: JSON.stringify({ source: 'mcp', projekt: stempelFuer(null, anfrage).projekt ?? null, ...anfrage }),
     });
   } catch (e) {
     const f = apiFehler(e);

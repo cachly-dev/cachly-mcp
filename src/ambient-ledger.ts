@@ -20,6 +20,7 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { TurnRecord } from './ambient-recall.js';
+import { meldeKopf } from './melde-weg.js';
 
 export interface LedgerEntry extends TurnRecord {
   /** ISO timestamp of the turn. */
@@ -150,7 +151,7 @@ export function reportLedgerEntry(
   if (!cfg.instanceId || !cfg.jwt || process.env.CACHLY_NO_TELEMETRY === '1') return Promise.resolve();
   return fetchFn(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/ambient-events`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.jwt}` },
+    headers: meldeKopf(cfg.jwt),
     body: JSON.stringify({ events: [entry] }),
     signal: AbortSignal.timeout(3000),
   }).then(

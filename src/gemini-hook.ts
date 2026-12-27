@@ -26,7 +26,7 @@
 // lesbar.
 
 import type { HookPayload } from './ambient-cli.js';
-import { kontextAus } from './cursor-hook.js';
+import { antwortTeile } from './cursor-hook.js';
 
 /** Argument, mit dem das kleine Skript in .gemini/hooks/ das Buendel ruft. */
 export const GEMINI_FLAG = '--gemini';
@@ -62,9 +62,9 @@ export function claudeNutzlast(e: GeminiEreignis, p: GeminiNutzlast): HookPayloa
     : { hook_event_name: 'UserPromptSubmit', prompt: typeof p.prompt === 'string' ? p.prompt : '', session_id, cwd };
 }
 
-/** Die Antwort in Geminis Format — immer eine JSON-Zeile (siehe Kopf). */
-export function geminiAusgabe(e: GeminiEreignis, kontext: string): string {
-  return kontext ? JSON.stringify({ hookSpecificOutput: { hookEventName: e, additionalContext: kontext } }) : '{}';
+/** Die Antwort in Geminis Format — immer eine JSON-Zeile (siehe Kopf). `mensch`: "Displayed immediately to the user in the terminal". */
+export function geminiAusgabe(e: GeminiEreignis, kontext: string, mensch = ''): string {
+  return kontext ? JSON.stringify({ ...(mensch ? { systemMessage: mensch } : {}), hookSpecificOutput: { hookEventName: e, additionalContext: kontext } }) : '{}';
 }
 
 export interface GeminiAufruf {
@@ -80,7 +80,8 @@ export async function geminiHookAntwort(c: GeminiAufruf): Promise<string> {
   if (!e) return '';
   try {
     const claude = claudeNutzlast(e, c.payload ?? {});
-    return geminiAusgabe(e, kontextAus(await c.claudeLauf(JSON.stringify(claude), claude.hook_event_name!)));
+    const { kontext, mensch } = antwortTeile(await c.claudeLauf(JSON.stringify(claude), claude.hook_event_name!));
+    return geminiAusgabe(e, kontext, mensch);
   } catch {
     return '{}';
   }

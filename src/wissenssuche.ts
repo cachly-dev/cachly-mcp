@@ -51,6 +51,7 @@ import { entschaerfe, rahmeEin } from './einblendung-rahmen.js';
 import { schreibeGanz } from './platten-ablage.js';
 import { ALLTAG_ANTEIL, ALLTAG_MIN_LEKTIONEN } from './rangfolge-stellschrauben.js';
 import { abgeschaltet } from './schalter.js';
+import { meldeKopf } from './melde-weg.js';
 
 export interface WissensTreffer {
   id: string;
@@ -218,7 +219,7 @@ export function wissensAbrufMitFetch(apiUrl: string, jwt: string, fetchFn: typeo
     const res = await fetchFn(`${apiUrl}${pfad}`, {
       method: optionen.method,
       body: optionen.body,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+      headers: meldeKopf(jwt),
       signal: AbortSignal.timeout(fristMs),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -64,6 +64,8 @@ const MUSTER: Muster[] = [
   { name: 'GitLab-Token', re: /\bglpat-[A-Za-z0-9_-]{20,}\b/g },
   { name: 'Slack-Token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g },
   { name: 'Stripe-Schluessel', re: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
+  // `cky[_]` statt `cky_`: Waechter der Erweiterungen suchen in Projektdateien nach dem Wort, und dort liegt auch das Hook-Buendel.
+  { name: 'cachly-Schluessel', re: /\bcky[_][a-z]+_[A-Za-z0-9]{20,}\b/g },
   { name: 'KI-Anbieter-Schluessel', re: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{24,}\b/g },
   // Der Kopf ist begrenzt: `-eyJaaa...` ohne Punkt kostete sonst je Anfang den ganzen Rest
   // (quadratisch, Audit 12/2026). Ein JWT-Kopf hat rund 100 Zeichen.

@@ -33,12 +33,17 @@ import {
   frageAusPrompt,
   starteNebenlauf,
   type EinblendConfig,
+  type EinblendLektion,
 } from './einblendung.js';
 import { korrekturHinweis } from './korrektur-waechter.js';
 import { holeRegeln, merkeRegelLieferung, REGEL_HOOK_MS, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
 import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, holeWissensVorrat, wissenFuerPrompt } from './wissenssuche.js';
 import { holePostfach, POSTFACH_ABRUF_MS, type PostfachErgebnis } from './postfach.js';
 import { weckHinweis } from './postfach-warten.js';
+import { fremdHinweis, merkeProjekte, projektKontext, trenne, type ProjektOrt } from './projekt-bereich.js';
+import { ankerZeile, startZeile } from './quittung.js';
+import { aktiverRegelBlock } from './kritische-regeln.js';
+import type { Anker } from './anker.js';
 
 /** The subset of the Claude Code hook payload we care about. */
 export interface HookPayload {
@@ -66,8 +71,6 @@ export interface HookPayload {
   /** PostToolUseFailure: what went wrong; for Bash it starts with `Exit code N`. */
   error?: unknown;
   is_interrupt?: boolean;
-  /** Nur intern (antigravity-hook.ts): dieser Prompt bekommt die Regeln des Sitzungsstarts noch einmal. */
-  regeln_zeigen?: boolean;
   session_id?: string;
   cwd?: string;
 }
@@ -309,6 +312,10 @@ export interface EinblendDeps {
    * seiner eigenen, die Summe lag darueber, und der Hook gab nichts aus statt eines Teils.
    */
   bis?: number;
+  /** Das Projekt dieser Sitzung: Lektionen anderer Projekte bleiben draussen (projekt-bereich.ts). */
+  ort?: ProjektOrt;
+  /** Gesetzt, wenn in diesem Lauf der Anker faellig ist (ambient-hook.ts sitzungsWache). */
+  anker?: (lektionen: EinblendLektion[]) => Anker;
 }
 
 /** `at`: Stand des Bestands, wenn der frische nicht rechtzeitig kam (holeBestand), sonst undefined. Unter einer Stunde kein Wort. */
@@ -357,8 +364,15 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
         holeWissensVorrat(deps.cfg, { fetchFn: deps.fetchFn, fristMs: hoechstens(Math.min(geduld, WISSEN_ABRUF_MS)) }),
       ]);
       post = startPost;
-      // source "compact": nach /compact stehen die kritischen Regeln vorne (kritische-regeln.ts).
-      kontext = sitzungsKontextFuerQuelle(lessons, regeln, payload.source);
+      if (deps.ort) merkeProjekte(deps.ort.ordner, deps.ort.heim);
+      const { hier, woanders } = trenne(lessons, deps.ort && projektKontext(deps.ort.ordner, { ...deps.ort, lektionen: lessons }));
+      const anker = deps.anker?.(hier);
+      // Nach dem Verdichten: der Anker statt Regelblock und Lektionen (anker.ts). Regeln, die dort keinen Platz
+      // hatten, folgen danach. CACHLY_ANKER=0: wie bisher die kritischen Regeln vorn (kritische-regeln.ts).
+      kontext = anker?.text
+        ? [anker.text, regelBlock(regeln), aktiverRegelBlock(anker.uebrig).text].filter(Boolean).join('\n\n')
+        : [sitzungsKontextFuerQuelle(hier, regeln, payload.source), fremdHinweis(woanders)].filter(Boolean).join('\n\n');
+      quittung = anker?.text ? ankerZeile(anker, estimateTokens(anker.text)) : startZeile(hier, woanders);
       if (kontext) kontext = [altHinweis(at), kontext].filter(Boolean).join('\n\n');
       // Marke: die erste Werkzeugantwort des Servers laesst den Block dann weg.
       if (regelBlock(regeln) && kontext) merkeRegelLieferung(deps.cfg.instanceId, regeln.hash, payload.cwd ?? process.cwd());
@@ -390,7 +404,8 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
           // Learning (lernen.ts) only acts on UserPromptSubmit; the event decides.
           ereignis: event,
           editor: deps.editor,
-          regelnZeigen: payload.regeln_zeigen === true,
+          ort: deps.ort,
+          anker: deps.anker,
           fetchFn: deps.fetchFn,
         });
         // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Post, dann Wissen, dann Lektionen.

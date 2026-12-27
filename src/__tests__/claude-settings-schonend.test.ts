@@ -43,7 +43,8 @@ describe('installAmbientHooks schreibt projektbezogene Pfade (04.11.2026)', () =
     const text = readFileSync(datei, 'utf8');
     const befehle = Object.values(JSON.parse(text).hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>)
       .flat().flatMap((g) => g.hooks.map((h) => h.command));
-    expect(befehle).toHaveLength(4);
+    // SessionStart, UserPromptSubmit, PreToolUse, Stop und seit 0.14.85 PreCompact (vor-compact.ts).
+    expect(befehle).toHaveLength(5);
     for (const b of befehle) expect(b).toMatch(/^node "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/cachly-ambient-[a-z-]+\.mjs"$/);
     expect(text).not.toContain(p.replace(/\\/g, '\\\\'));
     expect(text).not.toContain(p.replace(/\\/g, '/'));

@@ -350,9 +350,23 @@ API traffic passes through Cloudflare, a US company. The
 Given an error, it walks the causal knowledge graph to find the root cause, the
 intermediate causes and the fix that worked, with its date and commands.
 
-**What if I hit the context-window limit mid-session?**
-Call `compact_recover`. It rebuilds your context from the Crystal, the recent
-sessions and the registry of work in progress. Usually one tool call is enough.
+**What if my session is compacted?**
+cachly puts one block of at most 350 tokens back: the rules of this project, your goal,
+instructions you gave, numbers, locked files and commands that still fail. What you changed on
+the way is named as no longer valid. Claude Code gets this after every compaction.
+Editors that do not report a compaction get it every 20 prompts. Clients without hooks get it
+from the MCP server, attached to a tool answer once the start of the session is probably gone.
+Or call `compact_recover` yourself.
+
+**I work on several projects with one Brain. Do they mix?**
+No. A lesson carries the project it was learned in, and lessons of other projects stay out of
+prompts, briefings and `smart_recall`. The answer says how many there are.
+`smart_recall(query, scope="all")` searches every project, `scope="<project>"` one of them, and
+so does naming the project in your question. A lesson is only kept out with proof: the stamp every
+save sets, a `project:<name>` tag, a topic such as `shop:deploy`, or file paths, and only for a
+project cachly knows. Lessons without proof stay visible. One product in several repositories,
+or a renamed repository: name the others in `CACHLY_PROJEKT_AUCH`. If your editor runs one cachly
+server for several windows, the projects open in them count as one.
 
 **How do I write lessons my agent finds again?**
 Lead with the decisive fact. The
@@ -391,9 +405,9 @@ list 8 plus `cachly_tool`, `CACHLY_PROFILE=codemode` for 2 plus `cachly_tool` (~
 | **`session_end`** | Save what you built; extract lessons from the summary and the git log |
 | **`learn_from_attempts`** | Store a structured lesson after any fix, deploy or discovery (with `author`, `visibility`) |
 | **`recall_best_solution`** | The known fix for a topic, with its success and failure history |
-| **`smart_recall`** | Hybrid BM25 + semantic + causal-graph search, 11 languages, quality-reranked |
+| **`smart_recall`** | Hybrid BM25 + semantic + causal-graph search, 11 languages, quality-reranked. Searches this project; `scope="all"` searches every project |
 | **`remember_context`** | Keep architecture findings, decisions and file summaries |
-| **`compact_recover`** | Recover your context after you hit the context-window limit |
+| **`compact_recover`** | Rules, goal and locks of this session after a compaction, then last session, handoff and open items |
 
 #### Team Brain and org knowledge graph
 
@@ -488,6 +502,7 @@ instance come from the environment or from `~/.cachly/credentials.json`, the fil
 
 | Set up | |
 |---|---|
+| `xray` | The files your team keeps fixing, from the last 100 commits. No account, no network. `--protect` stores them in your Brain, so your AI reads those fixes before it edits one of the files |
 | `demo` | Preview your Brain from git history (no account needed) |
 | `setup` (alias `autosetup`) | Interactive variant: pick editors yourself |
 | `init --editor <id>` | Write the config for one editor, with flags |
@@ -873,6 +888,9 @@ backend on every editor start.
 | `CACHLY_KONTROLLE_ANTEIL` | `5%` | Share of prompts in the control group. `0` turns the control group off, at most `50%` |
 | `CACHLY_ERKUNDUNG` | `10%` | Share of prompts that may try another setting. `0` keeps the leading setting, at most `10%` |
 | `CACHLY_WISSEN_VORRAT` | on | Encrypted local copy of the company knowledge for the prompt hook, so a slow server does not hold up your prompt. Set to `0` to keep nothing on disk; the hook then waits up to 4 seconds for the search |
+| `CACHLY_PROJEKT_TRENNUNG` | on | Lessons of other projects stay out. Set to `0` to show all of them everywhere |
+| `CACHLY_PROJEKT_AUCH` | none | Projects that belong to this one, e.g. `shop-api,shop-web` for one product in several repositories, or the old name of a renamed repository |
+| `CACHLY_ANKER` | on | Rules, goal and locks come back after a compaction. Set to `0` to turn it off. It also stops the session notes in `~/.cachly/sitzungen` (owner-only, secrets redacted, deleted after seven days) |
 | `CACHLY_RECALL_AUDIT` | unset | Set to `1` and `smart_recall` lists refuted lessons again, each with its warning line |
 | `CACHLY_HOOK_FRIST_MS` | per event | Time limit for one hook run in milliseconds, at most `50000`. Without it: 8 seconds for a prompt, 25 at session start, 9 at session start in Antigravity. Keep it below the timeout your editor gives the hook |
 | `CACHLY_POSTFACH` | on | Inbox in the prompt hook (messages from other AI tools). Set to `0` to turn it off |

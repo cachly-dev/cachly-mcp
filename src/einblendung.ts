@@ -41,10 +41,12 @@
 import { readFileSync, existsSync, writeFileSync, statSync, appendFileSync } from 'node:fs';
 import { schreibeGanz } from './platten-ablage.js';
 import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 
-import { Einblendbestand, torWoerter, type EinblendLektion } from './einblendung-kern.js';
+import { Einblendbestand, torWoerter, zaehleBelege, type EinblendLektion } from './einblendung-kern.js';
+import { heuhaufenText } from './cjk-woerter.js';
+import { REGEL_ANFANG } from './stehende-regeln.js';
 import { bestandPfad, kurzHash, leseBestand } from './bestand-datei.js';
 import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
 import { wohlgeformt } from './kuerzen.js';
@@ -64,6 +66,8 @@ import {
   SINN_EINBLENDUNG_ZEITLIMIT_MS,
 } from './rangfolge-stellschrauben.js';
 import { abgeschaltet } from './schalter.js';
+import { textListe } from './text-liste.js';
+import { merkeGebundene, projektKontext, trenne, type ProjektOrt } from './projekt-bereich.js';
 import { sinnTreffer, lektionsNaehe, type ExportVektor } from './einblendung-sinn.js';
 import { ohnePfade, pfadeAusFrage, pfadTreffer, pfadwegWieVorher } from './einblendung-pfad.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
@@ -84,6 +88,7 @@ import {
   type Entscheidung,
   type Kandidat,
 } from './lernen.js';
+import { meldeKopf } from './melde-weg.js';
 
 // Alles, was der abhaengigkeitsfreie Hook braucht, reist ueber diese Datei.
 export * from './einblendung-kern.js';
@@ -280,8 +285,7 @@ export async function frageVektorApi(
     const res = await fetchFn(`${cfg.apiUrl}/api/v1/embed`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.jwt}`,
+        ...meldeKopf(cfg.jwt),
         // Suchen vor Schreibenden (api/internal/handler/embed_schlange.go).
         'X-Cachly-Embed-Zweck': 'suche',
       },
@@ -334,12 +338,13 @@ async function holeVomServer(
       signal: AbortSignal.timeout(zeitlimitMs),
     });
     if (!res.ok) return null;
-    const j = await res.json() as { lessons?: unknown; note?: unknown; vectors?: unknown };
+    const j = await res.json() as { lessons?: unknown; note?: unknown; vectors?: unknown; bound_projects?: unknown };
     if (!Array.isArray(j?.lessons)) return null;
     if (j.lessons.length === 0 && typeof j.note === 'string' && j.note) return null;
     if (j.vectors && typeof j.vectors === 'object' && !Array.isArray(j.vectors)) {
       schreibeVektoren(cfg.instanceId, j.vectors as Record<string, ExportVektor>);
     }
+    merkeGebundene(j.bound_projects, homedir());
     // Der Export reicht die gespeicherten Werte roh durch: als Objekt ODER als
     // JSON-Zeichenkette. Beides annehmen.
     return (j.lessons as unknown[])
@@ -564,13 +569,29 @@ export function estimateTokens(str: unknown): number {
  * eine Lektion ab 30 Tagen ihr Alter: ohne beides sah die KI einer Notiz von vor vier Monaten
  * nicht an, dass die Regel daneben von heute ist.
  */
-export function renderLesson(l: EinblendLektion): string {
+export function renderLesson(l: EinblendLektion, andererBereich = false): string {
   const sev = `${regelRang(l) === 2 ? '📌 ' : ''}${l.severity ? `[${l.severity}] ` : ''}`;
   const what = String(l.what_worked ?? '').replace(/\s+/g, ' ').trim();
   const kurz = what.length > ANZEIGE_ZEICHEN ? `${what.slice(0, ANZEIGE_ZEICHEN)}…` : what;
   // Gueltigkeit nach Version: "gilt fuer next@<15, hier 15.2.0" (nur bei Abweichlern gesetzt).
   const vh = typeof l.versionshinweis === 'string' ? ` [${l.versionshinweis}]` : '';
-  return `- ${sev}${l.topic}${alterAb30(l)}${vh}: ${kurz}`;
+  const ort = geltungsort(l);
+  return `- ${sev}${l.topic}${alterAb30(l)}${vh}${ort && ` [${ort}]`}${andererBereich ? ` · ${ANDERER_BEREICH}` : ''}: ${kurz}`;
+}
+
+/** So heisst eine Lektion, die nur Worte mit der Frage teilt (ANDERER_BEREICH_ANTEIL). */
+export const ANDERER_BEREICH = 'other scope';
+
+/**
+ * Der Ordner, in dem die Lektion spielt: der gemeinsame Anfang ihrer `file_paths`, '' ohne einen. Zwei aehnliche Regeln
+ * fuer `src/billing` und `src/reports` sind damit auseinanderzuhalten. Absolute Pfade nennen Benutzernamen und bleiben weg.
+ */
+export function geltungsort(l: EinblendLektion): string {
+  const ordner = textListe(l.file_paths).map((p) => p.replace(/\\/g, '/').replace(/^\.\//, '')).filter((p) => !/^(?:\/|~|[a-z]:)/i.test(p)).map((p) => p.split('/').slice(0, -1));
+  const erster = ordner[0] ?? [];
+  const n = erster.findIndex((teil, i) => ordner.some((o) => o[i] !== teil));
+  const pfad = erster.slice(0, n < 0 ? undefined : n).join('/');
+  return pfad.length <= 40 ? pfad : '';
 }
 
 export interface AuswahlOptionen {
@@ -582,6 +603,8 @@ export interface AuswahlOptionen {
 
 export interface Auswahl {
   lessons: EinblendLektion[];
+  /** Die unter `lessons`, die nur Worte mit der Frage teilen. Sie bleiben an ihrem Platz und werden beschriftet. */
+  andere?: ReadonlySet<EinblendLektion>;
   tokens: number;
   topScore: number;
   belege: number;
@@ -615,6 +638,20 @@ export const REGEL_PLAETZE = 2;
  */
 export const REGEL_MIN_ANTEIL = 0.6;
 
+/**
+ * Unter diesem Anteil der besten Punkte heisst ein Treffer "other scope", aber nur, wenn eine andere der gezeigten Lektionen
+ * die Frage schon im Namen traegt: Dann gibt es eine zustaendige, und diese hier teilt nur Worte mit ihr.
+ *
+ * Warum (27.12.2026): Die sechs Fehler in Messlauf 5 (bench/agenten-checker) kamen nicht von einer fehlenden Regel. Der Agent
+ * mischte eine aehnliche hinein: die Kalenderwochen-Regel der Berichte in den Pfad fuer Anhaenge.
+ *
+ * Eingestellt an 19 gestanzten Aufgaben und den 50 ungeraden Fragen des echten Bestands (falsch beschriftete richtige / beschriftete
+ * andere, je Satz):
+ *   kein Frage-Wort im eigenen Namen, wie bei den Regeln   0/19  31/38   8/20  69/130   nimmt der richtigen oft das Gewicht
+ *   dieser Weg, 0,7                                        0/19  30/38   0/20   5/130
+ */
+const ANDERER_BEREICH_ANTEIL = 0.7;
+
 /** Die passenden Regeln unter den Kandidaten (angepinnteRegeln). Keine, die fuer andere Versionen gilt. */
 function regelnAus(frage: string, kandidaten: Geordnet[]): Geordnet[] {
   const beste = Math.max(0, ...kandidaten.map((x) => (x.sinn === undefined ? x.punkte : 0)));
@@ -644,15 +681,26 @@ export function waehleAus(frage: string, sortiert: Geordnet[], topK: number, tok
   // unter den Kandidaten: dieselbe Liste, kein Dateizugriff.
   sortiert = stufeEinblendungNachVersion(sortiert);
   const themen = new Set(regeln.map((x) => x.lektion.topic));
-  for (const { lektion } of [...regeln, ...sortiert.slice(0, topK).filter((x) => !themen.has(x.lektion.topic))]) {
-    const t = estimateTokens(renderLesson(lektion));
+  const spitze = sortiert[0] ?? regeln[0];
+  const beste = Math.max(0, ...sortiert.map((x) => (x.sinn === undefined ? x.punkte : 0)));
+  const worte = torWoerter(frage);
+  // Hat der Leser gelesen und die Lektion in seine obere Haelfte gesetzt, wiegt das mehr als die Wortpunkte.
+  const gelesen = sortiert.flatMap((x) => x.leser ?? []);
+  const leserMitte = (Math.min(...gelesen) + Math.max(...gelesen)) / 2;
+  const leserHoch = (x: Geordnet) => x.leser !== undefined && x.leser >= leserMitte;
+  const andere = new Set<EinblendLektion>();
+  const auswahl = [...regeln, ...sortiert.slice(0, topK).filter((y) => !themen.has(y.lektion.topic))];
+  const zustaendig = auswahl.some((x) => zaehleBelege(worte, heuhaufenText(String(x.lektion.topic ?? '').replace(REGEL_ANFANG, ''))) > 0);
+  for (const x of auswahl) {
+    const t = estimateTokens(renderLesson(x.lektion));
     if (verbraucht + t > tokenBudget) break;
-    gewaehlt.push(lektion);
+    gewaehlt.push(x.lektion);
+    if (zustaendig && x !== spitze && x.sinn === undefined && x.punkte < ANDERER_BEREICH_ANTEIL * beste && !leserHoch(x)) andere.add(x.lektion);
     verbraucht += t;
   }
-  const spitze = sortiert[0] ?? regeln[0];
   return {
     lessons: gewaehlt,
+    andere,
     tokens: verbraucht,
     // Die Punktzahl ist nur INNERHALB dieses Aufrufs vergleichbar.
     topScore: Math.round(spitze.punkte * 100) / 100,
@@ -801,8 +849,9 @@ export async function selectRelevantMitLeser(
 /** Der Text, den Claude Code je Prompt einblendet — oder '' fuer "nichts". */
 export function promptKontext(a: Auswahl): string {
   if (!a.lessons.length) return '';
-  const body = a.lessons.map(renderLesson).join('\n');
-  const regel = a.lessons.some((l) => regelRang(l) === 2) ? ' 📌 = active rule, it wins over older notes.' : '';
+  const body = a.lessons.map((l) => renderLesson(l, a.andere?.has(l))).join('\n');
+  const regel = (a.lessons.some((l) => regelRang(l) === 2) ? ' 📌 = active rule, it wins over older notes.' : '')
+    + (a.andere?.size ? ` "${ANDERER_BEREICH}" = shares words, but is about something else: do not mix it into this task.` : '');
   return `🧠 Cachly Brain — relevant lessons for this task (auto-recall, ${a.lessons.length}):${regel}\n` +
     `${rahmeEin(body)}\n(ambient-recall · ~${a.tokens} tokens · match score ${a.topScore})`;
 }
@@ -856,7 +905,7 @@ function sitzungsLektionen(alle: EinblendLektion[], schonGezeigt: ReadonlySet<un
     .sort((a, b) => (Number(b.recall_count) || 0) - (Number(a.recall_count) || 0))
     .slice(0, SITZUNG_TOP_N);
   if (!top.length) return '';
-  const body = top.map(renderLesson).join('\n');
+  const body = top.map((l) => renderLesson(l)).join('\n');
   // 03.11.2026 (plugin-briefing-claims-proven-reuse-on-empty-brain): "proven reuse" nur,
   // wenn eine der gezeigten Lektionen wirklich schon abgerufen wurde. Ein frisches Brain
   // hat nur Starter-Lektionen mit recall_count 0.
@@ -913,8 +962,10 @@ export interface PromptEinblendungOptionen {
   editor?: string;
   /** false: ohne Lernen (Arm 0, keine Kontrollgruppe). Sonst entscheidet die Umgebung (lernen.ts). */
   lernen?: boolean;
-  /** Den Regelblock des Sitzungsstarts voranstellen: fuer Editoren, die ein Verdichten nicht melden (antigravity-hook.ts). */
-  regelnZeigen?: boolean;
+  /** Das Projekt dieser Sitzung: Lektionen anderer Projekte bleiben draussen (projekt-bereich.ts). */
+  ort?: ProjektOrt;
+  /** Gesetzt, wenn der Anker faellig ist: in Editoren, die ein Verdichten nicht melden (anker.ts). */
+  anker?: (lektionen: EinblendLektion[]) => { text: string };
   /** Nur fuer Tests. */
   fetchFn?: typeof fetch;
 }
@@ -980,10 +1031,12 @@ export async function promptEinblendung(
   cfg: EinblendConfig,
   {
     nebenlauf, abrufMs, leser = true, session = null, protokoll = true,
-    ereignis = 'UserPromptSubmit', editor = '', lernen = true, regelnZeigen = false, fetchFn,
+    ereignis = 'UserPromptSubmit', editor = '', lernen = true, ort, anker, fetchFn,
   }: PromptEinblendungOptionen = {},
 ): Promise<PromptEinblendung> {
-  const { lessons, quelle } = await holeBestand(cfg, { nebenlauf, abrufMs, fetchFn });
+  const { lessons: alle, quelle } = await holeBestand(cfg, { nebenlauf, abrufMs, fetchFn });
+  const bereich = ort && projektKontext(ort.ordner, { ...ort, lektionen: alle });
+  const lessons = trenne(alle, bereich, prompt).hier;
   const einstellungen = lernEinstellungen();
   const lernt = lernen && einstellungen.aktiv && ereignis === 'UserPromptSubmit' && !!cfg.instanceId;
   const entscheidung: Entscheidung = lernt
@@ -1100,9 +1153,9 @@ export async function promptEinblendung(
       }) + '\n');
     } catch { /* bestes Bemuehen */ }
   }
-  const regeln = regelnZeigen ? aktiverRegelBlock(lessons).text : '';
+  // Der Anker gilt der Sitzung, nicht der Frage: er bleibt im eigenen Projekt, auch wenn sie ein anderes nennt.
   return {
-    kontext: [regeln, kontext].filter(Boolean).join('\n\n'),
+    kontext: [anker?.(trenne(alle, bereich).hier).text, kontext].filter(Boolean).join('\n\n'),
     quittung: kontext ? quittungsZeile(auswahl.lessons) : '',
     auswahl, quelle, bestand: lessons.length, entscheidung,
   };

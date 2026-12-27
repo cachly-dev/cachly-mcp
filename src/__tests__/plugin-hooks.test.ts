@@ -26,7 +26,7 @@ import { createServer, type Server } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { erzeugeDateien, jetbrainsDateien, vscodeDateien } from '../../scripts/plugin-hooks-schreiben.mjs';
+import { erzeugeDateien, jetbrainsDateien, verdichteListen, vscodeDateien } from '../../scripts/plugin-hooks-schreiben.mjs';
 import {
   HOOK_BUENDEL,
   HOOK_VORLAGE,
@@ -100,11 +100,36 @@ describe('Hook-Buendel — Erzeugnis und Quelle', () => {
           expect(ausgefuellt, ereignis).toBe(readFileSync(datei, 'utf8'));
         }
         const settings = JSON.parse(readFileSync(join(projekt, '.claude', 'settings.json'), 'utf8'));
-        expect(settings.hooks).toEqual(JSON.parse(readFileSync(join(ordner, SETTINGS_VORLAGE), 'utf8')));
+        // `init` verdrahtet zusaetzlich PreCompact, mit dem Skript des Sitzungsstarts. Die Vorlage der IDEs bleibt.
+        const { PreCompact, ...rest } = settings.hooks;
+        expect(rest).toEqual(JSON.parse(readFileSync(join(ordner, SETTINGS_VORLAGE), 'utf8')));
+        expect(PreCompact).toEqual([{ hooks: [{ ...rest.SessionStart[0].hooks[0], timeout: 5 }] }]);
       } finally {
         rmSync(projekt, { recursive: true, force: true });
       }
     });
+  });
+
+  it('lange Wortlisten werden zu einer Zeichenkette, mit genau denselben Eintraegen', () => {
+    const werte = (js: string, name: string): unknown => new Function(`${js.replace(/export /g, '')}; return ${name};`)();
+    const viele = (f: (i: number) => string) => Array.from({ length: 60 }, (_, i) => f(i)).join(', ');
+    for (const quelle of [
+      `const L = [${viele((i) => `'wort-${i}'`)}];`,
+      `const L = [${viele((i) => `'w${i}|deploy|art-${i % 3}'`)}];`, // wiederkehrende Schwaenze
+      `const L = [${viele((i) => `['ä${i}', 'b${i}']`)}];`,
+      `const L = [${viele((i) => `['k${i}', ['x', 'y${i}']]`)}];`,
+      // Wiederkehrende Woerter werden zu Nummern, auch neben kurzen, die ausgeschrieben bleiben, und neben Schwaenzen.
+      `const L = [${viele((i) => `['datenbank-${i % 7}', ['js', 'verbindung-${i % 11}', 'a${i}', 'datenbank-${(i + 3) % 7}']]`)}];`,
+      `const L = [${viele((i) => `'wort-${i}|verbindung-${i % 5}|verbindung-${i % 3}'`)}];`,
+      `const L = [${viele((i) => `['#${i % 4}', 'verbindung-${i % 3}']`)}];`, // das Zeichen der Verweise kommt selbst vor
+    ]) {
+      const kurz = verdichteListen(quelle);
+      expect(kurz.length, quelle.slice(0, 40)).toBeLessThan(quelle.length);
+      expect(werte(kurz, 'L')).toEqual(werte(quelle, 'L'));
+    }
+    for (const bleibt of ["const L = ['a', 'b'];", `const L = [${viele((i) => String(i))}];`]) expect(verdichteListen(bleibt)).toBe(bleibt);
+    // Nur Aufrufe auf oberster Ebene bekommen die Notiz, die esbuild ungenutzte Konstanten streichen laesst.
+    expect(verdichteListen("const A = ['x'].join('');\nfunction f() { return g(); }")).toBe("const A = /* @__PURE__ */ ['x'].join('');\nfunction f() { return g(); }");
   });
 
   it('das Buendel braucht kein node_modules — nur Node-Bordmittel', () => {
@@ -352,7 +377,9 @@ describe('Plugin-Lauf — das echte Buendel', () => {
     for (const e of PLUGIN_HOOK_EVENTS) {
       const r = await lauf(BUENDEL, [e, '--plugin'], prompt(e));
       expect(r.status, e).toBe(0);
-      expect(r.stdout, e).toBe('');
+      // PreCompact arbeitet lokal: der Merkzettel kennt den Prompt von eben. Kein anderes Ereignis sagt etwas.
+      if (e === 'PreCompact') expect(r.stdout).toContain('Keep these facts in the summary');
+      else expect(r.stdout, e).toBe('');
       expect(r.ms, `${e}: ${r.ms} ms, Leerlauf ${leer.ms} ms`).toBeLessThan(grenze);
     }
     // Seit dem 12.10.2026 legt SessionStart das Konto an (erster-prompt.test.ts).
@@ -487,7 +514,7 @@ function schreibeProtokoll(pfad: string) {
 }
 
 describe('PreCompact und Bash-Wache: das echte Buendel', () => {
-  it('PreCompact sichert, SessionStart(compact) stellt den Stand vor das Briefing; /context bekommt nur Geschwaerztes', async () => {
+  it('PreCompact schreibt den Merkzettel, SessionStart(compact) stellt den Anker vorn hin; /context bekommt nur Geschwaerztes', async () => {
     schreibeJson(join(heim, '.cachly', 'credentials.json'), { apiKey: 'cky_k', instanceId: instanz });
     const protokollPfad = join(tmp, 'sitzung.jsonl');
     schreibeProtokoll(protokollPfad);
@@ -503,16 +530,20 @@ describe('PreCompact und Bash-Wache: das echte Buendel', () => {
 
     const nach = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's-compact', cwd: projekt });
     const kontext: string = JSON.parse(nach.stdout).hookSpecificOutput.additionalContext;
-    expect(kontext.startsWith('[cachly] In-flight work saved right before compaction (manual)')).toBe(true);
+    expect(kontext.startsWith('<cachly-anchor>\nKept by cachly across compaction 1.')).toBe(true);
     expect(kontext).toContain('src/kern.ts');
-    expect(kontext).toContain('`npm run build` exit 2: error TS2304');
+    expect(kontext).toMatch(/- npm run build.* \(exit 2: error TS2304/);
     expect(kontext).toContain('Niemals force-push.');
     expect(kontext).not.toContain(UNECHT);
-    // Das Briefing kommt danach wie immer.
+    // Ohne ausdrueckliche Regel im Brain stehen die kritischen Lektionen als Regeln da.
     expect(kontext).toContain('fail2ban');
-    // Nur einmal.
+    // Nach dem naechsten Verdichten wieder: die Zusammenfassung von eben ist dann auch weg.
     const wieder = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's-compact', cwd: projekt });
-    expect(wieder.stdout).not.toContain('In-flight work');
+    expect(wieder.stdout).toContain('across compaction 2.');
+    expect(wieder.stdout).toContain('Niemals force-push.');
+    // Eine andere Sitzung im selben Projekt bekommt davon nichts.
+    const andere = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's-andere', cwd: projekt });
+    expect(andere.stdout).not.toContain('Niemals force-push.');
   });
 
   it('PreCompact mit haengendem Server: Exit 0 an der Frist; die lokale Sicherung gilt auch ohne Schluessel', async () => {
@@ -537,7 +568,7 @@ describe('PreCompact und Bash-Wache: das echte Buendel', () => {
     rmSync(join(heim, '.cachly', 'credentials.json'), { force: true });
     const nach = await lauf(BUENDEL, ['SessionStart', '--plugin'], { hook_event_name: 'SessionStart', source: 'compact', session_id: 's2', cwd: projekt });
     expect(nach.status).toBe(0);
-    expect(nach.stdout).toContain('In-flight work saved right before compaction (auto)');
+    expect(nach.stdout).toContain('Kept by cachly across compaction 1.');
   });
 
   it('Bash rot, dann gruen: genau eine Lektion ueber /learn; ein Erfolg ohne offenen Fehlschlag fragt nichts', async () => {

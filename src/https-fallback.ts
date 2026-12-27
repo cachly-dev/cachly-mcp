@@ -43,6 +43,8 @@ import { createHash } from 'node:crypto';
 import { ursachenCodes } from './netz-fehler.js';
 import { istRemoteErlaubt } from './remote-zugang.js';
 import { HINWEISE } from './werkzeug-hinweise.js';
+import { fremdHinweis, trenne } from './projekt-bereich.js';
+import { anderswoZeile, serverBereich, stempelFuer, suchBereich } from './server-bereich.js';
 
 // ── 1. Fehler einordnen ──────────────────────────────────────────────────────
 
@@ -334,6 +336,8 @@ export interface HttpsZiel {
   instanzId: string;
   fetchFn?: FetchLike;
   timeoutMs?: number;
+  /** X-Cachly-Project-Id/-Name fuer den entfernten Server (server-bereich.ts projektKopf). Nur Kanal A. */
+  projektKopf?: Record<string, string>;
   /** Pause zwischen zwei Versuchen (Tests setzen sie auf sofort). */
   warte?: (ms: number) => Promise<void>;
 }
@@ -516,6 +520,7 @@ export async function rufeRemoteMcp(
       Accept: 'application/json',
       Authorization: `Bearer ${ziel.token}`,
       'X-Cachly-Instance': ziel.instanzId,
+      ...ziel.projektKopf,
     },
     body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: argumente } }),
     signal: AbortSignal.timeout(frist),
@@ -583,6 +588,7 @@ export interface RestLektion {
   ts?: string;
   author?: string;
   file_paths?: string[];
+  projekt?: unknown;
 }
 
 interface RecallAntwort { recalled_lessons?: number; total_recalls?: number; top_lessons?: RestLektion[] }
@@ -592,7 +598,7 @@ interface MemoryAntwort {
   topics?: string[];
   context_categories?: { category: string; count: number }[];
   top_lessons?: RestLektion[];
-  last_session?: { summary?: string; ts?: string; files_changed?: string[]; lessons_learned?: number } | null;
+  last_session?: { summary?: string; ts?: string; files_changed?: string[]; lessons_learned?: number; projekt?: unknown } | null;
   notice?: string;
 }
 interface PredictionsAntwort {
@@ -698,7 +704,12 @@ export async function rufeRestFallback(
         query, limit: zahl(args.limit, 8, 25), source: 'mcp-https',
       });
       const titel = name === 'smart_recall' ? '🧠 **Smart Recall**' : '🔎 **Brain Search**';
-      return ok(`${titel} for: _"${query}"_\n\n${formatiereLektionen(a.top_lessons ?? [])}`);
+      // brain_search nennt sich "ueber alles" und bleibt es; getrennt wird smart_recall, wie auf dem direkten Weg.
+      const bereich = name === 'smart_recall' ? suchBereich(args.scope, { lektionen: a.top_lessons }) : { kontext: null, hinweis: '' };
+      const { hier, woanders } = trenne(a.top_lessons ?? [], bereich.kontext, query);
+      const anderswo = anderswoZeile([...woanders].flatMap(([projekt, l]) => l.map(({ topic }) => ({ projekt, topic }))));
+      const notizen = [bereich.hinweis, anderswo].filter(Boolean).map((n) => `> ${n}`).join('\n');
+      return ok(`${titel} for: _"${query}"_\n\n${notizen ? `${notizen}\n\n` : ''}${formatiereLektionen(hier)}`);
     }
 
     case 'recall_best_solution': {
@@ -714,7 +725,7 @@ export async function rufeRestFallback(
 
     case 'learn_from_attempts':
     case 'team_learn': {
-      const koerper = lernKoerper(name, args);
+      const koerper: Record<string, unknown> = { ...lernKoerper(name, args), projekt: stempelFuer(null, args).projekt ?? null };
       const a = await rest<{ ok?: boolean; topic?: string; room?: string; proposed?: boolean }>(ziel, 'POST', '/learn', koerper);
       const verloren = LERN_FELDER_OHNE_REST.filter((f) => args[f] !== undefined && args[f] !== '');
       const satz = a.proposed
@@ -795,9 +806,15 @@ export async function rufeRestFallback(
         `🧠 **Session started** (${m.lesson_count ?? 0} lessons, ${m.context_count ?? 0} context entries)`,
       ];
       if (m.notice) teile.push(`📣 ${m.notice}`);
-      if (m.last_session?.summary) teile.push(`**Last session:** ${m.last_session.summary}`);
-      if (passend.length) teile.push(`**Relevant for "${focus}":**\n${formatiereLektionen(passend)}`);
-      else if ((m.top_lessons ?? []).length) teile.push(`**Most used lessons:**\n${formatiereLektionen((m.top_lessons ?? []).slice(0, 5))}`);
+      const bereich = serverBereich({ workspacePath: args.workspace_path, lektionen: [...passend, ...(m.top_lessons ?? [])] });
+      const meistgenutzt = trenne(m.top_lessons ?? [], bereich, focus);
+      const hier = trenne(passend, bereich, focus).hier;
+      if (m.last_session?.summary && trenne([{ projekt: m.last_session.projekt }], bereich, focus).hier.length) {
+        teile.push(`**Last session:** ${m.last_session.summary}`);
+      }
+      if (hier.length) teile.push(`**Relevant for "${focus}":**\n${formatiereLektionen(hier)}`);
+      else if (meistgenutzt.hier.length) teile.push(`**Most used lessons:**\n${formatiereLektionen(meistgenutzt.hier.slice(0, 5))}`);
+      if (meistgenutzt.woanders.size) teile.push(fremdHinweis(meistgenutzt.woanders));
       return ok(teile.join('\n\n'));
     }
 

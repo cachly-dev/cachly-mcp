@@ -69,8 +69,10 @@ const GIT_NUR_LESEND = new Set(['status', 'log', 'diff', 'show', 'remote', 'rev-
  * Umleitung nach /dev/null oder 2>&1 zaehlt nicht als Schreiben.
  */
 export function befehlLiestNur(befehl: string): boolean {
-  const ohneHarmlos = befehl.replace(/\d?>&\d/g, ' ').replace(/\d?>>?\s*\/dev\/null/g, ' ').replace(/\d?>>?\s*\$null/gi, ' ').replace(/\d?>>?\s*NUL\b/g, ' ');
-  if (/>/.test(ohneHarmlos.replace(/"[^"]*"|'[^']*'/g, ''))) return false;
+  // Was in Anfuehrungszeichen steht, trennt und schreibt nicht: `grep "a|b" x` liest nur.
+  const ohneHarmlos = befehl.replace(/"[^"]*"|'[^']*'/g, '""')
+    .replace(/\d?>&\d/g, ' ').replace(/\d?>>?\s*\/dev\/null/g, ' ').replace(/\d?>>?\s*\$null/gi, ' ').replace(/\d?>>?\s*NUL\b/g, ' ');
+  if (/>/.test(ohneHarmlos)) return false;
   const teile = ohneHarmlos.split(/&&|\|\||[;|\n]/).map((t) => t.trim()).filter(Boolean);
   if (!teile.length) return true;
   return teile.every((teil) => {

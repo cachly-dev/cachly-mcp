@@ -27,6 +27,7 @@ import {
   type TransportEinstellung,
 } from '../https-fallback.js';
 import { istMehrmandant, setzeMehrmandant } from '../remote-zugang.js';
+import { imTestProjekt, mitEigenemHeim } from './test-projekt.js';
 
 /**
  * ABNAHME: Brain ueber HTTPS :443, wenn der Brain-Port gesperrt ist.
@@ -316,6 +317,8 @@ describe('Kanal A: rufeRemoteMcp', () => {
 const LEKTION = { topic: 'deploy:api', outcome: 'success', what_worked: 'RUN MIGRATIONS FIRST', severity: 'critical', author: 'heinrich', recall_count: 3 };
 
 describe('Kanal B: rufeRestFallback', () => {
+  mitEigenemHeim();
+  imTestProjekt();
   it('smart_recall -> POST /recall mit query und limit', async () => {
     const { fetchFn, aufrufe } = attrappe({ '/recall': { json: { recalled_lessons: 1, top_lessons: [LEKTION] } } });
     const erg = await rufeRestFallback('smart_recall', { query: 'deploy', limit: 99 }, ziel(fetchFn));
@@ -346,6 +349,8 @@ describe('Kanal B: rufeRestFallback', () => {
     expect(aufrufe[0].body).toEqual({
       topic: 'deploy:api', outcome: 'success', what_worked: 'X', what_failed: 'Y', severity: 'major',
       tags: ['a'], file_paths: ['api/x.go'], search_questions: ['wie?'], source: 'mcp-https',
+      // Woher die Lektion stammt (server-bereich.ts): nur Kennung und Repo-Name.
+      projekt: { id: expect.stringMatching(/^p_[0-9a-f]{16}$/), name: expect.any(String) },
     });
     expect(erg?.text).toContain('saved');
     expect(erg?.text).toContain('Not stored over this channel: depends_on');

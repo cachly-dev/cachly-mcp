@@ -55,7 +55,7 @@ describe('team-pack: erzeugen', () => {
     const p = JSON.parse(lies(PAKET_DATEI)) as TeamPaket;
     expect(p.rules.map((r) => r.id)).toEqual(['r1', 'r2']);
     expect(p.skills.items.map((s) => `${s.source}:${s.name}`)).toEqual(['lessons:cachly-billing', 'dashboard:cachly-skill-release']);
-    expect(Object.keys(p.hooks.settings).sort()).toEqual(['PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+    expect(Object.keys(p.hooks.settings).sort()).toEqual(['PreCompact', 'PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
     expect(Object.keys(p.hooks.files)).toHaveLength(5);
     expect(JSON.parse(lies('.mcp.json')).mcpServers.cachly.env).toEqual({ CACHLY_BRAIN_INSTANCE_ID: ID });
     const { code, text } = await lauf(['--check']);

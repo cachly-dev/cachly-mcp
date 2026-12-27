@@ -18,6 +18,8 @@ import { defaultLedgerPath } from '../ambient-ledger.js';
 import { defaultMilestonePath } from '../funnel-milestones.js';
 import { defaultKostprobePath } from '../kostprobe.js';
 import { standPfad } from '../neue-fassung.js';
+import { registerPfad } from '../projekt-bereich.js';
+import { neuerZettel, schreibeZettel } from '../merkzettel.js';
 import { AUFTRAG, FEHLSCHLAG, SPERRE } from '../konto-anlegen.js';
 import { bestandPfad, NETZ_PROTOKOLL, sicherungsPfad } from '../einblendung.js';
 import { armePfad, lernOrdner } from '../lernen.js';
@@ -507,8 +509,10 @@ describe('Heimordner und Temp-Ordner (--global)', () => {
       credentialsPath({ home: heim }), join(heim, '.cachly', basename(defaultLedgerPath())), join(heim, '.cachly', basename(defaultMilestonePath())),
       join(heim, '.cachly', basename(defaultKostprobePath())), standPfad(heim), join(heim, '.cachly', SPERRE),
       join(heim, '.cachly', FEHLSCHLAG), join(heim, '.cachly', AUFTRAG), join(heim, '.cachly', `${AUFTRAG}.4711.genommen`),
-      `${credentialsPath({ home: heim })}.4711-1.tmp`,
+      `${credentialsPath({ home: heim })}.4711-1.tmp`, registerPfad(heim),
     ]) { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, '{}', 'utf8'); }
+    // Merkzettel je Sitzung: Saetze des Menschen, sie duerfen nicht liegen bleiben.
+    schreibeZettel(heim, join(heim, 'proj'), 's1', { ...neuerZettel(), ziel: 'Zahlung umstellen' });
     return { heim, tmpD };
   }
 

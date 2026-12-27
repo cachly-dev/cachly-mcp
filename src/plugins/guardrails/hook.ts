@@ -8,7 +8,7 @@
  */
 
 import { bestandPfad, leseBestand } from '../../bestand-datei.js';
-import { bloecke, eintraegeAus, leseSchwanz } from '../../vor-compact.js';
+import { bloecke, eintraegeAus, leseSchwanz } from '../../protokoll-lesen.js';
 import { istPluginAktiv } from '../registry.js';
 import {
   aktionAusHook, baueGuardrails, hookAntwort as antwortAus, type Aktion, type RegelLektion,

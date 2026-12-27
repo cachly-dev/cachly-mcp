@@ -739,6 +739,7 @@ const TOOLS = [
           description: 'Files you are working on, e.g. ["src/auth/service.ts"]. Lessons learned around these files rank higher.',
         },
         limit: { type: 'number', description: 'Max results, 1-20 (default 8).' },
+        scope: { type: 'string', description: 'Default: this project. "all" searches every project, a project name searches that one.' },
         decision_hint: {
           type: 'boolean',
           description: 'Append one JSON block: Answer, BridgeQuery or Abstain (default false).',
@@ -774,7 +775,7 @@ const TOOLS = [
         },
         workspace_path: {
           type: 'string',
-          description: 'Absolute path to the project root. If no session_end was found (e.g. context limit hit), reads git log to reconstruct what happened since last session.',
+          description: 'Absolute path to the project root. Keeps lessons of other projects out. If no session_end was found, reads git log to reconstruct what happened since last session.',
         },
       },
       required: [],
@@ -2429,9 +2430,8 @@ const TOOLS = [
   {
     name: 'compact_recover',
     description:
-      'Call FIRST after any context limit hit / compaction. Reconstructs full context from Memory Crystal + ' +
-      'recent sessions + WIP registry + open failures. Returns a condensed briefing so the new context ' +
-      'window starts exactly where the previous one left off — no lost progress.',
+      'Call FIRST after any context limit hit / compaction. Starts with the rules, goal and locks of this session ' +
+      '(max 350 tokens, outdated rules left out), then last session, handoff, WIP registry and open items of this project.',
     inputSchema: {
       type: 'object',
       properties: {
