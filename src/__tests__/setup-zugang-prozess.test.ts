@@ -131,12 +131,26 @@ describe('Einrichtung als echter Prozess', () => {
     ['login meldet immer neu an', ['login'], GESPEICHERT, [GESPEICHERT]],
     ['abgelehnter Schluessel: Anmeldung', ['autopilot'], GESPEICHERT, []],
     ['Schluessel ohne das gewuenschte Brain: Anmeldung', ['autopilot', '--instance-id', FREMD], GESPEICHERT, [GESPEICHERT]],
-    ['Test-Schluessel: Anmeldung', ['autopilot'], TEST, [TEST]],
+    ['abgelehnter Test-Schluessel: Anmeldung, nie still ein zweites Test-Brain', ['autopilot'], TEST, []],
   ])('%s', async (_name, args, schluessel, gueltig) => {
     const g = await gegenstelle(undefined, gueltig);
     aufraeumen.push(() => g.server.close());
     await starte(args, g.url, heimMit(schluessel));
     expect(anmeldungen(g.anfragen)).toBe(1);
+  }, 60_000);
+
+  // Bis 0.14.82 verlangte der zweite Lauf eines Test-Nutzers eine Anmeldung: der
+  // gespeicherte Test-Schluessel zaehlte nicht.
+  it('gueltiger Test-Schluessel: weiter ohne Anmeldung, der Weg ins eigene Konto steht da', async () => {
+    const g = await gegenstelle(undefined, [TEST]);
+    aufraeumen.push(() => g.server.close());
+    const heim = heimMit(TEST);
+    const { ausgabe } = await starte(['autopilot'], g.url, heim);
+    expect(anmeldungen(g.anfragen)).toBe(0);
+    expect(g.anfragen.filter((a) => a.pfad === '/auth/instant-trial')).toHaveLength(0);
+    expect(ausgabe).toContain('Using the free test Brain on this machine');
+    expect(ausgabe).toContain('npx -y @cachly-dev/mcp-server@latest login');
+    expect(ablage(heim)).toBe(TEST);
   }, 60_000);
 
   it('verbrauchter --pair-Code: weiter mit der Anmeldung statt Abbruch', async () => {

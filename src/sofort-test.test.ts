@@ -1,10 +1,14 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   userAgent,
   sofortTestUrl,
   leseAntwort,
   holeSofortTest,
+  sofortTestNochmal,
+  sofortTestOffen,
   _sperreZuruecksetzen,
+  ABKUEHLUNG_MS,
+  GRENZE_SPERRE_MS,
 } from './sofort-test.js';
 
 describe('Sofort-Test: der neue Nutzer hat nach der Installation keinen Schritt mehr', () => {
@@ -99,16 +103,6 @@ describe('Sofort-Test: der neue Nutzer hat nach der Installation keinen Schritt 
       expect(gespeichert).toEqual([]);
     });
 
-    it('ein Fehler der Gegenstelle wirft nicht, er gibt null', async () => {
-      const t = await holeSofortTest({
-        apiUrl: 'https://api.test',
-        version: '1.0.0',
-        holen: (async () => { throw new Error('offline'); }) as unknown as typeof fetch,
-        speichern: () => {},
-      });
-      expect(t).toBeNull();
-    });
-
     it('HTTP 429 gibt null, nicht eine halbe Einrichtung', async () => {
       const t = await holeSofortTest({
         apiUrl: 'https://api.test',
@@ -117,21 +111,6 @@ describe('Sofort-Test: der neue Nutzer hat nach der Installation keinen Schritt 
         speichern: () => {},
       });
       expect(t).toBeNull();
-    });
-
-    /*
-     * Die Gegenstelle laesst 5 Versuche je IP und Stunde zu. Ein Werkzeugaufruf
-     * im Sekundentakt haette die Grenze in einer Minute gerissen — und danach
-     * fuer eine Stunde JEDEN echten Nutzer hinter derselben Adresse mitgesperrt.
-     * Ein Firmennetz hat eine Adresse.
-     */
-    it('versucht es hoechstens EINMAL je Prozess', async () => {
-      let rufe = 0;
-      const holen = (async () => { rufe++; throw new Error('offline'); }) as unknown as typeof fetch;
-      for (let i = 0; i < 5; i++) {
-        await holeSofortTest({ apiUrl: 'https://api.test', version: '1.0.0', holen, speichern: () => {} });
-      }
-      expect(rufe).toBe(1);
     });
 
     it('die Herkunft steht wirklich im abgeschickten Kopf', async () => {
@@ -148,6 +127,123 @@ describe('Sofort-Test: der neue Nutzer hat nach der Installation keinen Schritt 
         env: { CACHLY_QUELLE: 'claude-code-plugin' },
       });
       expect(gesehen).toBe('cachly-claude-code-plugin/0.10.138');
+    });
+  });
+
+  /*
+   * Ein Aussetzer ist keine Absage (27.12.2026). Bis 0.14.82 gab es genau eine
+   * Anfrage je Prozess: ein 502 waehrend eines Deploys, und der neue Nutzer stand
+   * bis zum Neustart des Editors vor der Browser-Anmeldung. Die sofortige
+   * Wiederholung steht in setup-ausdauer.test.ts.
+   */
+  describe('Aussetzer und Absage', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const ja = () => new Response('{"api_key":"cky_trial_a","instance_id":"uuid-a"}', { status: 201 });
+    const status = (n: number, koerper = '{"error":"x"}') => () => new Response(koerper, { status: n });
+    const keinNetz = (): Response => { throw new TypeError('fetch failed'); };
+
+    /** Gegenstelle mit fester Antwortfolge. */
+    function probe(...folge: Array<() => Response>) {
+      const lauf = { rufe: 0, gespeichert: [] as string[] };
+      const hole = (speichern = (k: string) => { lauf.gespeichert.push(k); }) => holeSofortTest({
+        apiUrl: 'https://api.test',
+        version: '1.0.0',
+        holen: (async () => (folge[lauf.rufe++] ?? folge.at(-1)!)()) as unknown as typeof fetch,
+        speichern,
+      });
+      return { lauf, hole };
+    }
+    const spaeter = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    it.each([
+      ['kein Netz', keinNetz],
+      ['502 waehrend eines Deploys', status(502, 'bad gateway')],
+      ['500', status(500)],
+      ['408', status(408)],
+      ['eine Anmeldeseite statt JSON (Hotel-WLAN)', status(200, '<html>')],
+    ])('%s: wirft nie, sperrt nur kurz', async (_, aussetzer) => {
+      const { lauf, hole } = probe(aussetzer, ja);
+      expect(await hole()).toBeNull();
+      // Sonst risse ein Werkzeugaufruf im Sekundentakt die Grenze der Gegenstelle.
+      for (let i = 0; i < 5; i++) expect(await hole()).toBeNull();
+      expect(lauf.rufe).toBe(1);
+      expect(lauf.gespeichert).toEqual([]);
+
+      spaeter(ABKUEHLUNG_MS - 1);
+      expect(sofortTestOffen()).toBe(false);
+      spaeter(1);
+      expect(sofortTestOffen()).toBe(true);
+      expect((await hole())?.instanzId).toBe('uuid-a');
+      expect(lauf.gespeichert).toEqual(['cky_trial_a']);
+    });
+
+    it('nach einem Aussetzer darf der Aufrufer sofort noch einmal', async () => {
+      const { lauf, hole } = probe(status(502), ja);
+      await hole();
+      expect(sofortTestNochmal()).toBe(true);
+      expect((await hole())?.apiKey).toBe('cky_trial_a');
+      expect(lauf.rufe).toBe(2);
+    });
+
+    it.each([
+      ['400', status(400)],
+      ['403', status(403)],
+      ['404', status(404)],
+      ['unvollstaendige Zusage: das Konto gibt es schon', status(201, '{"api_key":"cky_trial_a"}')],
+      ['ein Test: mehr als einen gibt es nicht', ja],
+    ])('%s: dieser Prozess fragt nie wieder', async (_, antwort) => {
+      const { lauf, hole } = probe(antwort, ja);
+      await hole();
+      expect(sofortTestNochmal()).toBe(false);
+      spaeter(24 * GRENZE_SPERRE_MS);
+      expect(sofortTestOffen()).toBe(false);
+      expect(await hole()).toBeNull();
+      expect(lauf.rufe).toBe(1);
+    });
+
+    it('auch nicht, wenn der Schluessel sich nicht ablegen laesst: das Konto gibt es schon', async () => {
+      const { lauf, hole } = probe(ja);
+      expect(await hole(() => { throw new Error('EROFS'); })).toBeNull();
+      expect(sofortTestNochmal()).toBe(false);
+      expect(await hole()).toBeNull();
+      expect(lauf.rufe).toBe(1);
+    });
+
+    /*
+     * Die Gegenstelle laesst 5 Versuche je IP und Stunde zu. Wer trotzdem weiter
+     * fragt, sperrt fuer eine Stunde JEDEN echten Nutzer hinter derselben Adresse
+     * mit. Ein Firmennetz hat eine Adresse.
+     */
+    it('nach 429 ist eine Stunde Ruhe', async () => {
+      const { lauf, hole } = probe(status(429), ja);
+      expect(await hole()).toBeNull();
+      expect(sofortTestNochmal()).toBe(false);
+      spaeter(GRENZE_SPERRE_MS - 1);
+      expect(await hole()).toBeNull();
+      expect(lauf.rufe).toBe(1);
+      spaeter(1);
+      expect(await hole()).not.toBeNull();
+    });
+
+    it('zwei gleichzeitige Aufrufe: nur einer fragt', async () => {
+      const { lauf, hole } = probe(ja);
+      const beide = await Promise.all([hole(), hole()]);
+      expect(lauf.rufe).toBe(1);
+      expect(beide.filter(Boolean)).toHaveLength(1);
+    });
+
+    it('403 sign_in_required sagt dem Aufrufer, dass der Test abgeschaltet ist', async () => {
+      let gemeldet = 0;
+      await holeSofortTest({
+        apiUrl: 'https://api.test',
+        version: '1.0.0',
+        holen: (async () => new Response('{"error":"sign_in_required"}', { status: 403 })) as unknown as typeof fetch,
+        speichern: () => {},
+        onAnmeldungNoetig: () => { gemeldet++; },
+      });
+      expect(gemeldet).toBe(1);
     });
   });
 });

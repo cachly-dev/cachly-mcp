@@ -59,6 +59,14 @@ describe('Hook-Buendel — Erzeugnis und Quelle', () => {
     expect(vorhanden).toEqual(Object.keys(soll).sort());
   });
 
+  // 27.12.2026: Ab 256 KiB je Datei bricht der Spiegel nach cachly-dev/skills ab
+  // (.github/workflows/mirror-skills.yml), und zwar erst nach dem Merge. Hier faellt es vorher auf.
+  it('jede Datei in hooks/ bleibt unter 256 KiB', () => {
+    for (const name of readdirSync(join(SDK, PLUGIN_HOOK_DIR))) {
+      expect(statSync(join(SDK, PLUGIN_HOOK_DIR, name)).size, name).toBeLessThan(256 * 1024);
+    }
+  });
+
   // 04.11.2026: Das JetBrains-Plugin schrieb bis 0.9.7 eine eigene Abschrift der Skripte und blieb
   // bei v3 stehen (npx je Prompt, 7,7 s warm gegen 10 s Grenze). Jetzt tragen JetBrains und VS Code
   // Buendel und Vorlagen; ihre eigenen Tests vergleichen ihre Abschriften damit. Der oeffentliche

@@ -30,10 +30,24 @@
 // abgelaufener oder falscher. Ein stiller zweiter Account waere schlimmer als
 // eine Fehlermeldung: der Nutzer suchte seine Daten im falschen Brain.
 //
-// Und es wird hoechstens EINMAL je Prozess versucht. Die Gegenstelle laesst
-// 5 Versuche je IP und Stunde zu; ein Werkzeugaufruf im Sekundentakt haette
-// die Grenze in einer Minute gerissen und danach fuer eine Stunde jeden
-// echten Nutzer hinter derselben Adresse mitgesperrt.
+// Und nach einer klaren Antwort (Test bekommen, abgelehnt, Grenze erreicht) wird
+// in diesem Prozess nicht weiter gefragt. Die Gegenstelle laesst 5 Versuche je
+// IP und Stunde zu; ein Werkzeugaufruf im Sekundentakt haette die Grenze in
+// einer Minute gerissen und danach fuer eine Stunde jeden echten Nutzer hinter
+// derselben Adresse mitgesperrt.
+//
+// ── Ein Aussetzer ist keine Absage (27.12.2026) ─────────────────────────────
+//
+// Bis 0.14.82 gab es genau EINE Anfrage je Prozess. Ein Funkloch oder ein 502
+// waehrend eines Deploys genuegte, und der neue Nutzer stand fuer die ganze
+// Lebenszeit des Editors vor der Browser-Anmeldung, obwohl der Test eine
+// Sekunde spaeter da gewesen waere. Jetzt sperrt ein Aussetzer nur kurz: der
+// Server fragt gleich noch zweimal (testBrainMitAusdauer in setup-ausdauer.ts),
+// und nach ABKUEHLUNG_MS darf es ein spaeterer Aufruf wieder versuchen.
+//
+// Die Wiederholung steht bewusst nicht hier: diese Datei steckt auch im Hook-
+// Buendel, und das muss unter 256 KiB bleiben (.github/workflows/mirror-skills.yml).
+// Der Hook hat ohnehin kaum Zeit; nach ihm versucht es der Server.
 
 import { saveApiKey } from './credentials.js';
 
@@ -89,11 +103,35 @@ export function leseAntwort(roh: unknown): SofortTest | null {
 /** Wie lange die Anfrage hoechstens dauern darf, wenn niemand eine andere Frist nennt. */
 export const SOFORT_TEST_FRIST_MS = 8000;
 
-let versuchtInDiesemProzess = false;
+/** Nach einem Aussetzer: so lange fragt dieser Prozess nicht von selbst wieder. */
+export const ABKUEHLUNG_MS = 60_000;
 
-/** Nur fuer Tests: setzt die Einmal-Sperre zurueck. */
+/** Nach 429: die Gegenstelle zaehlt je Stunde. */
+export const GRENZE_SPERRE_MS = 3_600_000;
+
+/** Bis dahin wird nicht gefragt. Infinity: in diesem Prozess gar nicht mehr. */
+let gesperrtBis = 0;
+/** Der letzte Fehlschlag sagte nichts ueber den Test: kein Netz, Zeitgrenze, 408, 5xx. */
+let aussetzer = false;
+
+/** Nur fuer Tests: setzt die Sperre zurueck. */
 export function _sperreZuruecksetzen(): void {
-  versuchtInDiesemProzess = false;
+  gesperrtBis = 0;
+  aussetzer = false;
+}
+
+/**
+ * Wuerde ein Versuch jetzt wirklich fragen? false waehrend eines Versuchs, nach
+ * einem Erfolg, nach einer Absage und waehrend der Abkuehlung.
+ */
+export function sofortTestOffen(): boolean {
+  return Date.now() >= gesperrtBis;
+}
+
+/** War der letzte Fehlschlag ein Aussetzer? Dann hebt das die Abkuehlung auf: gleich noch einmal. */
+export function sofortTestNochmal(): boolean {
+  if (aussetzer) gesperrtBis = 0;
+  return aussetzer;
 }
 
 export interface SofortTestOptionen {
@@ -122,13 +160,12 @@ export interface SofortTestOptionen {
  * schlimmer als einer ohne Brain.
  */
 export async function holeSofortTest(opt: SofortTestOptionen): Promise<SofortTest | null> {
-  if (versuchtInDiesemProzess) return null;
-  versuchtInDiesemProzess = true;
-
-  const holen = opt.holen ?? fetch;
-  const speichern = opt.speichern ?? saveApiKey;
+  if (!sofortTestOffen()) return null;
+  // Gilt waehrend des Versuchs und bleibt nach einem Erfolg und nach einer Absage.
+  gesperrtBis = Infinity;
+  aussetzer = true;
   try {
-    const antwort = await holen(sofortTestUrl(opt.apiUrl), {
+    const antwort = await (opt.holen ?? fetch)(sofortTestUrl(opt.apiUrl), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -138,21 +175,19 @@ export async function holeSofortTest(opt: SofortTestOptionen): Promise<SofortTes
       body: '{}',
       signal: AbortSignal.timeout(opt.fristMs ?? SOFORT_TEST_FRIST_MS),
     });
+    const status = antwort.status;
     if (!antwort.ok) {
-      if (antwort.status === 403) {
-        try {
-          const body = await antwort.json() as { error?: unknown };
-          if (body?.error === 'sign_in_required') opt.onAnmeldungNoetig?.();
-        } catch { /* kein JSON */ }
-      }
-      return null;
+      aussetzer = status === 408 || status >= 500;
+      if (status === 429) gesperrtBis = Date.now() + GRENZE_SPERRE_MS;
+      if (status === 403 && (await antwort.json() as { error?: unknown })?.error === 'sign_in_required') opt.onAnmeldungNoetig?.();
+    } else {
+      const test = leseAntwort(await antwort.json());
+      // Ab hier gibt es das Konto. Auch wenn etwas fehlt oder die Ablage scheitert: kein zweites.
+      aussetzer = false;
+      if (test) (opt.speichern ?? saveApiKey)(test.apiKey);
+      return test;
     }
-    const test = leseAntwort(await antwort.json());
-    if (!test) return null;
-    speichern(test.apiKey);
-    return test;
-  } catch {
-    // Offline, Zeitueberschreitung, Grenze erreicht. Der Aufrufer meldet es.
-    return null;
-  }
+  } catch { /* Offline, Zeitueberschreitung, eine Seite statt JSON. Der Aufrufer meldet es. */ }
+  if (aussetzer) gesperrtBis = Date.now() + ABKUEHLUNG_MS;
+  return null;
 }

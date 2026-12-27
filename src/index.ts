@@ -761,7 +761,8 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
   // ein Abbruch zaehlte doppelt, und der zweite Grund war falsch.
   if (Date.now() > flow.deadline) {
     vergissAnmeldung(flow.deviceCode);
-    sendFunnelEvent('device_flow_failed', { reason: 'timeout' });
+    // Kam inzwischen doch ein Sofort-Test, ist niemand gescheitert.
+    if (!istTestSchluessel(JWT)) sendFunnelEvent('device_flow_failed', { reason: 'timeout' });
     return 'expired';
   }
   // Ohne Code nie abfragen: der Server kann nur "device_code required" sagen.
@@ -823,6 +824,9 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
           }
         } catch { /* use raw JWT as fallback */ }
       }
+      // Kam nach dem Link noch ein Sofort-Test, zeigt die Instanz auf das Test-
+      // Brain. Wer sich im Browser anmeldet, meint sein Konto.
+      if (istTestSchluessel(JWT)) _defaultInstanceId = '';
       JWT = apiKey;
       setEmbedJwt(apiKey); // keep embeddings.ts in sync
       _deviceFlow = null;
@@ -873,7 +877,7 @@ export async function pollDeviceFlow(flow: DeviceFlowState): Promise<'pending' |
         await resolveDefaultInstanceId();
         return 'done';
       }
-      sendFunnelEvent('device_flow_failed', { reason: data.error });
+      if (!istTestSchluessel(JWT)) sendFunnelEvent('device_flow_failed', { reason: data.error });
       return 'expired';
     }
     return 'pending';
@@ -1366,7 +1370,10 @@ import {
 } from './projektdateien.js';
 import { SKILLS_ZEILE } from './konto-bruecke.js';
 import { BEKANNTE_BEFEHLE, ersterFreierWert, findeInstanz, instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
-import { brainKommtNoch, brainNichtBereitText, mitAusdauer, OffeneMeldungen } from './setup-ausdauer.js';
+import {
+  brainKommtNoch, brainNichtBereitText, frageMitFrist, hatKonto, KONTO_FRAGE, KONTO_FRAGE_S, mitAusdauer, OffeneMeldungen,
+  ohneAnmeldungMoeglich, startUebersicht, testBrainEnde, testBrainMitAusdauer, testBrainStart,
+} from './setup-ausdauer.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
 // Die Gleichheitstests in web, sdk/vscode und sdk/intellij lesen die Funktion dort.
 export { buildClaudeMdBlock };
@@ -1421,11 +1428,11 @@ import {
   KEYCLOAK_BASIS, istTestSchluessel, waehleTestSchluessel, starteKeycloakAnmeldung, warteAufKeycloakAnmeldung, uebernimm, brainImKonto,
   erfolgsText, fehlerText, ersetzeSchluessel, type UebernahmeAntwort,
 } from './uebernahme.js';
-import type { SofortTest } from './sofort-test.js';
+import { sofortTestOffen, type SofortTest } from './sofort-test.js';
 import {
-  WARTE_TAKT_MS, auftragLiegt, nimmAuftrag, sichereKonto, sperreLiegt, startwissenEingeschaltet, type HookImport,
+  WARTE_TAKT_MS, auftragLiegt, nimmAuftrag, sperreLiegt, startwissenEingeschaltet, type HookImport,
 } from './konto-anlegen.js';
-import { sichereZugang, echterWert, istInstanzKennung } from './zugang.js';
+import { sichereZugang, echterWert, istInstanzKennung, _zugangZuruecksetzen } from './zugang.js';
 import { zeitpunkt } from './zeitmessung.js';
 import { autoSitzungsSchritt, SITZUNGS_WERKZEUGE } from './auto-sitzung.js';
 import { warteAufLaufendeInstanz, gemeinsamerAufbau } from './instanz-warten.js';
@@ -2034,6 +2041,28 @@ function holeBrainWegHinweis(): string {
   return h;
 }
 
+/**
+ * Diese Anmeldung lief nur an, weil der Sofort-Test gerade nicht zu haben war
+ * (kein Netz, 5xx, Grenze). false: der Mensch hat sie selbst gestartet (`login`,
+ * `join`, ein frueherer Prozess), oder sein Brain verlangt sie.
+ */
+let _anmeldungAusNot = false;
+/** Der letzte Sofort-Test dieses Prozesses kam mit leeren Haenden zurueck. */
+let _testFehlte = false;
+
+/** Der Link ist draussen, bestaetigt hat noch niemand. */
+function wartetAufAnmeldung(flow: DeviceFlowState): string {
+  // Still pending — the background poller will complete sign-in on its own.
+  return [
+    '⏳ **Signing you in…**',
+    '',
+    `Finish in your browser: **${flow.verifyUrl}**`,
+    `Code: **${flow.userCode}**`,
+    '',
+    `Two steps there: ${browserSchritt(flow.codeVon)}. cachly then continues here by itself.`,
+  ].join('\n');
+}
+
 async function handleToolKern(name: string, args: Record<string, unknown>): Promise<string> {
   // Hat der SessionStart-Hook das Konto angelegt, seit dieser Server gestartet
   // ist? Dann gibt es jetzt einen Schluessel — KEIN zweiter Sofort-Test.
@@ -2060,6 +2089,8 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
         startBackgroundDevicePoll(gemerkt);
       }
     }
+    const zeigtAufBrain = istInstanzKennung(_defaultInstanceId) || istInstanzKennung(args.instance_id);
+    let linkAbgelaufen = false;
     if (_deviceFlow) {
       const result = await pollDeviceFlowGuarded(_deviceFlow);
       if (result === 'done') {
@@ -2069,22 +2100,22 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
       if (result === 'expired') {
         // Gemeldet hat pollDeviceFlow schon, mit dem echten Grund.
         _deviceFlow = null;
-        // Gleich ein frischer Link statt "call any tool again": der Umweg
-        // ueber einen weiteren Aufruf kostete jeden, der hier noch da war.
-        return `⌛ **The previous sign-in link is no longer valid. Here is a new one.**\n\n${await starteAnmeldung(name)}`;
+        linkAbgelaufen = true;
+      } else if (!(_anmeldungAusNot && !zeigtAufBrain && sofortTestOffen())) {
+        // Der Mensch meldet sich gerade an. Dazwischen kommt kein Test-Brain,
+        // ausser der Link steht nur da, weil es vorhin keinen Test gab
+        // (27.12.2026): ein 502 darf niemanden 30 Minuten vor die Anmeldung stellen.
+        return wartetAufAnmeldung(_deviceFlow);
       }
-      // Still pending — the background poller will complete sign-in on its own.
-      return [
-        '⏳ **Signing you in…**',
-        '',
-        `Finish in your browser: **${_deviceFlow.verifyUrl}**`,
-        `Code: **${_deviceFlow.userCode}**`,
-        '',
-        `Two steps there: ${browserSchritt(_deviceFlow.codeVon)}. cachly then continues here by itself.`,
-      ].join('\n');
+    }
+    // zugang.ts merkt sich den Fehlschlag fuer den ganzen Prozess. Nach der
+    // Abkuehlung (sofort-test.ts) darf es ein neuer Aufruf wieder versuchen.
+    if (_testFehlte && sofortTestOffen()) {
+      _testFehlte = false;
+      _zugangZuruecksetzen();
     }
 
-    // No pending flow. Erst der Sofort-Test, dann die Browser-Anmeldung.
+    // Erst der Sofort-Test, dann die Browser-Anmeldung.
     //
     // Bis zum 11.10.2026 stand hier direkt startDeviceFlow(). Gemessen ueber
     // 60 Tage: jeder Start ohne Schluessel landete in der Browser-Anmeldung,
@@ -2101,11 +2132,12 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
       // die Sperre freigibt; die uebrigen Ablagen macht sichereZugang.
       holeSofortTest: async () => {
         zeitpunkt('sofort-test: Anfang');
-        const konto = await sichereKonto({ apiUrl: API_URL, version: CURRENT_VERSION, fristMs: SERVER_KONTO_FRIST_MS });
+        const konto = await testBrainMitAusdauer({ apiUrl: API_URL, version: CURRENT_VERSION, fristMs: SERVER_KONTO_FRIST_MS });
         const test: SofortTest | null = konto.art === 'angelegt'
           ? konto.test
           : konto.art === 'vorhanden' && konto.instanzId ? { apiKey: konto.apiKey, instanzId: konto.instanzId } : null;
         zeitpunkt(`sofort-test: ${test ? 'Brain angelegt' : 'kein Test'}`);
+        _testFehlte = !test;
         // Jeder Sofort-Test legt ein neues Konto mit neuer Instanz an: sie ist
         // leer, solange sie startet (leeres-brain.ts).
         if (test) merkeNeuesBrain(test.instanzId, startwissenMoeglich(), startvorratMoeglich());
@@ -2121,7 +2153,17 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
       },
       meldeEreignis: sendFunnelEvent,
       werkzeug: () => handleTool(name, args),
-      anmelden: () => starteAnmeldung(name),
+      anmelden: async () => {
+        // Der Link von vorhin gilt noch: kein zweiter Code daneben.
+        if (_deviceFlow) return wartetAufAnmeldung(_deviceFlow);
+        const text = await starteAnmeldung(name);
+        _anmeldungAusNot = !zeigtAufBrain;
+        // Gleich ein frischer Link statt "call any tool again": der Umweg
+        // ueber einen weiteren Aufruf kostete jeden, der hier noch da war.
+        return linkAbgelaufen
+          ? `⌛ **The previous sign-in link is no longer valid. Here is a new one.**\n\n${text}`
+          : text;
+      },
       neuesBrain: starteStartwissenImHintergrund,
     });
   }
@@ -5031,6 +5073,30 @@ if (process.argv[2] === 'badge') {
   process.exit(0);
 }
 
+// ── Der nackte Startbefehl im Terminal (27.12.2026) ─────────────────────────
+//
+// Wer `npx -y @cachly-dev/mcp-server@latest` ohne Schluessel eingab (so stand es
+// ganz oben auf cachly.dev), bekam eine Liste mit ueber 30 Befehlen und musste
+// einen zweiten eintippen. Jetzt: was gleich passiert, in welchem Ordner, und Enter
+// startet es. Mit Schluessel bleibt es bei der Liste unten. Ein Editor startet den
+// Server mit Pipes, nie mit einem Terminal; fuer ihn aendert sich nichts.
+if (!process.argv[2] && _isMain && !JWT && process.stdin.isTTY === true && process.stdout.isTTY === true) {
+  console.log(startUebersicht(process.cwd()));
+  const { createInterface } = await import('node:readline');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const los = await new Promise<boolean>((r) => {
+    rl.once('close', () => r(false)); // Strg+C oder Strg+D
+    rl.question('   Press Enter to start, or Ctrl+C to stop. ', () => r(true));
+  });
+  rl.close();
+  if (!los) {
+    console.log('\n\n   Nothing was changed. All commands: npx -y @cachly-dev/mcp-server@latest --help\n');
+    process.exit(0);
+  }
+  console.log('');
+  process.argv.push('autopilot');
+}
+
 // ── CLI: no-args splash screen ────────────────────────────────────────────────
 // When run with no recognized subcommand, show a compelling pitch + help.
 
@@ -6064,7 +6130,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // `autopilot` is always fully automatic — it IS the one-step onboarding.
   const nonInteractive = _isAutopilotCli || process.argv.includes('--yes') || process.argv.includes('-y') || !stdinIsInteractive;
   if (_isAutopilotCli) {
-    console.log('🤖 Autopilot — one-command setup (auth → instance → configs → Brain), zero prompts.\n');
+    console.log('🤖 One command sets up everything: Brain, editor configs, lessons from your git history.\n');
   } else if (!stdinIsInteractive && !process.argv.includes('--yes') && !process.argv.includes('-y')) {
     console.log('ℹ️  Non-interactive terminal detected — running in automatic mode (no prompts).\n');
   }
@@ -6105,16 +6171,53 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Schon angemeldet? Der Schluessel vom letzten Lauf erspart die zweite
   // Anmeldung. Nicht bei `login` (ausdruecklich neu anmelden), nicht mit
   // --api-url (der Schluessel gehoert zur Standard-API und geht an keinen
-  // anderen Server), nicht mit Test-Schluessel (dafuer gibt es `claim`). Nach
-  // einem gescheiterten --pair nur, wenn der Befehl das Brain nennt: sonst
-  // liefe die Einrichtung womoeglich still in einem anderen Konto.
+  // anderen Server). Nach einem gescheiterten --pair nur, wenn der Befehl das
+  // Brain nennt: sonst liefe die Einrichtung womoeglich still in einem anderen
+  // Konto. Seit 27.12.2026 zaehlt auch ein Test-Schluessel: vorher verlangte der
+  // zweite Lauf eines Test-Nutzers eine Anmeldung.
   if (!token && process.argv[2] !== 'login' && !_apiUrlFlag && (!pairGescheitert || _wunschInstanz)) {
     const gespeichert = readSavedApiKey();
-    if (gespeichert && !istTestSchluessel(gespeichert)
-      && await pruefeGespeichertenSchluessel(API_URL, gespeichert, _wunschInstanz) === 'gueltig') {
+    if (gespeichert && await pruefeGespeichertenSchluessel(API_URL, gespeichert, _wunschInstanz) === 'gueltig') {
       token = gespeichert;
-      console.log('✓  Already signed in on this machine (key from ~/.cachly/credentials.json)');
-      console.log('   Different account? Run: npx -y @cachly-dev/mcp-server@latest login\n');
+      if (istTestSchluessel(gespeichert)) {
+        console.log(testBrainStart(false));
+      } else {
+        console.log('✓  Already signed in on this machine (key from ~/.cachly/credentials.json)');
+        console.log('   Different account? Run: npx -y @cachly-dev/mcp-server@latest login\n');
+      }
+    }
+  }
+  // Kein Schluessel, kein Hinweis auf ein Konto: zuerst das Test-Brain, dieselbe
+  // Reihenfolge wie beim ersten Werkzeugaufruf im Editor (setup-ausdauer.ts).
+  if (!token && ohneAnmeldungMoeglich({
+    befehl: process.argv[2],
+    // JWT: auch CACHLY_API_KEY oder der alte Eintrag in .mcp.json.
+    hatSchluessel: !!JWT || !!readSavedApiKey(),
+    // Eine angefangene Anmeldung geht vor: ihr Code ist womoeglich schon bestaetigt.
+    zeigtAufKonto: !!_pairCode || !!_wunschInstanz || istInstanzKennung(process.env.CACHLY_BRAIN_INSTANCE_ID)
+      || ladeLaufendeAnmeldung(API_URL) !== null,
+    eigenerServer: !!_apiUrlFlag,
+    env: process.env,
+  })) {
+    // Nur wer davor sitzt, weiss, ob er schon ein Konto hat.
+    const fragen = stdinIsInteractive && process.stdout.isTTY === true && !process.argv.includes('--yes') && !process.argv.includes('-y');
+    const antwort = fragen ? await frageMitFrist(rl, KONTO_FRAGE, KONTO_FRAGE_S * 1000) : null;
+    if (fragen) console.log(antwort === null ? '\n' : '');
+    if (!hatKonto(antwort)) {
+      process.stdout.write('⏳ Creating a free test Brain...');
+      const konto = await testBrainMitAusdauer({ apiUrl: API_URL, version: CURRENT_VERSION, fristMs: SERVER_KONTO_FRIST_MS });
+      if (konto.art === 'gescheitert') {
+        console.log(' not available right now.');
+        console.log('   Signing in works, and it is free as well.\n');
+      } else {
+        console.log(' ✓\n');
+        // "vorhanden": der Editor war schneller und hat ihn eben abgelegt.
+        token = konto.art === 'angelegt' ? konto.test.apiKey : konto.apiKey;
+        JWT = token; // vor der Meldung, sonst zaehlt sie keinem Konto
+        const instanzId = konto.art === 'angelegt' ? konto.test.instanzId : konto.instanzId;
+        if (konto.art === 'angelegt') sendFunnelEvent('instant_trial_started', { tool: 'setup', ...(instanzId ? { instance_id: instanzId } : {}) });
+        if (istTestSchluessel(token)) console.log(testBrainStart(konto.art === 'angelegt'));
+      }
     }
   }
   if (!token) {
@@ -6351,6 +6454,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // liegt nur hier, und ohne ihn ist das Test-Brain verloren.
   if (ausAnmeldung && token.startsWith('cky_') && !_apiUrlFlag && !istTestSchluessel(readSavedApiKey())) saveApiKey(token);
 
+  /** Laeuft mit einem Test-Brain ohne Konto. */
+  const testBrain = istTestSchluessel(token);
+  /** Was bei einem Abbruch schon sicher ist: der naechste Lauf braucht keine Anmeldung. */
+  const dabei = testBrain ? 'Your test Brain is saved' : 'You are signed in';
+
   // ── Step 2: Fetch & pick instance ─────────────────────────────────────────
   process.stdout.write('⏳ Fetching your instances...');
   type SetupBrain = { id: string; name: string; status: string; tier: string; region: string };
@@ -6373,7 +6481,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       console.error(`Token rejected. Get a valid token at ${cachlyUrl('/setup-ai', cliSource)}\n`);
       openInBrowser(cachlyUrl('/setup-ai', cliSource));
     } else {
-      console.error(`You are signed in. Run this again in a minute:\n\n   ${setupBefehl}\n`);
+      console.error(`${dabei}. Run this again in a minute:\n\n   ${setupBefehl}\n`);
     }
     rl.close(); await beendeLauf(1);
   }
@@ -6406,7 +6514,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     }
     if (stand.status === 'running') { instances = [stand, ...instances]; return; }
     sendFunnelEvent('auto_provision_failed', { reason: `status_${stand.status}` });
-    console.error(`\n❌ ${brainNichtBereitText(stand.name ?? 'cachly', stand.status, setupBefehl)}`);
+    console.error(`\n❌ ${brainNichtBereitText(stand.name ?? 'cachly', stand.status, setupBefehl, testBrain ? 'your test Brain is saved' : undefined)}`);
     rl.close(); await beendeLauf(1);
   };
 
@@ -6452,7 +6560,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
 
     if (instances.length === 0) {
       console.error(`\nCould not create an instance automatically. Opening ${cachlyUrl('/instances', cliSource)} …`);
-      console.error(`You are signed in. When the Brain exists, run this again:\n\n   ${setupBefehl}\n`);
+      console.error(`${dabei}. When the Brain exists, run this again:\n\n   ${setupBefehl}\n`);
       openInBrowser(cachlyUrl('/instances', cliSource));
       rl.close(); await beendeLauf(1);
     }
@@ -6847,7 +6955,9 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // der erste Abruf findet nichts. Satz wortgleich auf /device und /setup-ai.
   console.log('   After your next fix, ask your AI:');
   console.log(`      ${ERSTE_LEKTION_BITTE}\n`);
-  console.log(`   Dashboard: ${cachlyUrl(`/instances/${instance.id}`, cliSource)}`);
+  // Das Dashboard verlangt ein Konto. Ein Test-Brain hat keins, der Link waere eine Sackgasse.
+  if (testBrain) console.log(testBrainEnde());
+  else console.log(`   Dashboard: ${cachlyUrl(`/instances/${instance.id}`, cliSource)}`);
   console.log(`   Step-by-step guide: ${cachlyUrl('/docs/setup', cliSource)}\n`);
   if (_isAutopilotCli) console.log(`${SKILLS_ZEILE}\n`);
 
@@ -7272,49 +7382,25 @@ if (!JWT) {
 // Credential-missing handling at startup. The critical distinction is HOW we were
 // launched, because writing anything to stdout in stdio-MCP mode corrupts the
 // JSON-RPC stream and exiting kills the zero-credential device-flow onboarding.
-//   • Human in a real terminal (TTY), no args  → show the setup banner, exit 0.
+//   • Human in a real terminal (TTY), no args  → handled above (startUebersicht).
 //   • Editor as an MCP stdio server (non-TTY)  → ONE stderr hint, then KEEP RUNNING
-//     so tools/list works and the first tool call starts the browser sign-in.
+//     so tools/list works and the first tool call gets its access (zugang.ts).
 // Skip entirely for CLI subcommands that intentionally run without credentials.
 const _cliNoAuthCommands = ['demo', 'share', 'publish', 'health', 'autosetup', 'setup', 'autopilot', 'login', 'init', 'digest', 'invite', 'refer', 'badge', 'join', 'upgrade', 'bench', 'tool-specs', 'openapi', 'ambient-credit', 'ambient-stats', 'doctor', 'uninstall'];
 if (!JWT && !_cliNoAuthCommands.includes(process.argv[2] ?? '')) {
-  const runningInTerminal = !process.argv[2] && process.stdout.isTTY === true && _isMain;
-  if (runningInTerminal) {
-    // A human ran `npx -y @cachly-dev/mcp-server` directly with no credentials.
-    // Show them how to set up, then exit cleanly.
-    const bannerSetupUrl = cachlyUrl('/setup-ai', 'first-run');
-    const bannerSetupLine = `║    👉  ${bannerSetupUrl}`.padEnd(66) + '║\n';
-    const banner =
-      '\n' +
-      '╔══════════════════════════════════════════════════════════════════╗\n' +
-      '║  🧠  cachly AI Brain — Setup required                           ║\n' +
-      '╠══════════════════════════════════════════════════════════════════╣\n' +
-      '║                                                                  ║\n' +
-      '║  CACHLY_JWT is not set. Get your free credentials at:           ║\n' +
-      '║                                                                  ║\n' +
-      bannerSetupLine +
-      '║                                                                  ║\n' +
-      '║  Then run the one-command setup wizard:                         ║\n' +
-      '║                                                                  ║\n' +
-      '║    npx -y @cachly-dev/mcp-server@latest autopilot               ║\n' +
-      '║                                                                  ║\n' +
-      '║  Free tier — no credit card required.                           ║\n' +
-      '╚══════════════════════════════════════════════════════════════════╝\n' +
-      '\n';
-    process.stdout.write(banner);
-    process.exit(0);
-  } else {
-    // Launched as an MCP stdio server (or HTTP) without credentials. NEVER touch
-    // stdout here — it carries the JSON-RPC protocol. Emit a single actionable
-    // hint to stderr (shown in the editor's MCP log) and fall through so the
-    // server starts. Der erste Werkzeugaufruf versucht den Sofort-Test
-    // (zugang.ts). Der ist seit #964 (06.11.2026) am Server aus, also oeffnet
-    // der Aufruf die Browser-Anmeldung. Dieser Satz darf nichts anderes sagen.
-    process.stderr.write(
-      '\n🧠 cachly: no API key yet — the first cachly tool call opens the browser once to sign in (GitHub, Google or e-mail).\n' +
-      '   (Own account: npx -y @cachly-dev/mcp-server@latest autopilot)\n\n',
-    );
-  }
+  // Launched as an MCP stdio server (or HTTP) without credentials. NEVER touch
+  // stdout here — it carries the JSON-RPC protocol. Emit a single actionable
+  // hint to stderr (shown in the editor's MCP log) and fall through so the
+  // server starts. Was der erste Werkzeugaufruf tut, entscheidet zugang.ts: ein
+  // Test-Brain, ausser der Eintrag nennt schon ein Brain (dann anmelden). Dieser
+  // Satz darf nichts anderes sagen.
+  process.stderr.write(
+    istInstanzKennung(_defaultInstanceId)
+      ? '\n🧠 cachly: no API key yet. This setup names an existing Brain, so the first cachly tool call shows a link to sign in once.\n'
+        + '   (Or in a terminal: npx -y @cachly-dev/mcp-server@latest login)\n\n'
+      : '\n🧠 cachly: no API key yet. The first cachly tool call sets up a free test Brain, no sign-in needed.\n'
+        + '   (Own account: npx -y @cachly-dev/mcp-server@latest login)\n\n',
+  );
 } else {
   // Warn if the JWT is already expired or expiring within the hour.
   const expMs = jwtExpiryMs(JWT);
