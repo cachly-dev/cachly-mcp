@@ -409,7 +409,8 @@ import { holePersonendatenArten, merkePersonendatenStufe, personendatenHinweis, 
 import { VERDACHT_TAG, mitVerdachtTag, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
 import { schutzAn, mitUngeprueft, vormerken, UNGEPRUEFT_TAG } from '../erweiterter-schutz.js';
 import { NOTIZ_ZURUECKGEHALTEN, notizVerdacht, verdaechtigeNotizen, schwaerzePersonendatenTief, fuerEigenenSpeicher, hinweise, istMarkiert, markiert, zaehlHinweise, zurueckgehaltenZeile, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
-import { istArchiviert } from '../einblendung-zulassung.js';
+import { istArchiviert, istErsetzt, istUeberholt, istWiderlegt } from '../einblendung-zulassung.js';
+import { mitRegelnVorn, ohneWiderlegte, regelnZurFrage } from '../recall-vorrang.js';
 import { istBlossesThema } from '../blosses-thema.js';
 import { zeitpunkt } from '../zeitmessung.js';
 import { merkeGezeigt, mitEntscheidungsHinweis } from '../entscheidungs-hinweis.js';
@@ -423,7 +424,7 @@ import { titelWiderspruchWarnung } from '../titel-widerspruch.js';
 import { fristZeilen, fristHinweis, normalisiereFrist, leseVorlauf, FRIST_VORLAUF_TAGE, FRIST_VORLAUF_MIN, FRIST_VORLAUF_MAX, type FristLektion } from '../fristen.js';
 import { widerlegtZeile } from '../widerlegt.js';
 import { holeRegeln, regelBlock, regelHinweisEinmal, passendeRegeln, regelStandImSpeicher, markiereVertraut } from '../firmenregeln.js';
-import { wissensAbschnitt, wissensSucheMitApi, WISSEN_MIN_WOERTER, WISSEN_PLATZ_MAX, type WissensTreffer } from '../wissenssuche.js';
+import { wissenMitVorrat, wissensAbschnitt, WISSEN_MIN_WOERTER } from '../wissenssuche.js';
 
 // ── Changelog (shown once per version in session_start) ──────────────────────
 // Resolve the package version at runtime from package.json so the session briefing
@@ -1254,10 +1255,12 @@ async function wissenFuerWerkzeug(name: string, args: Record<string, unknown>, a
     if (istTrialSchluessel(resolveApiKey())) return '';
     const frage = String(sitzung ? (args.focus ?? '') : (args.query ?? '')).trim();
     if ((frage.match(/[\p{L}\p{N}]+/gu) ?? []).length < WISSEN_MIN_WOERTER) return '';
-    const suche = wissensSucheMitApi(instanz, (pfad, optionen) => apiFetch<unknown>(pfad, optionen), sitzung ? 'focus' : 'recall');
-    if (!suche) return '';
-    const treffer: WissensTreffer[] = await suche(frage, WISSEN_PLATZ_MAX);
-    return wissensAbschnitt(sitzung ? 'Company knowledge for this focus' : 'Company knowledge', treffer);
+    const jwt = resolveApiKey();
+    const { treffer, herkunft } = await wissenMitVorrat(
+      frage, instanz, (pfad, optionen) => apiFetch<unknown>(pfad, optionen), sitzung ? 'focus' : 'recall',
+      jwt && !istMehrmandant() ? { apiUrl: process.env.CACHLY_API_URL || 'https://api.cachly.dev', jwt, instanceId: instanz } : null,
+    );
+    return wissensAbschnitt(`${sitzung ? 'Company knowledge for this focus' : 'Company knowledge'}${herkunft}`, treffer);
   } catch {
     return '';
   }
@@ -3754,7 +3757,8 @@ async function handleBrainToolInner(
           const lesson = safeJsonParse(existing, null as null | { recall_count?: number; outcome?: string; severity?: string; author?: string; ts?: string; state?: string; [k: string]: unknown });
           // Archived lessons stay out of recall_count and the time-saved
           // figures: a recall must not lift a lesson the sweep marked dormant.
-          if (lesson?.state === 'archived') continue;
+          // Same for a replaced or refuted one: it is not even shown (recall-vorrang.ts).
+          if (istArchiviert(lesson) || istErsetzt(lesson) || istWiderlegt(lesson)) continue;
           if (lesson) {
             // Lesen ist kein Pruefen — `verified_at` bleibt unangetastet.
             // Begruendung und Zahlen stehen an der gleichen Stelle in
@@ -4030,6 +4034,8 @@ async function handleBrainToolInner(
        * geworden (Gegenprobe im Test).
        */
       const ersetzungsNotizen: string[] = [];
+      // Widerlegte Lektionen (recall-vorrang.ts): genannt, nie als Treffer gezeigt.
+      let widerlegtNotizen: string[] = [];
       {
         const LEKTION = 'cachly:lesson:best:';
         type Alt = { ersetzt_durch?: string; ersetzt_am?: string; ersetzt_grund?: string };
@@ -4075,7 +4081,10 @@ async function handleBrainToolInner(
             }
           }
         }
-        const abgestuft = stufeVeraltetesAb(hybridResults, (r) => istBelegt(r));
+        const geltend = ohneWiderlegte(hybridResults);
+        widerlegtNotizen = geltend.notizen;
+        ersetzungsNotizen.push(...widerlegtNotizen);
+        const abgestuft = stufeVeraltetesAb(geltend.liste, (r) => istBelegt(r));
         hybridResults.splice(0, hybridResults.length, ...abgestuft);
       }
       // Karte 4l030ay5xtj9: eine Tatsache mit gilt_bis in der Vergangenheit
@@ -4096,9 +4105,11 @@ async function handleBrainToolInner(
         // nicht nur im Briefing. Leer, solange sie weiter als der Vorlauf weg ist.
         const frist = fristHinweis({ ...(safeJsonParse<Record<string, unknown>>(r.content, {})), topic: r.key.replace('cachly:lesson:best:', '') } as FristLektion);
         if (frist) ersetzungsNotizen.push(frist.replace('⏰ ', `⏰ \`${r.key.replace('cachly:lesson:best:', '')}\`: `));
-        // Karte rm_mx5qp38e_g61x Teil 2: ein gruener CI-Lauf nach dem Fehler.
+        // Karte rm_mx5qp38e_g61x Teil 2: ein gruener CI-Lauf nach dem Fehler. Seit 27.12.2026 nur
+        // noch zum Nachsehen (CACHLY_RECALL_AUDIT=1), sonst steht sie nicht mehr in der Liste.
         {
-          const marke = widerlegtZeile(safeJsonParse<{ vermutlich_widerlegt?: unknown }>(r.content, {}).vermutlich_widerlegt);
+          const ld = safeJsonParse<{ vermutlich_widerlegt?: unknown }>(r.content, {});
+          const marke = istWiderlegt(ld) ? widerlegtZeile(ld.vermutlich_widerlegt) : '';
           if (marke) ersetzungsNotizen.push(marke.replace('🟡 ', `🟡 \`${r.key.replace('cachly:lesson:best:', '')}\`: `));
         }
         // Der Lesepfad zu lesson_verified(haelt=false). Jemand hat den
@@ -4353,6 +4364,8 @@ async function handleBrainToolInner(
         lines.push(abstentionSatz(abstention));
         // Ohne die Bedeutungssuche heisst "nichts gefunden" nur "kein gemeinsames Wort".
         if (lauf.zuSpaet) lines.push('', sinnBudgetZeile());
+        // Der einzige passende Treffer war widerlegt: das ist die Antwort, nicht Stille.
+        if (widerlegtNotizen.length > 0) lines.push('', ...widerlegtNotizen.map((n) => `> ${n}`));
         // Zweite Stufe (01.12.2026, SINN_LOKAL_HINWEIS_SCHWELLE): kein Beleg,
         // aber eine Lektion liegt nach Bedeutung nah. Statt still zu bleiben,
         // die naechsten als UNBESTAETIGT zeigen. Gilt nur hier, im
@@ -4393,6 +4406,14 @@ async function handleBrainToolInner(
       if (knapp) lines.push(knapp, '');
       void vermerkeAusgang(redis, instance_id, knapp ? 'knapp' : 'beantwortet');
 
+      // Passende Regeln dieses Brains stehen vor den Treffern (recall-vorrang.ts), zusaetzlich zu
+      // ihnen. Erst hier: Rangfolge und "No clear winner" darueber sehen davon nichts. Bei fester
+      // Trefferzahl (limit, Kompakt-Modus) zaehlen sie mit; ueber der Abrufgrenze entfallen sie.
+      const hoechstens = (sichtbar: number): number => (kompakt || verlangt !== undefined ? sichtbar : Infinity);
+      const regelnVorn = gateActive ? [] : regelnZurFrage(query, hybridResults).slice(0, hoechstens(visibleCount) - 1);
+      if (regelnVorn.length > 0) ersetzungsNotizen.push(`📌 Active rules of this brain first (${regelnVorn.length}). They win over older notes.`);
+      const regelMarke = (r: HybridResult): string => (regelnVorn.includes(r) ? ' · 📌 active rule' : '');
+
       if (hybridResults.length > 0) {
         // Golem 28.11.2026: Dateien der gezeigten Lektionen seit dem Schreiben
         // geaendert? EIN Git-Durchlauf fuer alle Treffer (datei-geaendert.ts).
@@ -4430,7 +4451,7 @@ async function handleBrainToolInner(
               }),
             })
           : { sichtbar: hybridResults.slice(0, visibleCount), uebersprungenOhneBeleg: 0 };
-        const angezeigteTreffer = anzeigeAuswahl.sichtbar;
+        const angezeigteTreffer = mitRegelnVorn(anzeigeAuswahl.sichtbar, regelnVorn, hoechstens(visibleCount));
         // Die Quittung fuer den Menschen (quittung.ts): gleich unter der Kopfzeile, mit dem besten gezeigten
         // Treffer. Nicht im Kompakt-Modus (Bench): dort bleibt die Antwort rein, und die Messung unveraendert.
         if (!kompakt) {
@@ -4503,7 +4524,7 @@ async function handleBrainToolInner(
         if (subQueries.length > 1) {
           const grouped = new Map<string, HybridResult[]>();
           const tiefeMehrthemig = recallTiefe({ ueberLimit: gateActive, gesamt: hybridResults.length, volleTiefe: verlangt ?? TIEFE_VOLL_MEHRTHEMIG });
-          const mehrthemenSichtbar = hybridResults.slice(0, tiefeMehrthemig.sichtbar);
+          const mehrthemenSichtbar = mitRegelnVorn(hybridResults.slice(0, tiefeMehrthemig.sichtbar), regelnVorn, hoechstens(tiefeMehrthemig.sichtbar));
           merkeGezeigt(args, alsGezeigt(mehrthemenSichtbar));
           const klartextMapMulti = await leseKlartextSchichtenBatch(redis, mehrthemenSichtbar);
           const auffaelligMulti = await verdaechtigeNotizen(redis, mehrthemenSichtbar.map((r) => r.key));
@@ -4532,7 +4553,7 @@ async function handleBrainToolInner(
                 ? recallVorschau(r.key, r.content, 300)
                 : recallVorschau(r.key, r.content, RECALL_VOLLTEXT_ZEICHEN, 300);
               const alterMulti = r.key.startsWith('cachly:lesson:best:') ? altersMarke(r.content) : '';
-              lines.push(kompakt ? `  **${label}**${alterMulti}` : `  **${label}**${alterMulti} _(${scorePart})_`);
+              lines.push(kompakt ? `  **${label}**${alterMulti}${regelMarke(r)}` : `  **${label}**${alterMulti}${regelMarke(r)} _(${scorePart})_`);
               // Lesbares Brain (docs/produkt/team-puls.md P1): plain-language layer
               // stored at lesson:human:<topic> — display-only, ranking untouched.
               if (r.key.startsWith('cachly:lesson:best:')) {
@@ -4584,8 +4605,8 @@ async function handleBrainToolInner(
               && !istBelegt({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore })
               ? ' · ⚠️ no evidence' : '';
             lines.push(kompakt
-              ? `**${label}**${alterBadge}${ohneBelegMarke}`
-              : `**${label}**${authorBadge}${contextBadge}${alterBadge} _(${scorePart})_${ohneBelegMarke}`);
+              ? `**${label}**${alterBadge}${regelMarke(r)}${ohneBelegMarke}`
+              : `**${label}**${authorBadge}${contextBadge}${alterBadge}${regelMarke(r)} _(${scorePart})_${ohneBelegMarke}`);
             // Entscheidungs-Gedaechtnis (WOW #2): eine gemerkte Entscheidung
             // steht VOR dem Auszug — sie ist der Grund, warum diese Lektion
             // mehr ist als ein aehnlicher Text.
@@ -4887,6 +4908,9 @@ async function handleBrainToolInner(
       // Werkzeug. Ausnahme: der Fokus fragt selbst nach inbox:.
       const postImBriefing = fragtNachPost(focus);
       const briefingPost: Lesson[] = [];
+      // Widerlegt, nachgeprueft und gefallen oder abgelaufen (einblendung-zulassung.ts): in keiner
+      // Liste des Briefings, auch nicht in der PRE-WARNING. Eine Zeile nennt sie, Fristen bleiben.
+      const ueberholte: Lesson[] = [];
       if (lessonKeys.length > 0) {
         // Aus der Plattenkopie, was sie hat; vom Server nur neue Lektionen
         zeitpunkt('session_start: Fragender da');
@@ -4911,6 +4935,7 @@ async function handleBrainToolInner(
           // Wissen — dieselbe Regel wie die Prompt-Einblendung (blosses-thema.ts).
           if (istBlossesThema(l.topic)) continue;
           if (l.ersetzt_durch && vorhandeneThemen.has(l.ersetzt_durch)) continue;
+          if (istUeberholt(l)) { ueberholte.push(l); continue; }
           lessons.push(l);
         }
       }
@@ -4956,7 +4981,7 @@ async function handleBrainToolInner(
       lines.push(...regelBlock.zeilen);
       const regelThemen = new Set(regelBlock.themen);
       // Fristen ganz oben, unabhaengig vom Fokus (02.12.2026).
-      lines.push(...fristZeilen(lessons as unknown as FristLektion[]));
+      lines.push(...fristZeilen([...lessons, ...ueberholte] as unknown as FristLektion[]));
       // Kritische rule:*-Lektionen: eigener, ungekuerzter Block (aktive-regeln.ts); sie stehen
       // danach in keiner gekuerzten Liste mehr. gezeigt wird weiter unten angelegt, daher merken wir uns die Themen.
       const kritischeRegelThemen = new Set<string>();
@@ -5036,7 +5061,7 @@ async function handleBrainToolInner(
       } catch { /* non-critical */ }
 
       // ── First-time welcome (empty brain) ───────────────────────────────────
-      const isFirstSession = !lastSession && lessons.length === 0 && markierteAusgelassen === 0 && ctxCount === 0;
+      const isFirstSession = !lastSession && lessons.length === 0 && ueberholte.length === 0 && markierteAusgelassen === 0 && ctxCount === 0;
       if (isFirstSession) {
         lines.push('🎉 **Welcome! Your AI Brain is live.**', '');
         if (workspace_path) {
@@ -5235,6 +5260,14 @@ async function handleBrainToolInner(
         lines.push(
           `⚠ ${markierteAusgelassen} lesson(s) were flagged as suspicious when saved and are not in this briefing. ` +
           'You can still fetch them explicitly with recall_best_solution (with a warning line); check them or save them again.',
+          '',
+        );
+      }
+
+      if (ueberholte.length > 0) {
+        lines.push(
+          `🟡 ${ueberholte.length} refuted or expired lesson(s) left out: ${ueberholte.slice(0, 3).map((l) => `\`${l.topic}\``).join(', ')}` +
+          `${ueberholte.length > 3 ? ', …' : ''}. \`recall_best_solution\` still opens them.`,
           '',
         );
       }

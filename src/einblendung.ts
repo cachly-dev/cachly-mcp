@@ -50,7 +50,7 @@ import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
 import { wohlgeformt } from './kuerzen.js';
 import { quittungsZeile } from './quittung.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
-import { kritischerBlock } from './kritische-regeln.js';
+import { aktiverRegelBlock, alterAb30, angepinnteRegeln, handeltVon, regelnNachVerdichtung, regelRang, type RegelBlock } from './kritische-regeln.js';
 import { istBlossesThema } from './blosses-thema.js';
 import { regelBlock, type RegelStand } from './firmenregeln.js';
 import { leserText as leserTextZuschnitt } from './seltenheitsbestand.js';
@@ -153,6 +153,19 @@ export function bestandFrist(anzahl: number, seitMs: number): BestandFrist {
 
 /** Obergrenze fuer den Abruf, damit ein langsamer Server nie einen Zug aufhaelt. */
 export const ABRUF_TIMEOUT_MS = 8000;
+/**
+ * Dieselbe Grenze im Nebenlauf, auf den niemand wartet: 60 s.
+ *
+ * Bis 27.12.2026 galten auch dort 8 s. Unter Last braucht der Export eines grossen
+ * Brains 8 bis 9,5 s: SessionStart brach ab, jeder Nebenlauf danach ebenso, und der
+ * Bestand auf der Platte wurde nicht mehr frisch.
+ */
+export const NEBENLAUF_ABRUF_MS = 60_000;
+/**
+ * So lange wartet der Sitzungsstart auf jeden seiner Abrufe, wenn schon ein Bestand auf der Platte
+ * liegt (ambient-cli.ts). Danach gilt der, und ein Nebenlauf holt den frischen fuer den naechsten Prompt.
+ */
+export const START_GEDULD_MS = 2500;
 /** Fruehestens so oft darf ein Nebenlauf starten — gegen einen Prozess-Schwarm bei Dauerfehler. */
 const NEBENLAUF_SPERRE_MS = 60 * 1000;
 /**
@@ -455,7 +468,7 @@ export interface HoleBestandOptionen {
   force?: boolean;
   /** Argumente fuer `node`, die den Nebenlauf starten. Fehlt es, wird nicht im Hintergrund aufgefrischt. */
   nebenlauf?: string[];
-  /** Zeitdeckel fuer den Abruf, wenn wirklich gewartet werden muss. */
+  /** Zeitdeckel fuer den Abruf, wenn wirklich gewartet werden muss. Vorgabe ABRUF_TIMEOUT_MS, mit `lernen` NEBENLAUF_ABRUF_MS. */
   abrufMs?: number;
   /**
    * Nur der Nebenlauf: mit dem frischen Abruf die Zaehlungen je Arm holen und
@@ -475,7 +488,8 @@ export interface HoleBestandOptionen {
 /**
  * Der vorgehaltene Bestand.
  *
- *   force         -> frisch holen; scheitert das, der alte Stand von der Platte
+ *   force         -> frisch holen; scheitert das oder dauert es laenger als `abrufMs`,
+ *                    der alte Stand von der Platte und das Auffrischen im Nebenlauf
  *   frisch genug  -> Platte, 0 ms
  *   zu alt        -> Platte SOFORT, Auffrischen im Nebenlauf
  *   gar nichts da -> einmal warten und holen
@@ -484,8 +498,11 @@ export interface HoleBestandOptionen {
  */
 export async function holeBestand(
   cfg: EinblendConfig,
-  { force = false, nebenlauf, abrufMs = ABRUF_TIMEOUT_MS, lernen = false, vorabSchliessen = false, fetchFn }: HoleBestandOptionen = {},
-): Promise<{ lessons: EinblendLektion[]; quelle: BestandQuelle }> {
+  {
+    force = false, nebenlauf, lernen = false, abrufMs = lernen ? NEBENLAUF_ABRUF_MS : ABRUF_TIMEOUT_MS,
+    vorabSchliessen = false, fetchFn,
+  }: HoleBestandOptionen = {},
+): Promise<{ lessons: EinblendLektion[]; quelle: BestandQuelle; at?: number }> {
   if (!cfg.jwt || !cfg.instanceId) return { lessons: [], quelle: 'nicht-eingerichtet' };
   const pfad = bestandPfad(cfg.instanceId);
 
@@ -497,9 +514,10 @@ export async function holeBestand(
       lernen ? lernenAuffrischen(cfg, { fetchFn }) : undefined,
     ]);
     if (frisch) return { lessons: schreibeBestand(pfad, frisch, vorabSchliessen ? 'abschluss' : 'server'), quelle: 'server' };
+    if (nebenlauf) starteNebenlauf(cfg, nebenlauf);
     const alt = leseBestand(pfad);
     return alt
-      ? { lessons: alt.lessons, quelle: 'platte-alt' }
+      ? { lessons: alt.lessons, quelle: 'platte-alt', at: alt.at }
       : { lessons: [], quelle: 'server-nicht-erreichbar' };
   }
 
@@ -526,21 +544,33 @@ export async function holeBestand(
   return { lessons: [], quelle: 'server-nicht-erreichbar' };
 }
 
+/**
+ * Gilt der Bestand auf der Platte noch als frisch? Der Nebenlauf fragt das vor dem Export: seit er
+ * auch das Firmenwissen holt, startet er oft nur deswegen, und der Export wiegt mehrere MB.
+ */
+export function bestandIstFrisch(instanceId: string): boolean {
+  const da = leseBestand(bestandPfad(instanceId));
+  const jetzt = Date.now();
+  return !!da && jetzt - da.at < bestandFrist(da.lessons.length, jetzt - da.seit).ttlMs;
+}
+
 /** Grobe Token-Schaetzung: vier Zeichen je Token. */
 export function estimateTokens(str: unknown): number {
   return Math.ceil(String(str).length / 4);
 }
 
 /**
- * Eine Lektion als eine Zeile, gekuerzt auf ANZEIGE_ZEICHEN.
+ * Eine Lektion als eine Zeile, gekuerzt auf ANZEIGE_ZEICHEN. Eine ausdrueckliche Regel traegt 📌,
+ * eine Lektion ab 30 Tagen ihr Alter: ohne beides sah die KI einer Notiz von vor vier Monaten
+ * nicht an, dass die Regel daneben von heute ist.
  */
 export function renderLesson(l: EinblendLektion): string {
-  const sev = l.severity ? `[${l.severity}] ` : '';
+  const sev = `${regelRang(l) === 2 ? '📌 ' : ''}${l.severity ? `[${l.severity}] ` : ''}`;
   const what = String(l.what_worked ?? '').replace(/\s+/g, ' ').trim();
   const kurz = what.length > ANZEIGE_ZEICHEN ? `${what.slice(0, ANZEIGE_ZEICHEN)}…` : what;
   // Gueltigkeit nach Version: "gilt fuer next@<15, hier 15.2.0" (nur bei Abweichlern gesetzt).
   const vh = typeof l.versionshinweis === 'string' ? ` [${l.versionshinweis}]` : '';
-  return `- ${sev}${l.topic}${vh}: ${kurz}`;
+  return `- ${sev}${l.topic}${alterAb30(l)}${vh}: ${kurz}`;
 }
 
 export interface AuswahlOptionen {
@@ -560,7 +590,7 @@ export interface Auswahl {
 const LEER: Auswahl = { lessons: [], tokens: 0, topScore: 0, belege: 0 };
 
 /** Ein sortierter Kandidat; `leser` ist der Punkt des Lesers, wenn er ihn gelesen hat. */
-interface Geordnet {
+export interface Geordnet {
   lektion: EinblendLektion;
   punkte: number;
   belege: number;
@@ -569,26 +599,64 @@ interface Geordnet {
   sinn?: number;
 }
 
-function waehleAus(sortiert: Geordnet[], topK: number, tokenBudget: number): Auswahl {
-  if (sortiert.length === 0) return { ...LEER };
+/** So viele Plaetze haben passende Regeln je Prompt, zusaetzlich zu den Lektionen. */
+export const REGEL_PLAETZE = 2;
+/**
+ * Eine Regel ueber dem Tor passt zur Frage, wenn ein Frage-Wort in ihrem Namen steht (handeltVon), wenn
+ * sie aus dem Bedeutungsweg kommt oder mindestens diesen Anteil der Punkte des besten Wort-Treffers
+ * hat. Gemessen am 27.12.2026 an 499 Lektionen und 100 Fragen, 10 % der Lektionen zur Regel
+ * erklaert (npm run bench:regeln). Ohne eigene Plaetze stand die richtige Regel bei 31 % der Fragen da:
+ *
+ *   Bedingung               richtige Regel gezeigt   fremde Regelzeilen je Frage
+ *   keine (nur das Tor)     46 %                     1,80
+ *   Punkte ab 0,5           43 %                     0,88
+ *   Punkte ab 0,6 oder Name 47 %                     0,88
+ *   nur Name                44 %                     0,42
+ */
+export const REGEL_MIN_ANTEIL = 0.6;
+
+/** Die passenden Regeln unter den Kandidaten (angepinnteRegeln). Keine, die fuer andere Versionen gilt. */
+function regelnAus(frage: string, kandidaten: Geordnet[]): Geordnet[] {
+  const beste = Math.max(0, ...kandidaten.map((x) => (x.sinn === undefined ? x.punkte : 0)));
+  const worte = torWoerter(frage);
+  return angepinnteRegeln(
+    stufeEinblendungNachVersion(kandidaten),
+    (x) => x.lektion,
+    (x) => !x.lektion.versionshinweis
+      && (x.sinn !== undefined || x.punkte >= REGEL_MIN_ANTEIL * beste || handeltVon(x.lektion, worte)),
+    REGEL_PLAETZE,
+  );
+}
+
+/**
+ * Die Lektionen fuer die Ausgabe: passende Regeln zuerst, dahinter die `topK` der Rangfolge wie
+ * bisher. Regeln verdraengen nichts, und nichts verdraengt sie: `kandidaten` ist alles ueber dem
+ * Tor, auch was der Arm (lernen.ts) oder die Plaetze des Bedeutungswegs aussortiert haben.
+ * Exportiert fuer den Messstand (bench/regel-vorrang-messen.ts).
+ */
+export function waehleAus(frage: string, sortiert: Geordnet[], topK: number, tokenBudget: number, kandidaten = sortiert): Auswahl {
+  const regeln = regelnAus(frage, kandidaten);
+  if (sortiert.length + regeln.length === 0) return { ...LEER };
   const gewaehlt: EinblendLektion[] = [];
   let verbraucht = 0;
   // Gueltigkeit nach Version: Lektionen, die nicht zu den Versionen dieses
   // Projekts passen, stehen hinten und tragen einen Hinweis. Ohne `gilt_fuer`
   // unter den Kandidaten: dieselbe Liste, kein Dateizugriff.
   sortiert = stufeEinblendungNachVersion(sortiert);
-  for (const { lektion } of sortiert.slice(0, topK)) {
+  const themen = new Set(regeln.map((x) => x.lektion.topic));
+  for (const { lektion } of [...regeln, ...sortiert.slice(0, topK).filter((x) => !themen.has(x.lektion.topic))]) {
     const t = estimateTokens(renderLesson(lektion));
     if (verbraucht + t > tokenBudget) break;
     gewaehlt.push(lektion);
     verbraucht += t;
   }
+  const spitze = sortiert[0] ?? regeln[0];
   return {
     lessons: gewaehlt,
     tokens: verbraucht,
     // Die Punktzahl ist nur INNERHALB dieses Aufrufs vergleichbar.
-    topScore: Math.round(sortiert[0].punkte * 100) / 100,
-    belege: sortiert[0].belege,
+    topScore: Math.round(spitze.punkte * 100) / 100,
+    belege: spitze.belege,
   };
 }
 
@@ -608,7 +676,7 @@ export function selectRelevant(
   if (torWoerter(prompt).length === 0) return { ...LEER };
   const sortiert = new Einblendbestand(lessons).sortiere(prompt).filter((x) => x.belege >= minBelege);
   if (sortiert.length === 0) return { ...LEER };
-  return waehleAus(sortiert, topK, tokenBudget);
+  return waehleAus(prompt, sortiert, topK, tokenBudget);
 }
 
 // ── Der Leser fuer die Einblendung ───────────────────────────────────────────
@@ -725,7 +793,7 @@ export async function selectRelevantMitLeser(
   }: AuswahlOptionen & { tiefe?: number; zeitlimitMs?: number; fetchFn?: typeof fetch } = {},
 ): Promise<AuswahlMitLeser> {
   const o = await ordneMitLeser(prompt, lessons, cfg, { minBelege, tiefe, zeitlimitMs, fetchFn });
-  return { ...waehleAus(o.sortiert, topK, tokenBudget), leser: o.leser, leserMs: o.leserMs };
+  return { ...waehleAus(prompt, o.sortiert, topK, tokenBudget), leser: o.leser, leserMs: o.leserMs };
 }
 
 // ── Die fertigen Einblendungen ───────────────────────────────────────────────
@@ -734,7 +802,8 @@ export async function selectRelevantMitLeser(
 export function promptKontext(a: Auswahl): string {
   if (!a.lessons.length) return '';
   const body = a.lessons.map(renderLesson).join('\n');
-  return `🧠 Cachly Brain — relevant lessons for this task (auto-recall, ${a.lessons.length}):\n` +
+  const regel = a.lessons.some((l) => regelRang(l) === 2) ? ' 📌 = active rule, it wins over older notes.' : '';
+  return `🧠 Cachly Brain — relevant lessons for this task (auto-recall, ${a.lessons.length}):${regel}\n` +
     `${rahmeEin(body)}\n(ambient-recall · ~${a.tokens} tokens · match score ${a.topScore})`;
 }
 
@@ -742,36 +811,34 @@ export function promptKontext(a: Auswahl): string {
 export const SITZUNG_TOP_N = 5;
 
 /**
- * Das Sitzungs-Briefing: die meistgenutzten Lektionen, ohne Changelog-Rauschen
- * (blosse Kategorie-Themen wie "deploy:" oder "auto:*", deren what_worked ein
- * Code-Klumpen ist). Leer, wenn der Bestand leer ist.
+ * Das Sitzungs-Briefing: die ausdruecklichen Regeln dieses Brains, dann die meistgenutzten
+ * Lektionen, ohne Changelog-Rauschen (blosse Kategorie-Themen wie "deploy:" oder "auto:*",
+ * deren what_worked ein Code-Klumpen ist). Leer, wenn der Bestand leer ist.
  */
 export function sitzungsKontext(alle: EinblendLektion[], regeln?: RegelStand | null): string {
-  // Firmenregeln (firmenregeln.ts) stehen zuerst und ausserhalb des Lektionsrahmens.
-  // Ohne zweites Argument ist die Ausgabe zeichengleich mit der von vorher.
-  const block = regelBlock(regeln ?? null);
-  const lektionen = sitzungsLektionen(alle);
-  if (!block) return lektionen;
-  return lektionen ?`${block}\n\n${lektionen}` : block;
+  return briefing(alle, regeln, aktiverRegelBlock(alle));
 }
 
 /**
- * Das Briefing je Startquelle. Nach /compact (source "compact") kommen die kritischen
- * Regeln nach den Firmenregeln und vor den Lektionen. Bei startup, resume, clear und
- * allen anderen Quellen ist die Ausgabe zeichengleich mit sitzungsKontext.
+ * Das Briefing je Startquelle. Nach /compact (source "compact") stehen im Regelblock auch die
+ * kritischen Lektionen. Bei startup, resume, clear und allen anderen Quellen ist die Ausgabe
+ * zeichengleich mit sitzungsKontext.
  */
 export function sitzungsKontextFuerQuelle(
   alle: EinblendLektion[],
   regeln: RegelStand | null | undefined,
   source?: string,
 ): string {
-  if (source !== 'compact') return sitzungsKontext(alle, regeln);
-  return [regelBlock(regeln ?? null), kritischerBlock(alle), sitzungsLektionen(alle)]
-    .filter(Boolean)
-    .join('\n\n');
+  return source === 'compact' ? briefing(alle, regeln, regelnNachVerdichtung(alle)) : sitzungsKontext(alle, regeln);
 }
 
-function sitzungsLektionen(alle: EinblendLektion[]): string {
+/** Firmenregeln (firmenregeln.ts) zuerst und ausserhalb jedes Lektionsrahmens, dann Regeln, dann Lektionen. */
+function briefing(alle: EinblendLektion[], regeln: RegelStand | null | undefined, block: RegelBlock): string {
+  return [regelBlock(regeln ?? null), block.text, sitzungsLektionen(alle, block.themen)].filter(Boolean).join('\n\n');
+}
+
+/** `schonGezeigt`: Themen, die im Regelblock stehen. Sie kommen hier nicht noch einmal. */
+function sitzungsLektionen(alle: EinblendLektion[], schonGezeigt: ReadonlySet<unknown>): string {
   // Eine beim Speichern als verdaechtig markierte Lektion kommt nicht von selbst in den
   // Kontext (verdacht-marke.ts). Dieselbe Regel wie in Einblendbestand, hier fuers Briefing:
   // auch nur Teamweites (12.11.2026), der Hook weiss nicht, wer fragt.
@@ -784,9 +851,11 @@ function sitzungsLektionen(alle: EinblendLektion[]): string {
     if (istBlossesThema(topic)) return false;
     return true;
   });
-  const top = [...(sinnvoll.length ? sinnvoll : lessons)]
+  const top = (sinnvoll.length ? sinnvoll : lessons)
+    .filter((l) => !schonGezeigt.has(l.topic))
     .sort((a, b) => (Number(b.recall_count) || 0) - (Number(a.recall_count) || 0))
     .slice(0, SITZUNG_TOP_N);
+  if (!top.length) return '';
   const body = top.map(renderLesson).join('\n');
   // 03.11.2026 (plugin-briefing-claims-proven-reuse-on-empty-brain): "proven reuse" nur,
   // wenn eine der gezeigten Lektionen wirklich schon abgerufen wurde. Ein frisches Brain
@@ -844,6 +913,8 @@ export interface PromptEinblendungOptionen {
   editor?: string;
   /** false: ohne Lernen (Arm 0, keine Kontrollgruppe). Sonst entscheidet die Umgebung (lernen.ts). */
   lernen?: boolean;
+  /** Den Regelblock des Sitzungsstarts voranstellen: fuer Editoren, die ein Verdichten nicht melden (antigravity-hook.ts). */
+  regelnZeigen?: boolean;
   /** Nur fuer Tests. */
   fetchFn?: typeof fetch;
 }
@@ -858,6 +929,12 @@ export interface PromptEinblendung {
   bestand: number;
   /** Wie entschieden wurde (lernen.ts). `kontrolle`: berechnet, nicht gezeigt. */
   entscheidung: Entscheidung;
+}
+
+/** Je Thema der erste Eintrag. */
+function einmalJeThema(liste: Geordnet[]): Geordnet[] {
+  const gesehen = new Set<unknown>();
+  return liste.filter((x) => !gesehen.has(x.lektion.topic) && gesehen.add(x.lektion.topic));
 }
 
 /** Die Kandidaten, die gemerkt werden: die besten MERKMAL_KANDIDATEN und jeder ausgewaehlte. */
@@ -903,7 +980,7 @@ export async function promptEinblendung(
   cfg: EinblendConfig,
   {
     nebenlauf, abrufMs, leser = true, session = null, protokoll = true,
-    ereignis = 'UserPromptSubmit', editor = '', lernen = true, fetchFn,
+    ereignis = 'UserPromptSubmit', editor = '', lernen = true, regelnZeigen = false, fetchFn,
   }: PromptEinblendungOptionen = {},
 ): Promise<PromptEinblendung> {
   const { lessons, quelle } = await holeBestand(cfg, { nebenlauf, abrufMs, fetchFn });
@@ -945,10 +1022,11 @@ export async function promptEinblendung(
   // rangfolge-stellschrauben.ts (SINN_EINBLENDUNG_*).
   const vektoren = frageVektoren.length > 0 ? leseVektoren(cfg.instanceId) : null;
   const plaetze = Math.min(SINN_EINBLENDUNG_PLAETZE, arm.topK);
-  const nachSinn: Geordnet[] = vektoren
-    ? sinnTreffer(frageVektoren, lessons, vektoren, { plaetze })
+  const nahe: Geordnet[] = vektoren
+    ? sinnTreffer(frageVektoren, lessons, vektoren, { plaetze: Infinity })
       .map((t) => ({ lektion: t.lektion, punkte: t.naehe, belege: 0, sinn: t.naehe }))
     : [];
+  const nachSinn = nahe.slice(0, plaetze);
   const nominiert: Geordnet[] = pfadTreffer(fragePfade, frage, lessons, {
     minNaehe: wieVorher ? Infinity : PFAD_EINBLENDUNG_MIN_NAEHE,
     naeheVon: (l) => (vektoren ? lektionsNaehe(frageVektoren, vektoren[String(l.topic ?? '')]) : -2),
@@ -960,7 +1038,7 @@ export async function promptEinblendung(
     ...o.sortiert.filter((x) => x.belege >= arm.minBelege && !sinnThemen.has(x.lektion.topic)),
   ];
   const auswahl: AuswahlMitLeser = {
-    ...waehleAus(liste, arm.topK, 600),
+    ...waehleAus(frage, liste, arm.topK, 600, einmalJeThema([...sinn, ...nahe, ...o.sortiert])),
     leser: o.leser,
     leserMs: o.leserMs,
   };
@@ -1022,5 +1100,10 @@ export async function promptEinblendung(
       }) + '\n');
     } catch { /* bestes Bemuehen */ }
   }
-  return { kontext, quittung: kontext ? quittungsZeile(auswahl.lessons) : '', auswahl, quelle, bestand: lessons.length, entscheidung };
+  const regeln = regelnZeigen ? aktiverRegelBlock(lessons).text : '';
+  return {
+    kontext: [regeln, kontext].filter(Boolean).join('\n\n'),
+    quittung: kontext ? quittungsZeile(auswahl.lessons) : '',
+    auswahl, quelle, bestand: lessons.length, entscheidung,
+  };
 }

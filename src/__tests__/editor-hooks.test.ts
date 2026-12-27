@@ -584,6 +584,13 @@ beforeAll(async () => {
         res.end(JSON.stringify({ lessons: [JSON.stringify(LEKTION)] }));
         return;
       }
+      if (req.url?.endsWith('/knowledge/search')) {
+        // Ein Brain ohne Firmenwissen. Ohne diese Antwort startete jeder Prompt einen Nebenlauf, der
+        // den Vorrat holt (wissenssuche.ts), und dessen Anfragen fielen in den naechsten Test.
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"hits":[],"pool":0}');
+        return;
+      }
       if (req.url?.endsWith('/ambient-events')) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end('{"ok":true}');

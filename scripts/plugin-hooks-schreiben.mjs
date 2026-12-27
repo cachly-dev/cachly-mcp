@@ -44,12 +44,7 @@ const KOPF = `#!/usr/bin/env node
 // ERZEUGT — NICHT VON HAND AENDERN.
 // cachly Hook-Buendel: Einblendung, Sitzungs-Briefing, Schreibbeleg. Ohne npx, ohne node_modules.
 // Quelle: sdk/mcp/src/ambient-hook-start.ts. Erzeugen: cd sdk/mcp && npm run plugin-hooks:write
-// Aufruf: node cachly-ambient-einblendung.mjs <SessionStart|UserPromptSubmit|PreToolUse|Stop> [--plugin]
-//         node cachly-ambient-einblendung.mjs <PreCompact|PostToolUse|PostToolUseFailure> --plugin
-//         node cachly-ambient-einblendung.mjs <sessionStart|beforeSubmitPrompt|postToolUse> --cursor
-//         node cachly-ambient-einblendung.mjs <sessionStart|userPromptSubmitted|postToolUse> --copilot
-//         node cachly-ambient-einblendung.mjs <SessionStart|UserPromptSubmit> --codex
-//         node cachly-ambient-einblendung.mjs <SessionStart|BeforeAgent> --gemini`;
+// Aufruf: node cachly-ambient-einblendung.mjs <Ereignis> [--plugin|--cursor|--copilot|--codex|--gemini|--grok|--antigravity]`;
 
 /**
  * Der Server-Starter des Plugins (10.11.2026): laedt die Kopie aus
@@ -77,10 +72,80 @@ const START_KOPF = `#!/usr/bin/env node
  */
 const UNSICHTBAR = /[\u00A0\u00AD\u1680\u2000-\u200F\u202A-\u202F\u205F\u2066-\u2069\u3000\uFEFF]/g;
 
+// ── Buendel verkleinern (27.12.2026) ─────────────────────────────────────────
+//
+// Keine Datei im oeffentlichen Spiegel darf 256 KiB erreichen (mirror-skills.yml, Grenze des
+// Verzeichnisses). Das Hook-Buendel lag bei 261.780 von 262.143 Byte. Zwei Schritte, beide
+// aendern nichts am Verhalten, bringen zusammen 7.673 Byte:
+//
+//   1. Alle Module unter src/ gelten als frei von Nebenwirkungen beim Laden (das tun sie:
+//      sie definieren nur; einzig der Einstieg startet etwas). Ist von einem Modul nichts
+//      mehr in Gebrauch, faellt es ganz weg statt nur zum Teil. Betroffen waren 10 Module des
+//      Servers (rolle, raeume, remote-oauth ...), die nur an plattenkopie.ts hingen.
+//   2. Jedes node:-Modul wird EINMAL importiert statt je Quelldatei: 8 statt 86 Zeilen.
+
+const OHNE_NEBENWIRKUNG = {
+  name: 'ohne-nebenwirkung',
+  setup(b) {
+    b.onResolve({ filter: /^\.{1,2}\// }, async ({ path, importer, resolveDir, kind, pluginData }) => {
+      if (pluginData === OHNE_NEBENWIRKUNG) return undefined;
+      return { ...await b.resolve(path, { importer, resolveDir, kind, pluginData: OHNE_NEBENWIRKUNG }), sideEffects: false };
+    });
+  },
+};
+
+const FEHLT = '__node_import_fehlt__';
+
+/**
+ * `gebraucht`: node:-Modul -> die Namen, die das Buendel wirklich benutzt (aus dem ersten Lauf).
+ * `importiert`: alle Namen, die eine Quelldatei von dort holt. Die uebrigen bekommen einen
+ * Platzhalter, damit esbuild aufloesen kann; er faellt weg, weil ihn niemand benutzt. Bliebe doch
+ * einer stehen, bricht erzeugeBuendel ab. Die Liste kommt aus den Quellen, nicht aus Node selbst:
+ * Node 24 kennt mehr Namen als 22, und das Buendel waere je Version ein anderes.
+ */
+const nodeEinmal = (gebraucht, importiert) => ({
+  name: 'node-einmal',
+  setup(b) {
+    b.onResolve({ filter: /^node:/ }, ({ path, namespace }) => (
+      namespace === 'node-einmal' || !gebraucht.has(path)
+        ? { path, external: true, sideEffects: false }
+        : { path, namespace: 'node-einmal', sideEffects: false }));
+    b.onLoad({ filter: /.*/, namespace: 'node-einmal' }, ({ path }) => {
+      const namen = [...gebraucht.get(path)].sort();
+      const rest = [...(importiert.get(path) ?? [])].filter((n) => !gebraucht.get(path).has(n)).sort();
+      return { contents: [`export { ${namen.join(', ')} } from '${path}';`, ...rest.map((n) => `export const ${n} = '${FEHLT}';`)].join('\n') };
+    });
+  },
+});
+
+/** node:-Modul -> importierte Namen (vor `as`), aus einem oder mehreren Texten. */
+function nodeNamen(texte) {
+  const je = new Map();
+  for (const text of texte) {
+    for (const [, namen, modul] of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](node:[\w/]+)["']/g)) {
+      const menge = je.get(modul) ?? new Set();
+      for (const n of namen.split(',')) menge.add(n.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]);
+      menge.delete('');
+      je.set(modul, menge);
+    }
+  }
+  return je;
+}
+
 /** Das Buendel als Text. */
 export async function erzeugeBuendel(einstieg = EINSTIEG, kopf = KOPF) {
+  const erst = await buendle(einstieg, kopf, [OHNE_NEBENWIRKUNG]);
+  const quellen = erst.quellen.map((q) => readFileSync(join(WURZEL, q), 'utf8'));
+  const { js } = await buendle(einstieg, kopf, [OHNE_NEBENWIRKUNG, nodeEinmal(nodeNamen([erst.js]), nodeNamen(quellen))]);
+  if (js.includes(FEHLT)) throw new Error('plugin-hooks-schreiben: ein node:-Import fehlt im Buendel (nodeEinmal)');
+  return js;
+}
+
+async function buendle(einstieg, kopf, plugins) {
   const ergebnis = await build({
     entryPoints: [einstieg],
+    absWorkingDir: WURZEL,
+    plugins,
     bundle: true,
     format: 'esm',
     platform: 'node',
@@ -101,11 +166,15 @@ export async function erzeugeBuendel(einstieg = EINSTIEG, kopf = KOPF) {
     legalComments: 'none',
     banner: { js: kopf },
     write: false,
+    metafile: true,
   });
-  // Zeilenenden festnageln: sonst meldet der Waechter auf Windows eine Abweichung, die keine ist.
-  return ergebnis.outputFiles[0].text
-    .replace(/\r\n/g, '\n')
-    .replace(UNSICHTBAR, (z) => `\\u${z.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return {
+    // Zeilenenden festnageln: sonst meldet der Waechter auf Windows eine Abweichung, die keine ist.
+    js: ergebnis.outputFiles[0].text
+      .replace(/\r\n/g, '\n')
+      .replace(UNSICHTBAR, (z) => `\\u${z.charCodeAt(0).toString(16).padStart(4, '0')}`),
+    quellen: Object.keys(ergebnis.metafile.inputs).filter((q) => /\.[cm]?[jt]s$/.test(q)),
+  };
 }
 
 /** Alle Dateien unter hooks/, nach Pfad relativ zu sdk/mcp. */

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -20,7 +20,8 @@ vi.mock('../ambient-ledger.js', async (original) => {
   return { ...echt, appendLedgerEntry: async () => {}, reportLedgerEntry: () => Promise.resolve() };
 });
 
-const { hookAntwort } = await import('../ambient-hook.js');
+const { hookAntwort, NICHT_GELADEN_HINWEIS } = await import('../ambient-hook.js');
+const { bestandPfad } = await import('../bestand-datei.js');
 const { hookUmfeld } = await import('../hook-zugang.js');
 const { STARTWISSEN_IMPORT } = await import('../startwissen-hook.js');
 
@@ -51,12 +52,30 @@ describe('SessionStart mit leerem Brain startet den Start-Import', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('leeres Briefing: genau ein Nebenlauf mit Import-Befehl, Projekt und Instanz; die Antwort bleibt leer', async () => {
-    const { antwort, starts, projekt } = lauf({ ereignis: 'SessionStart', briefing: '' });
-    expect(await antwort).toBe('');
+    // Ein leeres Brain hat geantwortet: sein (leerer) Bestand liegt auf der Platte, wie nach holeBestand.
+    const instanz = `22222222-2222-3333-4444-${String(process.pid).padStart(12, '0')}`;
+    writeFileSync(bestandPfad(instanz), JSON.stringify({ at: Date.now(), seit: Date.now(), lessons: [] }));
+    try {
+      const { antwort, starts, projekt } = lauf({ ereignis: 'SessionStart', briefing: '', env: { CACHLY_BRAIN_INSTANCE_ID: instanz } });
+      expect(await antwort).toBe('');
+      expect(starts).toHaveLength(1);
+      expect(starts[0]!.befehl).toEqual(['/plugin/hooks/cachly-ambient-einblendung.mjs', STARTWISSEN_IMPORT, projekt]);
+      expect(starts[0]!.zweck).toBe(STARTWISSEN_IMPORT);
+      expect(starts[0]!.cfg.instanceId).toBe(instanz);
+    } finally {
+      rmSync(bestandPfad(instanz), { force: true });
+    }
+  });
+
+  // 27.12.2026: Bis dahin sah "der Server hat nicht geantwortet" genauso aus wie "leeres Brain":
+  // nichts. Die KI hielt das fuer "keine Regeln".
+  it('gar kein Bestand auf der Platte: der Server kam nicht durch, ein Hinweis sagt es; der Import startet trotzdem', async () => {
+    const { antwort, starts } = lauf({
+      ereignis: 'SessionStart', briefing: '',
+      env: { CACHLY_BRAIN_INSTANCE_ID: `33333333-2222-3333-4444-${String(process.pid).padStart(12, '0')}` },
+    });
+    expect(JSON.parse(await antwort).hookSpecificOutput.additionalContext).toBe(NICHT_GELADEN_HINWEIS);
     expect(starts).toHaveLength(1);
-    expect(starts[0]!.befehl).toEqual(['/plugin/hooks/cachly-ambient-einblendung.mjs', STARTWISSEN_IMPORT, projekt]);
-    expect(starts[0]!.zweck).toBe(STARTWISSEN_IMPORT);
-    expect(starts[0]!.cfg.instanceId).toBe('11111111-2222-3333-4444-555555555555');
   });
 
   it('Briefing mit Inhalt: kein Nebenlauf — ein Brain mit Lektionen braucht keinen Import', async () => {

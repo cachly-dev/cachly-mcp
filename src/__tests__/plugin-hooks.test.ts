@@ -268,6 +268,13 @@ beforeAll(async () => {
         res.end(JSON.stringify({ lessons: [JSON.stringify(LEKTION)] }));
         return;
       }
+      if (req.url?.endsWith('/knowledge/search')) {
+        // Ein Brain ohne Firmenwissen. Ohne diese Antwort startete jeder Prompt einen Nebenlauf, der
+        // den Vorrat holt (wissenssuche.ts), und dessen Anfragen fielen in den naechsten Test.
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"hits":[],"pool":0}');
+        return;
+      }
       if (req.url?.endsWith('/learn') || req.url?.endsWith('/ambient-events') || req.url?.endsWith('/context')) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end('{"ok":true}');
@@ -315,7 +322,7 @@ function umfeld(extra: Record<string, string> = {}): Record<string, string> {
     if (v) env[k] = v;
   }
   // CACHLY_LERNEN=0: ohne Kontrollgruppe und Erkundung (vitest.config.ts), sonst fiele die Ausgabe je Lauf anders aus.
-  return { ...env, HOME: heim, USERPROFILE: heim, CLAUDE_PROJECT_DIR: projekt, CACHLY_API_URL: apiUrl, CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0', ...extra };
+  return { ...env, HOME: heim, USERPROFILE: heim, CLAUDE_PROJECT_DIR: projekt, CACHLY_API_URL: apiUrl, CACHLY_LERNEN: '0', CACHLY_POSTFACH: '0', CACHLY_REGELN_ORDNER: tmp, ...extra };
 }
 
 function lauf(skript: string, args: string[], payload: object, extra: Record<string, string> = {}) {

@@ -20,19 +20,24 @@
 //     run); only a cold start waits for `/export`, under `abrufMs`. The reader
 //     (Leser) has its own 2.5 s cap and falls back to the local order.
 
+import { existsSync } from 'node:fs';
 import {
+  ABRUF_TIMEOUT_MS,
+  START_GEDULD_MS,
+  bestandPfad,
   promptEinblendung,
   holeBestand,
   sitzungsKontextFuerQuelle,
   hookAusgabe,
   estimateTokens,
   frageAusPrompt,
+  starteNebenlauf,
   type EinblendConfig,
 } from './einblendung.js';
 import { korrekturHinweis } from './korrektur-waechter.js';
 import { holeRegeln, merkeRegelLieferung, REGEL_HOOK_MS, regelAbrufMitFetch, regelBlock } from './firmenregeln.js';
-import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, wissensAbrufMitFetch, wissensPlatz, wissensSucheMitApi } from './wissenssuche.js';
-import { holePostfach, type PostfachErgebnis } from './postfach.js';
+import { WISSEN_ABRUF_MS, WISSEN_FEHLER_HINWEIS, holeWissensVorrat, wissenFuerPrompt } from './wissenssuche.js';
+import { holePostfach, POSTFACH_ABRUF_MS, type PostfachErgebnis } from './postfach.js';
 import { weckHinweis } from './postfach-warten.js';
 
 /** The subset of the Claude Code hook payload we care about. */
@@ -61,6 +66,8 @@ export interface HookPayload {
   /** PostToolUseFailure: what went wrong; for Bash it starts with `Exit code N`. */
   error?: unknown;
   is_interrupt?: boolean;
+  /** Nur intern (antigravity-hook.ts): dieser Prompt bekommt die Regeln des Sitzungsstarts noch einmal. */
+  regeln_zeigen?: boolean;
   session_id?: string;
   cwd?: string;
 }
@@ -274,6 +281,12 @@ export const PROMPT_ABRUF_MS = 5000;
  */
 export const KORREKTUR_FRIST_MS = 5500;
 
+/**
+ * So viel der Gesamtfrist bleibt nach dem letzten Abruf uebrig: die Quittung der Post
+ * (hoechstens 2 s, POSTFACH_QUITTUNG_MS) und die Ausgabe selbst.
+ */
+const NACHLAUF_MS = 2300;
+
 export interface EinblendDeps {
   cfg: EinblendConfig;
   /** `node` arguments that start the detached stock refresh (see starteNebenlauf). */
@@ -290,6 +303,20 @@ export interface EinblendDeps {
   fetchFn?: typeof fetch;
   /** Tests only: Frist, nach der bei einer Korrektur nur der Hinweis ausgegeben wird. */
   korrekturFristMs?: number;
+  /**
+   * Zeitpunkt (ms), zu dem der Hook spaetestens geantwortet haben muss. Kein Abruf darf
+   * laenger dauern. Bis 27.12.2026 kannte dieser Weg die Frist nicht: jeder Abruf blieb in
+   * seiner eigenen, die Summe lag darueber, und der Hook gab nichts aus statt eines Teils.
+   */
+  bis?: number;
+}
+
+/** `at`: Stand des Bestands, wenn der frische nicht rechtzeitig kam (holeBestand), sonst undefined. Unter einer Stunde kein Wort. */
+function altHinweis(at = Date.now()): string {
+  const stunden = Math.round((Date.now() - at) / 3600_000);
+  if (stunden < 1) return '';
+  return `[cachly] The Brain did not answer in time: these rules and lessons are a local copy from ${stunden < 48 ? `${stunden} h` : `${Math.round(stunden / 24)} days`} ago. `
+    + 'session_start shows the current state.';
 }
 
 /**
@@ -306,22 +333,33 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
     if (!payload) return '';
     const event = payload.hook_event_name ?? 'UserPromptSubmit';
     if (!deps.cfg.jwt || !deps.cfg.instanceId) return '';
+    const bis = deps.bis ?? Infinity;
+    // Bei einer kurzen eigenen Frist (CACHLY_HOOK_FRIST_MS) nur ein Drittel: sonst bliebe fuer die Abrufe nichts.
+    const spaetestens = bis - Math.min(NACHLAUF_MS, (bis - Date.now()) / 3);
+    const hoechstens = (ms: number) => Math.max(1, Math.min(ms, spaetestens - Date.now()));
 
     let kontext = '';
     // Die Quittung fuer den Menschen (quittung.ts): nur nach einem Prompt, nur wenn Lektionen eingeblendet wurden.
     let quittung = '';
     let post: PostfachErgebnis | null = null;
     if (event === 'SessionStart') {
-      // Fetch fresh — this warms the stock for every prompt of the session.
+      // Fetch fresh — this warms the stock for every prompt of the session. With a copy on
+      // disk nothing waits longer than START_GEDULD_MS; a side run then finishes the refresh.
       // Die Firmenregeln und wartende Post kommen parallel zum Bestand (hoechstens 4 s) — keine Stille Post beim Oeffnen!
-      const [{ lessons }, regeln, startPost] = await Promise.all([
-        holeBestand(deps.cfg, { force: true, fetchFn: deps.fetchFn }),
-        holeRegeln(deps.cfg.instanceId, regelAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, REGEL_HOOK_MS), { zeitlimitMs: REGEL_HOOK_MS }),
-        holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env }),
+      // Ebenso der Vorrat an Firmenwissen fuer die Prompts dieser Sitzung (wissenssuche.ts). Bei
+      // langsamem Server: Firmenregeln haben ihre eigene Kopie, Post kommt mit dem naechsten Prompt.
+      const geduld = existsSync(bestandPfad(deps.cfg.instanceId)) ? START_GEDULD_MS : Infinity;
+      const regelMs = hoechstens(Math.min(geduld, REGEL_HOOK_MS));
+      const [{ lessons, at }, regeln, startPost] = await Promise.all([
+        holeBestand(deps.cfg, { force: true, fetchFn: deps.fetchFn, nebenlauf: deps.nebenlauf, abrufMs: hoechstens(Math.min(geduld, ABRUF_TIMEOUT_MS)) }),
+        holeRegeln(deps.cfg.instanceId, regelAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, regelMs), { zeitlimitMs: regelMs }),
+        holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, abrufMs: hoechstens(Math.min(geduld, POSTFACH_ABRUF_MS)), session: payload.session_id ?? null, env: deps.env }),
+        holeWissensVorrat(deps.cfg, { fetchFn: deps.fetchFn, fristMs: hoechstens(Math.min(geduld, WISSEN_ABRUF_MS)) }),
       ]);
       post = startPost;
       // source "compact": nach /compact stehen die kritischen Regeln vorne (kritische-regeln.ts).
       kontext = sitzungsKontextFuerQuelle(lessons, regeln, payload.source);
+      if (kontext) kontext = [altHinweis(at), kontext].filter(Boolean).join('\n\n');
       // Marke: die erste Werkzeugantwort des Servers laesst den Block dann weg.
       if (regelBlock(regeln) && kontext) merkeRegelLieferung(deps.cfg.instanceId, regeln.hash, payload.cwd ?? process.cwd());
       // KI-Postfach Welle C: nur mit Einwilligung (CACHLY_POSTFACH_WECKEN=1) der
@@ -336,16 +374,15 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
         // KI-Postfach (postfach.ts): Nachrichten an dieses Werkzeug, parallel, hoechstens 4 s,
         // hoechstens alle 15 s. Nur bei einem Prompt, nicht vor jeder Dateiaenderung. Wirft nie.
         const postfach = event === 'UserPromptSubmit'
-          ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, session: payload.session_id ?? null, env: deps.env })
+          ? holePostfach(deps.cfg, deps.editor, { fetchFn: deps.fetchFn, abrufMs: hoechstens(POSTFACH_ABRUF_MS), session: payload.session_id ?? null, env: deps.env })
           : Promise.resolve(null);
-        // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen, hoechstens 4 s (die Lektionen haben 8 s).
+        // Firmenwissen (wissenssuche.ts): eigener Platz, parallel zu den Lektionen. Liegt ein Vorrat auf der Platte,
+        // wartet der Prompt nicht darauf; sonst hoechstens 4 s (die Lektionen haben 8 s).
         // Nicht vor jeder Dateiaenderung (PreToolUse): dort zaehlt jede Sekunde. Wirft nie.
-        const wissen = event === 'PreToolUse'
-          ? Promise.resolve(null)
-          : wissensPlatz(query, wissensSucheMitApi(deps.cfg.instanceId, wissensAbrufMitFetch(deps.cfg.apiUrl, deps.cfg.jwt, deps.fetchFn, WISSEN_ABRUF_MS), 'prompt', { fristMs: WISSEN_ABRUF_MS, fehlerMelden: true }));
+        const wissen = event === 'PreToolUse' ? null : wissenFuerPrompt(query, deps.cfg, { fetchFn: deps.fetchFn, fristMs: hoechstens(WISSEN_ABRUF_MS) });
         const r = await promptEinblendung(query, deps.cfg, {
           nebenlauf: deps.nebenlauf,
-          abrufMs: PROMPT_ABRUF_MS,
+          abrufMs: hoechstens(PROMPT_ABRUF_MS),
           // Before every Edit each second counts: local order only, no reader call.
           leser: event !== 'PreToolUse',
           session: payload.session_id ?? null,
@@ -353,13 +390,16 @@ export async function runEinblendung(raw: string, deps: EinblendDeps): Promise<s
           // Learning (lernen.ts) only acts on UserPromptSubmit; the event decides.
           ereignis: event,
           editor: deps.editor,
+          regelnZeigen: payload.regeln_zeigen === true,
           fetchFn: deps.fetchFn,
         });
         // Reihenfolge: Firmenregeln (nur im Sitzungsbeginn), dann Post, dann Wissen, dann Lektionen.
-        const platz = await wissen;
+        const platz = await wissen?.platz();
+        if (deps.nebenlauf && wissen?.veraltet()) starteNebenlauf(deps.cfg, deps.nebenlauf);
         const meinePost = await postfach;
-        // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler'.
-        const wissenText = platz?.text || (platz?.stand === 'fehler' ? WISSEN_FEHLER_HINWEIS : '');
+        // Scheitert die Suche (Zeitablauf, Fehler), steht eine Zeile da statt Stille. Nur bei 'fehler',
+        // und nur ohne Vorrat. Kam auch kein Bestand an, fehlt nicht das Firmenwissen, sondern der Server.
+        const wissenText = platz?.text || (platz?.stand === 'fehler' && r.quelle !== 'server-nicht-erreichbar' ? WISSEN_FEHLER_HINWEIS : '');
         return { post: meinePost, text: [meinePost?.text, wissenText, r.kontext].filter(Boolean).join('\n\n'), quittung: r.quittung };
       };
       // Ohne Korrektur wie bisher. Mit Korrektur gilt eine Frist: danach geht der Hinweis allein raus.

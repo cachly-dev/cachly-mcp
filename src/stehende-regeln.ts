@@ -26,7 +26,7 @@ export const REGEL_MAX = 8;
 /** Jede Regel bekommt hoechstens so viele Zeichen Text. */
 export const REGEL_ZEICHEN = 200;
 
-const REGEL_ANFANG = /^(rule|rules|regel|regeln|forbidden|guardrail|guardrails):/i;
+export const REGEL_ANFANG = /^(rule|rules|regel|regeln|forbidden|guardrail|guardrails):/i;
 const REGEL_TAGS = new Set(['rule', 'rules', 'regel', 'regeln', '#rule']);
 
 /** Ein Kontexteintrag aus remember_context, wie er im Speicher liegt. */

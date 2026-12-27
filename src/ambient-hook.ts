@@ -32,12 +32,12 @@
 // codex-hook.ts, gemini-hook.ts, grok-hook.ts bilden nur Eingabe und Antwort ab;
 // gerechnet wird hier.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { parseHookPayload, runEinblendung, stopLernanfrage, stopObservation } from './ambient-cli.js';
 import { stopAntwort } from './schreibbeleg.js';
 import { lernRueckfrage, lernRueckfrageOhneProtokoll, merkeSitzungsstart, autoLernenAus, lernaufrufImProtokollEnde, frageIstFrisch, meldeAutoLernen } from './lern-rueckfrage.js';
-import { holeBestand, hookAusgabe, starteNebenlauf } from './einblendung.js';
+import { bestandIstFrisch, bestandPfad, holeBestand, hookAusgabe, NEBENLAUF_ABRUF_MS, starteNebenlauf } from './einblendung.js';
 import { STARTWISSEN_IMPORT, hookImportFuerAuftrag, importiereStartwissen } from './startwissen-hook.js';
 import { belohnungMelden } from './lernen.js';
 import { appendLedgerEntry, reportLedgerEntry } from './ambient-ledger.js';
@@ -81,14 +81,16 @@ import {
   antigravityHookAntwort,
   antigravityZusatzEreignis,
   antigravityWurzel,
+  raeumeAblagen,
   type AntigravityNutzlast,
 } from './antigravity-hook.js';
 import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok-hook.js';
 import { holeSicherung, vorCompactSichern, wiederherstellungsText } from './vor-compact.js';
-import { loeseInstanzAuf } from './hook-instanz.js';
+import { loeseInstanzRechtzeitig } from './hook-instanz.js';
 import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
 import { selbstbewertungOrdner, selbstbewertungEinstellungen, selbstbewertungVerarbeite } from './selbstbewertung.js';
 import { guardrailHook } from './plugins/guardrails/hook.js';
+import { holeWissensVorrat, raeumeWissensVorraete } from './wissenssuche.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -106,6 +108,11 @@ export const KONTO_FRIST_MS = 5_000;
 /** Unterbefehl, mit dem der Hook seinen Bestand im Hintergrund auffrischt. */
 export const AUFFRISCHEN = 'ambient-auffrischen';
 
+/** Steht im Kontext, wenn beim Sitzungsstart nichts geladen war. Stille saehe aus wie "keine Regeln". */
+export const NICHT_GELADEN_HINWEIS =
+  '[cachly] The Brain did not answer in time, so no rules or lessons are loaded yet. They keep loading in the background. '
+  + 'Call session_start before you rely on team rules.';
+
 const EREIGNISSE = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop', 'PreCompact', 'PostToolUse', 'PostToolUseFailure']);
 
 export interface HookAufruf {
@@ -120,6 +127,8 @@ export interface HookAufruf {
   fetchFn?: typeof fetch;
   /** Nur Tests: Instanz nicht gegen die API pruefen/aufloesen. */
   keineInstanzAufloesung?: boolean;
+  /** Zeitpunkt (ms), zu dem die Antwort spaetestens stehen muss (hookHauptlauf). */
+  bis?: number;
   /**
    * Welcher Editor den Hook startet. Wird beim ersten Aufruf aus Schalter und
    * Nutzlast bestimmt und reist mit, wenn ein Editor-Lauf mit einer
@@ -397,7 +406,10 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       }
     }
     // Lazy-Load-Clients: Instanz fehlt oder gehoert nicht zum Schluessel → die des Schluessels (hook-instanz.ts).
-    if (jwt && !a.keineInstanzAufloesung) instanceId = await loeseInstanzAuf({ apiUrl: a.apiUrl, jwt, instanceId, fetchFn: a.fetchFn });
+    // Hoechstens die halbe Restzeit: die andere Haelfte gehoert der Einblendung.
+    if (jwt && !a.keineInstanzAufloesung) {
+      instanceId = await loeseInstanzRechtzeitig({ apiUrl: a.apiUrl, jwt, instanceId, fetchFn: a.fetchFn }, ((a.bis ?? Infinity) - Date.now()) / 2);
+    }
     if (!jwt || !instanceId) return sicherungsText ? hookAusgabe('SessionStart', sicherungsText) : '';
     const cfg = { apiUrl: a.apiUrl, jwt, instanceId };
 
@@ -463,14 +475,16 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       editor: a.editor,
       env: aufgeloesteEnv,
       fetchFn: a.fetchFn,
+      bis: a.bis,
       onInject: (tokens, event) => {
         const entry = { ts: new Date().toISOString(), event, injected: tokens, prevented: 0, instanz: cfg.instanceId };
         void appendLedgerEntry(entry);
         gemeldet = reportLedgerEntry(cfg, entry, a.fetchFn); // Spiegel fuer das Team-Dashboard
       },
     });
-    // Begrenzt warten, damit die Meldung process.exit ueberlebt — nie mehr als 500 ms.
-    if (gemeldet) await Promise.race([gemeldet, new Promise((r) => setTimeout(r, 500))]);
+    // Begrenzt warten, damit die Meldung process.exit ueberlebt: nie mehr als 500 ms und nie ueber
+    // die Gesamtfrist. Sonst ginge die fertige Antwort verloren, nur weil die Zaehlung haengt.
+    if (gemeldet) await Promise.race([gemeldet, new Promise((r) => setTimeout(r, Math.max(0, Math.min(500, (a.bis ?? Infinity) - Date.now() - 100))))]);
     // Leeres Brain beim Sitzungsstart (17.11.2026, Aktivierungsprobe in frischen
     // Brains): Mit Schluessel, aber ohne eine Lektion blieb das Briefing leer, und
     // die Git-Historie las nur der MCP-Server ein. Der braucht beim ersten
@@ -486,7 +500,9 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
         ordner: tmpdir(),
       });
     }
-    const antwort = kontoHinweis ? mitHinweis(out, kontoHinweis) : out;
+    // Ohne Bestand auf der Platte kam nichts an. Ein leeres Brain hat einen (leeren) Bestand und schweigt.
+    const hinweis = kontoHinweis || (ereignis === 'SessionStart' && !out && !existsSync(bestandPfad(instanceId)) ? NICHT_GELADEN_HINWEIS : '');
+    const antwort = hinweis ? mitHinweis(out, hinweis) : out;
     return sicherungsText ? mitHinweis(antwort, sicherungsText) : antwort;
   } catch {
     return '';
@@ -540,8 +556,31 @@ export const HOOK_FRIST_MS: Record<string, number> = {
   PostToolUse: 3_000,
   BeforeAgent: 8_000,
   // Antigravity (ANTIGRAVITY_TIMEOUTS_S in ambient-hooks.ts: 10 s je Ereignis).
+  // SessionStart: ANTIGRAVITY_START_FRIST_MS.
   PreInvocation: 8_000,
 };
+
+/**
+ * Antigravity bricht jeden Hook nach 10 s ab, auch SessionStart. Bis 27.12.2026 galt fuer beide
+ * Ereignisse die Kappe von 8 s, und jeder Abruf hatte seine eigene Frist: Instanz bis 5 s, dann
+ * der Export bis 8 s. Unter Last (8 bis 9,5 s) kam die Kappe zuerst, und der Hook gab ein
+ * stilles `{}` aus. Jetzt kennen die Abrufe die Gesamtfrist (EinblendDeps.bis), liegt ein
+ * Bestand auf der Platte, wartet niemand auf den Export, und eine Sekunde Luft genuegt.
+ */
+export const ANTIGRAVITY_START_FRIST_MS = 9_000;
+
+/** `CACHLY_HOOK_FRIST_MS`, wenn gesetzt: eine bewusste Wahl, sie gilt fuer jeden Editor, kuerzer wie laenger. */
+function eigeneFristMs(env: Record<string, string | undefined>): number {
+  return Math.min(Math.max(0, Number(env.CACHLY_HOOK_FRIST_MS) || 0), Math.max(...Object.values(HOOK_FRIST_MS)));
+}
+
+/** Die Gesamtfrist eines Laufs: die eigene, sonst die des Ereignisses im jeweiligen Editor. */
+export function gesamtFristMs(args: string[], ereignis: string, env: Record<string, string | undefined> = process.env): number {
+  const vorgabe = args.includes(ANTIGRAVITY_FLAG)
+    ? (ereignis === 'SessionStart' ? ANTIGRAVITY_START_FRIST_MS : HOOK_FRIST_MS.PreInvocation)
+    : HOOK_FRIST_MS[ereignis] ?? HOOK_FRIST_MS.UserPromptSubmit;
+  return eigeneFristMs(env) || vorgabe!;
+}
 
 /**
  * Was ein Lauf an der Gesamtfrist ausgibt. Claude Code und Codex: nichts (nur Codex-Stop: `{}`).
@@ -562,12 +601,11 @@ function leereAntwort(args: string[], payload: unknown): string {
 
 /**
  * Fruehe Obergrenze, solange das Ereignis noch unbekannt ist (stdin wird gelesen).
- * Antigravity gibt jedem Ereignis 10 s: dort gilt gleich die 8-s-Kappe.
+ * Antigravity gibt jedem Ereignis 10 s: dort gilt gleich die laengste seiner Fristen.
  */
 export function fruehFristMs(args: string[], env: Record<string, string | undefined> = process.env): number {
-  const ueberschrieben = Number(env.CACHLY_HOOK_FRIST_MS) || 0;
-  const grenze = args.includes(ANTIGRAVITY_FLAG) ? HOOK_FRIST_MS.PreInvocation! : Math.max(...Object.values(HOOK_FRIST_MS));
-  return ueberschrieben > 0 ? Math.min(ueberschrieben, grenze) : grenze;
+  return eigeneFristMs(env)
+    || (args.includes(ANTIGRAVITY_FLAG) ? ANTIGRAVITY_START_FRIST_MS : Math.max(...Object.values(HOOK_FRIST_MS)));
 }
 
 /** Ganzer Hook-Lauf als Prozess: stdin lesen, antworten, Exit 0. */
@@ -576,7 +614,7 @@ export async function hookHauptlauf(args: string[], selbst: string | undefined):
   // Haengt stdin (Elternprozess schliesst die Leitung nie) oder der Schreibvorgang
   // auf stdout, endet der Prozess trotzdem VOR dem Zeitlimit des Editors:
   // die Gesamtfrist deckt jetzt auch das Lesen und Schreiben ab, nicht nur die Antwort.
-  const wache = setTimeout(() => process.exit(0), fruehFristMs(args) + 1_000);
+  const wache = setTimeout(() => process.exit(0), fruehFristMs(args) + 500);
   wache.unref?.();
   try {
     const raw = await Promise.race([
@@ -587,15 +625,12 @@ export async function hookHauptlauf(args: string[], selbst: string | undefined):
     const ereignis = payload?.hook_event_name
       ?? args.find((x) => EREIGNISSE.has(x) || Object.hasOwn(HOOK_FRIST_MS, x))
       ?? '';
-    const vorgabe = Number(process.env.CACHLY_HOOK_FRIST_MS) || HOOK_FRIST_MS[ereignis] || HOOK_FRIST_MS.UserPromptSubmit;
-    // Antigravity gibt jedem Ereignis 10 s (auch SessionStart): die Frist muss davor enden.
-    const gesamt = args.includes(ANTIGRAVITY_FLAG) ? Math.min(vorgabe, HOOK_FRIST_MS.PreInvocation) : vorgabe;
     // Die bereits beim Lesen von stdin verbrauchte Zeit zaehlt mit.
-    const frist = Math.max(0, gesamt - (Date.now() - beginn));
+    const bis = beginn + gesamtFristMs(args, ereignis || (payload as AntigravityNutzlast | null)?.hookEventName || '');
     const leer = leereAntwort(args, payload);
     const out = await Promise.race([
-      hookAntwort({ args, raw, umfeld: hookUmfeld(), apiUrl: apiUrl(), selbst }),
-      new Promise<string>((r) => setTimeout(() => r(leer), frist)),
+      hookAntwort({ args, raw, umfeld: hookUmfeld(), apiUrl: apiUrl(), selbst, bis }),
+      new Promise<string>((r) => setTimeout(() => r(leer), Math.max(0, bis - Date.now()))),
     ]);
     if (out) await new Promise<void>((r) => process.stdout.write(out, () => r()));
   } catch {
@@ -605,16 +640,24 @@ export async function hookHauptlauf(args: string[], selbst: string | undefined):
 }
 
 /**
- * Frischt den Bestand auf der Platte auf. Gestartet von einem Hook-Lauf, wenn
- * der Bestand aelter als zehn Minuten ist; der Prompt wartet nie darauf.
+ * Frischt den Bestand und den Vorrat an Firmenwissen auf der Platte auf. Gestartet von einem
+ * Hook-Lauf, wenn einer davon aelter als zehn Minuten ist oder fehlt; der Prompt wartet nie
+ * darauf. Darum gilt hier eine lange Frist (NEBENLAUF_ABRUF_MS).
  */
 export async function auffrischenHauptlauf(): Promise<never> {
   try {
     const u = hookUmfeld();
-    const jwt = findeSchluessel(u);
-    const instanceId = findeInstanz(u);
-    // lernen: Zaehlungen je Arm holen, ruhende Entscheidungen melden (lernen.ts).
-    if (jwt && instanceId) await holeBestand({ apiUrl: apiUrl(), jwt, instanceId }, { force: true, lernen: true });
+    const cfg = { apiUrl: apiUrl(), jwt: findeSchluessel(u), instanceId: findeInstanz(u) };
+    if (cfg.jwt && cfg.instanceId) {
+      await Promise.all([
+        // lernen: Zaehlungen je Arm holen, ruhende Entscheidungen melden (lernen.ts).
+        bestandIstFrisch(cfg.instanceId) || holeBestand(cfg, { force: true, lernen: true }),
+        holeWissensVorrat(cfg, { fristMs: NEBENLAUF_ABRUF_MS }),
+      ]);
+    }
+    // Beide lesen den ganzen Temp-Ordner. Darum hier, wo niemand wartet, und nie im Hook-Lauf.
+    raeumeWissensVorraete();
+    raeumeAblagen();
   } catch {
     // ein gescheiterter Abruf behaelt den alten Bestand; der naechste Prompt versucht es erneut
   }

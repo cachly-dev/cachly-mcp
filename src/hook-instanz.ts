@@ -17,6 +17,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const INSTANZ_ABLAGE_MS = 10 * 60_000;
+/** So lange wartet ein Hook auf die Pruefung, wenn die API GENAU diese Angaben schon einmal beantwortet hat. */
+export const INSTANZ_GEDULD_MS = 800;
 const ABRUF_MS = 2500;
 
 export interface InstanzAnfrage {
@@ -35,10 +37,10 @@ function ablage(a: InstanzAnfrage): string {
   return join(a.ablageOrdner ?? tmpdir(), `cachly-hook-instanz-${h}.json`);
 }
 
-function ausAblage(a: InstanzAnfrage): string | null {
+function ausAblage(a: InstanzAnfrage, hoechstalter = INSTANZ_ABLAGE_MS): string | null {
   try {
     const j = JSON.parse(readFileSync(ablage(a), 'utf8')) as { id?: unknown; t?: unknown };
-    if (typeof j.id === 'string' && typeof j.t === 'number' && (a.jetzt ?? Date.now()) - j.t < INSTANZ_ABLAGE_MS) return j.id;
+    if (typeof j.id === 'string' && typeof j.t === 'number' && (a.jetzt ?? Date.now()) - j.t < hoechstalter) return j.id;
   } catch { /* keine Ablage */ }
   return null;
 }
@@ -85,4 +87,23 @@ export async function loeseInstanzAuf(a: InstanzAnfrage): Promise<string> {
     if (eigene) { inAblage(a, eigene); return eigene; }
   } catch { /* Netz weg: alter Wert */ }
   return a.instanceId;
+}
+
+/**
+ * Wie loeseInstanzAuf, aber der Hook wartet nicht auf einen langsamen Server (27.12.2026): Unter
+ * Last dauerte die Pruefung bis zu 5 s und frass bei Antigravity die halbe Gesamtfrist. Hat die API
+ * dieselbe Frage (Adresse, Schluessel, Instanz) schon einmal beantwortet, gilt nach
+ * INSTANZ_GEDULD_MS die alte Antwort, auch wenn sie aelter als zehn Minuten ist. Die Pruefung laeuft
+ * weiter und gilt ab dem naechsten Hook-Lauf. Ein anderer Schluessel hat eine andere Ablage: fuer
+ * ihn gibt es keine alte Antwort. Spaetestens nach `fristMs` gilt die festgelegte Instanz.
+ */
+export async function loeseInstanzRechtzeitig(a: InstanzAnfrage, fristMs = Infinity): Promise<string> {
+  const vorher = ausAblage(a, Infinity);
+  const geduld = Math.min(fristMs, vorher ? INSTANZ_GEDULD_MS : Infinity);
+  const geprueft = loeseInstanzAuf(a);
+  if (geduld === Infinity) return geprueft;
+  return Promise.race([
+    geprueft,
+    new Promise<string>((r) => { setTimeout(() => r(vorher ?? a.instanceId), geduld).unref?.(); }),
+  ]);
 }

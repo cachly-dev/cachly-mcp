@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loeseInstanzAuf } from '../hook-instanz.js';
+import { INSTANZ_GEDULD_MS, loeseInstanzAuf, loeseInstanzRechtzeitig } from '../hook-instanz.js';
 
 const EIGENE = '11111111-1111-4111-8111-111111111111';
 const FREMD = '22222222-2222-4222-8222-222222222222';
@@ -51,6 +51,35 @@ describe('loeseInstanzAuf', () => {
     // abgelaufen → neu fragen
     await loeseInstanzAuf({ ...b, instanceId: '', fetchFn: f, jetzt: Date.now() + 11 * 60_000 });
     expect(aufrufe).toHaveLength(2);
+  });
+});
+
+// 27.12.2026: Unter Last frass diese Pruefung bis zu 5 s, bei Antigravity die halbe Gesamtfrist.
+describe('loeseInstanzRechtzeitig', () => {
+  const langsam = (async () => { await new Promise((r) => { setTimeout(r, 10_000).unref(); }); return new Response('{}'); }) as unknown as typeof fetch;
+  const vorEinerStunde = () => Date.now() - 3600_000;
+
+  it('schon einmal beantwortet: nach INSTANZ_GEDULD_MS gilt die alte Antwort, auch eine umgebogene', async () => {
+    const b = basis();
+    // Vor einer Stunde: FREMD gehoert nicht zu diesem Schluessel, die API nannte EIGENE.
+    await loeseInstanzAuf({ ...b, instanceId: FREMD, fetchFn: api({ [`/api/v1/instances/${FREMD}`]: 403 }), jetzt: vorEinerStunde() });
+    const start = Date.now();
+    expect(await loeseInstanzRechtzeitig({ ...b, instanceId: FREMD, fetchFn: langsam })).toBe(EIGENE);
+    expect(Date.now() - start).toBeLessThan(INSTANZ_GEDULD_MS + 500);
+  });
+
+  it('die Antwort gilt nur fuer denselben Schluessel: ein anderer wartet auf die Pruefung', async () => {
+    const b = basis();
+    await loeseInstanzAuf({ ...b, instanceId: FREMD, fetchFn: api({}), jetzt: vorEinerStunde() });
+    const etwasLangsam = (async (url: string) => { await new Promise((r) => { setTimeout(r, INSTANZ_GEDULD_MS + 200); }); return api({ [`/api/v1/instances/${FREMD}`]: 403 })(url); }) as unknown as typeof fetch;
+    expect(await loeseInstanzRechtzeitig({ ...b, jwt: 'anderer', instanceId: FREMD, fetchFn: etwasLangsam })).toBe(EIGENE);
+  });
+
+  it('eine schnelle Pruefung gilt wie immer; ohne alte Antwort endet das Warten an der Frist', async () => {
+    expect(await loeseInstanzRechtzeitig({ ...basis(), instanceId: '', fetchFn: api({}) }, 5_000)).toBe(EIGENE);
+    const start = Date.now();
+    expect(await loeseInstanzRechtzeitig({ ...basis(), instanceId: FREMD, fetchFn: langsam }, 100)).toBe(FREMD);
+    expect(Date.now() - start).toBeLessThan(1_000);
   });
 });
 

@@ -15,15 +15,42 @@
  * Anders als die Firmenregeln (firmenregeln.ts, vertrauter Block) bekommt er
  * NIE die Marke `markiereVertraut`. Ein Admin-Text im Topf ist eine Notiz.
  *
- * Diese Datei haengt nur an Node-Bordmitteln und einblendung-rahmen: der Hook wird
+ * ── Der Vorrat auf der Platte (27.12.2026) ──────────────────────────────────
+ *
+ * Unter Last kam die Suche oft nicht in den 4 s des Hooks an. Dann stand in jedem
+ * Prompt "Company knowledge could not be loaded in time", und der Mensch hatte 4 s
+ * gewartet. Jetzt liegt der Topf des Brains lokal, wie der Bestand der Lektionen
+ * (bestand-datei.ts), und der Prompt wartet nie mehr auf das Netz:
+ *
+ *   Suche rechtzeitig da   -> sie gilt. Sie sucht nach Bedeutung und findet auch
+ *                             Fragen in eigenen Worten (10 von 12, Woerter 1 von 12).
+ *   Suche noch unterwegs   -> der Vorrat, nach Woertern, sofort.
+ *   Vorrat aelter als 10 min -> trotzdem sofort, ein Nebenlauf holt ihn neu.
+ *   Brain ohne Firmenwissen  -> das steht ebenso im Vorrat (pool 0): kein Warten, keine Meldung.
+ *   kein Vorrat            -> wie bisher: einmal warten.
+ *
+ * Mandanten: eine Datei je Adresse, Brain UND Schluessel. Der Inhalt ist mit einem
+ * Schluessel aus dem API-Schluessel verschluesselt (AES-256-GCM). Auf der Platte steht
+ * nie Klartext, und wer den API-Schluessel nicht mehr hat, kann einen Rest nicht lesen.
+ * Loeschen: Meldet der Server ein leeres Wissen oder keinen Zugriff, ersetzt sofort ein leerer
+ * Vorrat den alten. Ein zurueckgezogener Eintrag verschwindet mit dem naechsten Abruf, denn der
+ * ersetzt immer alles. Ohne Server gilt ein Vorrat hoechstens 24 Stunden, dann ist er geloescht.
+ * CACHLY_WISSEN_VORRAT=0 schaltet ihn ab: nichts auf der Platte, der Prompt wartet wie frueher.
+ *
+ * Diese Datei haengt nur an Node-Bordmitteln und Modulen des Hook-Buendels: der Hook wird
  * zu EINER Datei ohne node_modules gebuendelt. Sie wirft nie.
  */
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { heuhaufenText } from './cjk-woerter.js';
+import { torWoerter, zaehleBelege } from './einblendung-kern.js';
 import { entschaerfe, rahmeEin } from './einblendung-rahmen.js';
+import { schreibeGanz } from './platten-ablage.js';
+import { ALLTAG_ANTEIL, ALLTAG_MIN_LEKTIONEN } from './rangfolge-stellschrauben.js';
+import { abgeschaltet } from './schalter.js';
 
 export interface WissensTreffer {
   id: string;
@@ -113,8 +140,8 @@ function eintrag(t: WissensTreffer, textZeichen: number): string {
  * Eintrag): drei lange Eintraege kuerzen sich, statt den dritten zu verdraengen. Fuer
  * den Text bleiben mindestens 60 Zeichen je Eintrag, sonst faellt der letzte weg.
  */
-function platzText(treffer: WissensTreffer[]): { text: string; treffer: WissensTreffer[] } {
-  const leerRahmen = rahmeEin('x', HINWEIS).length - 1;
+function platzText(treffer: WissensTreffer[], hinweis = HINWEIS): { text: string; treffer: WissensTreffer[] } {
+  const leerRahmen = rahmeEin('x', hinweis).length - 1;
   const frei = WISSEN_PLATZ_TOKEN * 4 - leerRahmen - 8;
   let n = treffer.length;
   let anteil = 0;
@@ -126,10 +153,10 @@ function platzText(treffer: WissensTreffer[]): { text: string; treffer: WissensT
   if (n === 0) return { text: '', treffer: [] };
   const gezeigt = treffer.slice(0, n);
   const zeilen = gezeigt.map((t) => eintrag(t, Math.min(400, anteil)));
-  let text = rahmeEin(zeilen.join('\n'), HINWEIS);
+  let text = rahmeEin(zeilen.join('\n'), hinweis);
   // Der Rand kann um wenige Zeichen abweichen (Auslassungszeichen, Quellen): im Zweifel enger.
   for (let kuerzer = 1; tokens(text) > WISSEN_PLATZ_TOKEN && kuerzer < 20; kuerzer++) {
-    text = rahmeEin(gezeigt.map((t) => eintrag(t, Math.max(20, anteil - kuerzer * 10))).join('\n'), HINWEIS);
+    text = rahmeEin(gezeigt.map((t) => eintrag(t, Math.max(20, anteil - kuerzer * 10))).join('\n'), hinweis);
   }
   return { text, treffer: gezeigt };
 }
@@ -149,16 +176,19 @@ export async function wissensPlatz(
     if (!suche) return keinPlatz('aus');
     if (woerter(prompt) < WISSEN_MIN_WOERTER) return keinPlatz('leer');
     const roh = await mitLimit(Promise.resolve().then(() => suche(prompt, WISSEN_PLATZ_MAX)), fristMs);
-    const passend = (Array.isArray(roh) ? roh : [])
-      .filter((t) => !!t && t.fits === true && typeof t.titel === 'string')
-      .slice(0, WISSEN_PLATZ_MAX);
-    if (!passend.length) return keinPlatz('leer');
-    const { text, treffer } = platzText(passend);
-    if (!text) return keinPlatz('leer');
-    return { treffer, text, tokens: tokens(text), stand: 'an' };
+    return platzAus(Array.isArray(roh) ? roh : []);
   } catch {
     return keinPlatz('fehler');
   }
+}
+
+/** Der fertige Platz aus einer Trefferliste: nur `fits`, hoechstens WISSEN_PLATZ_MAX. */
+function platzAus(roh: WissensTreffer[], hinweis?: string): WissensPlatz {
+  const { text, treffer } = platzText(
+    roh.filter((t) => !!t && t.fits === true && typeof t.titel === 'string').slice(0, WISSEN_PLATZ_MAX),
+    hinweis,
+  );
+  return text ? { treffer, text, tokens: tokens(text), stand: 'an' } : keinPlatz('leer');
 }
 
 /**
@@ -264,12 +294,13 @@ function alsTreffer(roh: unknown): WissensTreffer | null {
  * ihn als stand 'fehler' sieht; 404 (alte API) und 403 (kein Zugriff) bleiben still. Antwortet die API mit pool 0
  * (dieses Brain sieht kein Wissen) oder mit 404 (alte API), merkt sie es auf der Platte
  * und fragt 10 Minuten lang nicht mehr. Der Rest ist Rauschen: kein Aufruf wirft nach aussen.
+ * `opt.topf` erfaehrt die Zahl der Eintraege im Topf; 0 heisst auch: dieser Schluessel darf nicht (mehr).
  */
 export function wissensSucheMitApi(
   instanceId: string,
   abruf: WissensAbruf,
   zweck: WissensZweck,
-  opt: { fristMs?: number; fehlerMelden?: boolean } = {},
+  opt: { fristMs?: number; fehlerMelden?: boolean; topf?: (pool: number) => void } = {},
 ): WissensSuche | null {
   if (!instanceId) return null;
   return async (frage, k) => {
@@ -283,14 +314,252 @@ export function wissensSucheMitApi(
         opt.fristMs ?? WISSEN_WERKZEUG_MS,
       );
       const a = antwort && typeof antwort === 'object' ? (antwort as Record<string, unknown>) : {};
-      if (Number(a.pool) === 0) { merkeRuhe(instanceId); return []; }
-      if (Number(a.pool) > 0) loescheRuhe(instanceId);
+      const pool = Number(a.pool);
+      if (pool >= 0) opt.topf?.(pool);
+      if (pool === 0) { merkeRuhe(instanceId); return []; }
+      if (pool > 0) loescheRuhe(instanceId);
       const hits = Array.isArray(a.hits) ? a.hits : [];
       return hits.map(alsTreffer).filter((t): t is WissensTreffer => t !== null);
     } catch (e) {
-      if (/\b40[34]\b/.test(String((e as Error)?.message ?? ''))) { merkeRuhe(instanceId); return []; }
+      const status = httpStatus(e);
+      if (KEIN_ZUGANG.has(status)) opt.topf?.(0);
+      if (status === 403 || status === 404) { merkeRuhe(instanceId); return []; }
       if (opt.fehlerMelden) throw e;
       return [];
     }
+  };
+}
+
+/** Schluessel ungueltig, kein Mitglied mehr, Brain weg: dann darf auch lokal nichts bleiben. */
+const KEIN_ZUGANG = new Set([401, 403, 404]);
+
+/** Die HTTP-Nummer aus der Meldung eines gescheiterten Abrufs, sonst 0. */
+function httpStatus(e: unknown): number {
+  return Number(/\b4\d\d\b/.exec(String((e as Error)?.message ?? ''))?.[0]) || 0;
+}
+
+// ── Der Vorrat auf der Platte ────────────────────────────────────────────────
+
+/** So lange gilt der Vorrat als frisch. Danach holt ihn ein Nebenlauf neu, der Prompt wartet nicht. */
+export const WISSEN_FRISCH_MS = 10 * 60_000;
+/** Ohne Bestaetigung vom Server gilt der Vorrat hoechstens so lange, dann wird er geloescht. */
+export const WISSEN_HOECHSTALTER_MS = 24 * 3600_000;
+/**
+ * Findet der Vorrat nichts, bekommt die Suche noch so lange, gezaehlt ab ihrem Start. Der
+ * Fragevektor der Lektionen darf genauso lange brauchen (SINN_EINBLENDUNG_ZEITLIMIT_MS) und
+ * laeuft daneben: der Prompt wartet deshalb nicht laenger als ohne Firmenwissen.
+ */
+export const WISSEN_GNADE_MS = 1500;
+/** So viele verschiedene Frageworte muss ein Eintrag des Vorrats enthalten (wie das Tor der Lektionen). */
+export const WISSEN_LOKAL_BELEGE = 2;
+
+const VORRAT_PRAEFIX = 'cachly-ambient-wissen-';
+
+export interface WissensZugang { apiUrl: string; jwt: string; instanceId: string }
+
+/** Ein Eintrag des Topfs. `fragen` zaehlt beim Wortvergleich mit und wird nie angezeigt. */
+export interface VorratsEintrag extends WissensTreffer { fragen?: string }
+
+export interface WissensVorrat {
+  /** Wann der Server diesen Stand bestaetigt hat (ms). */
+  at: number;
+  /** Aktive Eintraege, die dieser Zugang sieht; 0 auch ohne Zugriff. -1: die API kennt den Vorrat nicht (aeltere Fassung). */
+  pool: number;
+  eintraege: VorratsEintrag[];
+}
+
+/** Wo der Vorrat liegt. Der Name traegt nur einen Hashwert; die Deinstallation raeumt `cachly-ambient-*` weg. */
+export function wissensVorratPfad(z: WissensZugang): string {
+  const h = createHash('sha256').update([z.apiUrl, z.instanceId, z.jwt].join('|')).digest('hex').slice(0, 16);
+  return join(ordner(), `${VORRAT_PRAEFIX}${h}.json`);
+}
+
+function vorratSchluessel(z: WissensZugang): Uint8Array {
+  return new Uint8Array(hkdfSync('sha256', z.jwt, z.instanceId, `cachly-wissen ${z.apiUrl}`, 32));
+}
+
+export function loescheWissensVorrat(z: WissensZugang): void {
+  try { rmSync(wissensVorratPfad(z), { force: true }); } catch { /* der naechste Lauf versucht es wieder */ }
+}
+
+const vorratAus = (): boolean => abgeschaltet('CACHLY_WISSEN_VORRAT');
+
+/** Der Vorrat dieses Zugangs, oder null. Kaputte, fremde und zu alte Dateien sind danach weg, abgeschaltet jede. */
+export function leseWissensVorrat(z: WissensZugang, jetzt = Date.now()): WissensVorrat | null {
+  try {
+    if (vorratAus()) throw new Error('abgeschaltet');
+    const roh = Buffer.from((JSON.parse(readFileSync(wissensVorratPfad(z), 'utf8')) as { d: string }).d, 'base64');
+    const d = createDecipheriv('aes-256-gcm', vorratSchluessel(z), roh.subarray(0, 12));
+    d.setAuthTag(roh.subarray(12, 28));
+    const v = JSON.parse(Buffer.concat([d.update(roh.subarray(28)), d.final()]).toString('utf8')) as WissensVorrat;
+    if (Math.abs(jetzt - v.at) < WISSEN_HOECHSTALTER_MS) return v;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+  }
+  loescheWissensVorrat(z);
+  return null;
+}
+
+/** Legt den Vorrat verschluesselt ab. Wirft nie: ohne Platte bleibt es bei der Suche. */
+export function schreibeWissensVorrat(z: WissensZugang, v: WissensVorrat): void {
+  try {
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', vorratSchluessel(z), iv);
+    const d = Buffer.concat([c.update(JSON.stringify(v), 'utf8'), c.final()]);
+    schreibeGanz(wissensVorratPfad(z), JSON.stringify({ d: Buffer.concat([iv, c.getAuthTag(), d]).toString('base64') }));
+  } catch { /* siehe oben */ }
+}
+
+/** Kein Wissen oder kein Zugriff (mehr): ein leerer Vorrat ersetzt den alten. */
+function leereWissensVorrat(z: WissensZugang): WissensVorrat {
+  const leer = { at: Date.now(), pool: 0, eintraege: [] };
+  if (vorratAus()) loescheWissensVorrat(z);
+  else schreibeWissensVorrat(z, leer);
+  return leer;
+}
+
+/**
+ * Raeumt Vorraete weg, die keiner mehr auffrischt: ein alter Schluessel, ein verlassenes Brain. Nur im
+ * Nebenlauf (ambient-hook.ts auffrischenHauptlauf): Es liest den ganzen Temp-Ordner, und auf einem
+ * CI-Rechner mit sehr vielen Dateien dort dauerte jeder Sitzungsstart dadurch rund 2 s laenger.
+ */
+export function raeumeWissensVorraete(): void {
+  try {
+    for (const n of readdirSync(ordner())) {
+      if (!n.startsWith(VORRAT_PRAEFIX)) continue;
+      const p = join(ordner(), n);
+      if (Date.now() - statSync(p).mtimeMs > WISSEN_HOECHSTALTER_MS) rmSync(p, { force: true });
+    }
+  } catch { /* nur Aufraeumen */ }
+}
+
+/** Fehlt der Vorrat oder ist er zu alt? Nein in der Ruhe: dann gibt es kein Wissen (pool 0, 403, 404). Nein, wenn abgeschaltet. */
+export function wissensVorratVeraltet(z: WissensZugang, v: WissensVorrat | null = leseWissensVorrat(z)): boolean {
+  return !vorratAus() && ruheBis(z.instanceId) <= Date.now() && (!v || Date.now() - v.at > WISSEN_FRISCH_MS);
+}
+
+/**
+ * Holt den ganzen Topf und ersetzt den Vorrat. Wartet nie ein Mensch darauf: SessionStart ruft
+ * es neben Bestand und Regeln, sonst der Nebenlauf (ambient-hook.ts auffrischenHauptlauf).
+ * Bei Netzfehlern bleibt der alte Vorrat. Wirft nie.
+ */
+export async function holeWissensVorrat(
+  z: WissensZugang,
+  { fetchFn, fristMs = WISSEN_ABRUF_MS }: { fetchFn?: typeof fetch; fristMs?: number } = {},
+): Promise<void> {
+  if (!z.jwt || !z.instanceId || !wissensVorratVeraltet(z)) return;
+  const lege = (pool: number, eintraege: VorratsEintrag[] = []) => schreibeWissensVorrat(z, { at: Date.now(), pool, eintraege });
+  try {
+    // Die Frage steht nur da, weil eine aeltere API ohne sie "query must not be empty" meldet.
+    const a = await wissensAbrufMitFetch(z.apiUrl, z.jwt, fetchFn, fristMs)(
+      `/api/v1/instances/${z.instanceId}/knowledge/search`,
+      { method: 'POST', body: JSON.stringify({ query: 'cache', k: 1, purpose: 'cache' }) },
+    ) as { pool?: unknown; complete?: unknown; hits?: unknown } | null;
+    const pool = Number(a?.pool);
+    if (pool === 0) { merkeRuhe(z.instanceId); leereWissensVorrat(z); return; }
+    // Nur eine API mit Vorrat nennt `complete`. Ohne das Feld waeren es Treffer zur Frage "cache".
+    if (typeof a?.complete !== 'boolean' || !Array.isArray(a.hits)) { lege(-1); return; }
+    lege(pool, a.hits.flatMap((h) => {
+      const t = alsTreffer(h);
+      const fragen = (h as { search_questions?: unknown })?.search_questions;
+      return t ? [{ ...t, ...(typeof fragen === 'string' ? { fragen } : {}) }] : [];
+    }));
+  } catch (e) {
+    const status = httpStatus(e);
+    if (KEIN_ZUGANG.has(status)) leereWissensVorrat(z);
+    else if (status === 400 || status === 422) lege(-1); // aeltere API: "unknown purpose"
+  }
+}
+
+/**
+ * Die Eintraege des Vorrats zu einer Frage, nach Woertern: mindestens WISSEN_LOKAL_BELEGE
+ * verschiedene Frageworte, seltene zaehlen mehr, Alltagswoerter (in jedem fuenften Eintrag) nichts.
+ * Kein Netz, wenige Millisekunden. Schwaecher als die Suche nach Bedeutung, darum nur, wenn die fehlt.
+ */
+export function sucheImVorrat(frage: string, v: WissensVorrat, k = WISSEN_PLATZ_MAX): WissensTreffer[] {
+  const heu = v.eintraege.map((e) => heuhaufenText(`${e.titel}\n${e.text}\n${e.fragen ?? ''}`));
+  const punkte = heu.map(() => ({ belege: 0, wert: 0 }));
+  for (const wort of torWoerter(frage)) {
+    const wo = heu.flatMap((h, i) => (zaehleBelege([wort], h) ? [i] : []));
+    if (wo.length >= ALLTAG_MIN_LEKTIONEN && wo.length > heu.length * ALLTAG_ANTEIL) continue;
+    for (const i of wo) { punkte[i].belege++; punkte[i].wert += Math.log(1 + heu.length / wo.length); }
+  }
+  return punkte
+    .map((p, i) => ({ ...p, i }))
+    .filter((p) => p.belege >= WISSEN_LOKAL_BELEGE)
+    .sort((a, b) => b.wert - a.wert || a.i - b.i)
+    .slice(0, k)
+    .map((p) => ({ ...v.eintraege[p.i], fits: true }));
+}
+
+/** "local copy, confirmed 12 min ago" */
+function alterText(v: WissensVorrat, jetzt: number): string {
+  const minuten = Math.round((jetzt - v.at) / 60_000);
+  return `local copy, confirmed ${minuten < 120 ? `${minuten} min` : `${Math.round(minuten / 60)} h`} ago`;
+}
+
+/** Der Platz aus dem Vorrat. Ist er nicht mehr frisch, steht sein Alter dabei. */
+export function platzAusVorrat(frage: string, v: WissensVorrat, jetzt = Date.now()): WissensPlatz {
+  if (woerter(frage) < WISSEN_MIN_WOERTER) return keinPlatz('leer');
+  return platzAus(sucheImVorrat(frage, v), jetzt - v.at > WISSEN_FRISCH_MS ? `${HINWEIS} (${alterText(v, jetzt)})` : undefined);
+}
+
+/**
+ * Die Suche der Werkzeuge (session_start, smart_recall) mit dem Vorrat des Hooks als Rueckfall.
+ * WISSEN_FEHLER_HINWEIS schickt die KI zu smart_recall; dessen Suche hat aber nur 1,5 s und blieb
+ * unter derselben Last bis 27.12.2026 still. `herkunft` gehoert dann in die Ueberschrift.
+ * `z` null: kein Rueckfall. So im HTTP-Modus, denn dort liegt die Platte beim Server, nicht beim Nutzer.
+ */
+export async function wissenMitVorrat(
+  frage: string, instanceId: string, abruf: WissensAbruf, zweck: WissensZweck, z: WissensZugang | null,
+): Promise<{ treffer: WissensTreffer[]; herkunft: string }> {
+  const suche = wissensSucheMitApi(instanceId, abruf, zweck, {
+    fehlerMelden: true,
+    topf: (pool) => { if (pool === 0 && z) leereWissensVorrat(z); },
+  });
+  try {
+    return { treffer: suche ? await suche(frage, WISSEN_PLATZ_MAX) : [], herkunft: '' };
+  } catch {
+    const v = z && leseWissensVorrat(z);
+    return v ? { treffer: sucheImVorrat(frage, v), herkunft: ` (${alterText(v, Date.now())})` } : { treffer: [], herkunft: '' };
+  }
+}
+
+/**
+ * Das Firmenwissen fuer einen Prompt. Die Suche startet sofort und laeuft neben den Lektionen.
+ * `platz()` ruft der Hook, wenn alles andere fertig ist (Regeln oben: "Der Vorrat auf der Platte").
+ * `veraltet()` danach: soll der Aufrufer den Nebenlauf starten? Auch dann, wenn die Suche eine
+ * andere Zahl von Eintraegen nennt als der Vorrat: jemand hat etwas angelegt oder zurueckgezogen.
+ */
+export function wissenFuerPrompt(
+  frage: string,
+  z: WissensZugang,
+  { fetchFn, fristMs = WISSEN_ABRUF_MS }: { fetchFn?: typeof fetch; fristMs?: number } = {},
+): { platz: () => Promise<WissensPlatz>; veraltet: () => boolean } {
+  const start = Date.now();
+  let vorrat = leseWissensVorrat(z);
+  const suche = wissensPlatz(frage, wissensSucheMitApi(z.instanceId, wissensAbrufMitFetch(z.apiUrl, z.jwt, fetchFn, fristMs), 'prompt', {
+    fristMs,
+    fehlerMelden: true,
+    topf: (pool) => {
+      if (pool === 0) vorrat = leereWissensVorrat(z);
+      else if (vorrat && vorrat.pool >= 0 && vorrat.pool !== pool) {
+        vorrat = { ...vorrat, at: Math.min(vorrat.at, start - WISSEN_FRISCH_MS - 1) };
+        schreibeWissensVorrat(z, vorrat);
+      }
+    },
+  }), fristMs);
+  const bis = (ms: number) => Promise.race([suche, new Promise<null>((r) => { setTimeout(() => r(null), ms).unref?.(); })]);
+  return {
+    veraltet: () => wissensVorratVeraltet(z, vorrat),
+    platz: async () => {
+      if (!vorrat || vorrat.pool < 0) return suche;
+      const da = await bis(0);
+      if (da && da.stand !== 'fehler') return da;
+      const lokal = platzAusVorrat(frage, vorrat);
+      if (da || lokal.text || vorrat.pool === 0) return lokal;
+      const spaet = await bis(Math.max(0, start + WISSEN_GNADE_MS - Date.now()));
+      return spaet && spaet.stand !== 'fehler' ? spaet : lokal;
+    },
   };
 }

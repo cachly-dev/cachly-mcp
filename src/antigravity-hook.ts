@@ -18,6 +18,8 @@
 //     nur einmal je Prompt ein.
 //   • PreToolUse verlangt ein `decision`-Feld, Stop kennt keine Einblendung:
 //     beide bedienen wir nicht. Die Hooks fuegen nur Text hinzu, sie sperren nichts.
+//   • Ein Verdichten langer Unterhaltungen meldet Antigravity keinem Hook. Darum
+//     kommen die Regeln vom Sitzungsstart alle REGELN_ALLE_PROMPTS noch einmal.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -25,6 +27,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { HookPayload } from './ambient-cli.js';
 import { kontextAus } from './cursor-hook.js';
+import { REGELBLOCK_KENNUNG } from './kritische-regeln.js';
 
 /** Argument, mit dem das kleine Skript in .agents/hooks/ das Buendel ruft. */
 export const ANTIGRAVITY_FLAG = '--antigravity';
@@ -124,6 +127,43 @@ function ablagePfad(ordner: string, konversation: string): string {
 }
 
 /**
+ * Nach so vielen Prompts stehen die Regeln noch einmal im Kontext (27.12.2026). Claude Code meldet
+ * ein Verdichten (SessionStart, source "compact"), Antigravity nicht: die Regeln vom Sitzungsstart
+ * standen danach nur noch in der Zusammenfassung oder gar nicht. Der Block hat hoechstens rund
+ * 600 Token, das sind 30 je Prompt. Die 20 ist gesetzt, nicht gemessen.
+ */
+export const REGELN_ALLE_PROMPTS = 20;
+
+/** Was je Unterhaltung liegt: letzter Prompt, laufende Nummer, Nummer beim letzten Regelblock. */
+interface Ablage { fp?: unknown; t?: number; n?: number; regelnBei?: number }
+
+function leseAblage(pfad: string): Ablage | null {
+  try { return JSON.parse(readFileSync(pfad, 'utf8')) as Ablage; } catch { return null; }
+}
+
+function schreibeAblage(pfad: string, a: Ablage): void {
+  const tmp = `${pfad}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ...a, t: Date.now() }), 'utf8');
+  renameSync(tmp, pfad);
+}
+
+/** Fehlt der Regelblock in dieser Unterhaltung, oder ist er lange her? Ohne lesbare Ablage nein. */
+function regelnFaellig(konversation: string, ordner = tmpdir()): boolean {
+  const a = leseAblage(ablagePfad(ordner, konversation));
+  return !!a && (a.regelnBei === undefined || (a.n ?? 0) - a.regelnBei >= REGELN_ALLE_PROMPTS);
+}
+
+/** Merkt sich, dass der Regelblock gerade ausgegeben wurde. Wirft nie. */
+function merkeRegeln(konversation: string, kontext: string, ordner = tmpdir()): void {
+  if (!kontext.includes(REGELBLOCK_KENNUNG)) return;
+  try {
+    const pfad = ablagePfad(ordner, konversation);
+    const a = leseAblage(pfad) ?? {};
+    schreibeAblage(pfad, { ...a, regelnBei: a.n ?? 0 });
+  } catch { /* dann kommen sie einmal oefter */ }
+}
+
+/**
  * true, wenn dieser Prompt in dieser Unterhaltung schon eingeblendet wurde.
  * Sonst merkt sich die Funktion ihn (atomar: Temp-Datei + rename) und gibt
  * false zurueck. Wirft nie; kann die Ablage nicht schreiben, gilt der Prompt
@@ -133,19 +173,19 @@ export function promptSchonGesehen(konversation: string, prompt: string, ordner:
   try {
     const pfad = ablagePfad(ordner, konversation);
     const fp = sha256(prompt, 64);
-    try {
-      if ((JSON.parse(readFileSync(pfad, 'utf8')) as { fp?: unknown }).fp === fp) return true;
-    } catch { /* keine oder kaputte Ablage = neuer Prompt */ }
-    const tmp = `${pfad}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ fp, t: Date.now() }), 'utf8');
-    renameSync(tmp, pfad);
+    const alt = leseAblage(pfad) ?? {}; // keine oder kaputte Ablage = neuer Prompt
+    if (alt.fp === fp) return true;
+    schreibeAblage(pfad, { ...alt, fp, n: (alt.n ?? 0) + 1 });
     return false;
   } catch {
     return false;
   }
 }
 
-/** Raeumt Ablagen weg, die aelter als 6 Stunden sind. Wirft nie. */
+/**
+ * Raeumt Ablagen weg, die aelter als 6 Stunden sind. Wirft nie. Nur im Nebenlauf: bis 27.12.2026 las
+ * jeder Sitzungsstart dafuer den ganzen Temp-Ordner (Messung an raeumeWissensVorraete, wissenssuche.ts).
+ */
 export function raeumeAblagen(ordner: string = tmpdir(), jetzt: number = Date.now()): void {
   try {
     if (!existsSync(ordner)) return;
@@ -180,14 +220,16 @@ export async function antigravityHookAntwort(c: AntigravityAufruf): Promise<stri
     // Globales Plugin: der Projekt-Hook hat Vorrang (dort steht auch die Instanz des Projekts).
     if (c.args.includes(ANTIGRAVITY_GLOBAL_FLAG) && projektHatCachlyHook(wurzel)) return '{}';
     const claude = claudeNutzlast(e, p, wurzel);
-    if (e === 'SessionStart') {
-      raeumeAblagen(c.ablageOrdner);
-    } else {
+    const konversation = claude.session_id ?? '';
+    if (e !== 'SessionStart') {
       // Ohne Prompt nichts einzublenden; derselbe Prompt nur einmal (Falle 3).
       if (!claude.prompt?.trim()) return '{}';
-      if (promptSchonGesehen(claude.session_id ?? '', claude.prompt, c.ablageOrdner)) return '{}';
+      if (promptSchonGesehen(konversation, claude.prompt, c.ablageOrdner)) return '{}';
+      claude.regeln_zeigen = regelnFaellig(konversation, c.ablageOrdner);
     }
-    return antigravityAusgabe(kontextAus(await c.claudeLauf(JSON.stringify(claude), claude.hook_event_name!)));
+    const kontext = kontextAus(await c.claudeLauf(JSON.stringify(claude), claude.hook_event_name!));
+    merkeRegeln(konversation, kontext, c.ablageOrdner);
+    return antigravityAusgabe(kontext);
   } catch {
     return '{}';
   }

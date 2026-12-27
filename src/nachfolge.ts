@@ -15,6 +15,8 @@
  * Dieses Modul folgt nur den Verweisen. Es kennt weder Rangfolge noch Ausgabe.
  */
 
+import { istUeberholt } from './einblendung-zulassung.js';
+
 const LADE_TIEFE = 8;
 
 export interface Verweis {
@@ -134,19 +136,14 @@ export function setzeNachfolger<T extends Ersetzbar>(
 export const VERALTET_HINTER = 3;
 
 /**
- * Ausdrücklich veraltet: jemand hat nachgeprüft und etwas anderes gefunden, oder
- * die Tatsache hatte ein Ablaufdatum, das vorbei ist. NICHT das Alter: ein Verfall
+ * Ausdrücklich veraltet: widerlegt, nachgeprüft und gefallen, oder abgelaufen
+ * (istUeberholt, dieselbe Regel wie in der Einblendung). NICHT das Alter: ein Verfall
  * nach Alter riss am 19.08.2026 alle Messgrenzen.
  */
 export function istVeraltet(inhalt: string, jetzt: number = Date.now()): boolean {
-  try {
-    const l = JSON.parse(inhalt) as Record<string, unknown> | null;
-    if (!l || typeof l !== 'object') return false;
-    if (typeof l.pruefung_gefallen_am === 'string' && l.pruefung_gefallen_am) return true;
-    // Mit `ersetzt_durch` ist gilt_bis nur die Spur der Ersetzung. Steht der Eintrag
-    // trotzdem noch hier, ist die Nachfolgerin gelöscht und die alte gilt wieder.
-    return !l.ersetzt_durch && Date.parse(String(l.gilt_bis ?? '')) < jetzt;
-  } catch { return false; }
+  // Mit `ersetzt_durch` ist gilt_bis nur die Spur der Ersetzung. Steht der Eintrag
+  // trotzdem noch hier, ist die Nachfolgerin gelöscht und die alte gilt wieder.
+  try { return istUeberholt(JSON.parse(inhalt) as object | null, jetzt); } catch { return false; }
 }
 
 /**

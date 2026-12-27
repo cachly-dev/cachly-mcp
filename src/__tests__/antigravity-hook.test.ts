@@ -13,6 +13,7 @@ import {
   antigravityHookAntwort,
   antigravityWurzel,
   claudeNutzlast,
+  raeumeAblagen,
 } from '../antigravity-hook.js';
 import {
   ANTIGRAVITY_HOOKS_DATEI,
@@ -138,7 +139,8 @@ describe('Antigravity — einmal je Prompt', () => {
     expect(JSON.parse(await antigravityHookAntwort({ payload: prompt(), args: [], claudeLauf, ablageOrdner: ordner })).injectSteps).toBeDefined();
   });
 
-  it('die Ablage liegt im Ordner, ist gueltiges JSON, und SessionStart raeumt Dateien ueber 6 Stunden weg', async () => {
+  // Bis 27.12.2026 raeumte SessionStart selbst auf und las dafuer den ganzen Temp-Ordner, waehrend der Mensch wartete.
+  it('die Ablage liegt im Ordner, ist gueltiges JSON, und raeumeAblagen (Nebenlauf) raeumt Dateien ueber 6 Stunden weg', async () => {
     const { claudeLauf } = lauf();
     await antigravityHookAntwort({ payload: prompt(), args: [], claudeLauf, ablageOrdner: ordner });
     const dateien = readdirSync(ordner);
@@ -150,6 +152,8 @@ describe('Antigravity — einmal je Prompt', () => {
     const vorSiebenStunden = new Date(Date.now() - 7 * 3600_000);
     utimesSync(alt, vorSiebenStunden, vorSiebenStunden);
     await antigravityHookAntwort({ payload: start(), args: [], claudeLauf, ablageOrdner: ordner });
+    expect(existsSync(alt)).toBe(true);
+    raeumeAblagen(ordner);
     expect(existsSync(alt)).toBe(false);
     expect(readdirSync(ordner)).toContain(dateien[0]);
   });

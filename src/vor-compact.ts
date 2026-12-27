@@ -24,6 +24,11 @@
 //      hoechstens 1 s lang.
 //   4. SessionStart mit source "compact" liest die Sicherung einmal und stellt
 //      sie vor das Briefing. Danach wird die Datei geloescht.
+//   5. Zwei Dinge ueberleben auch das dritte und fuenfte Verdichten (27.12.2026):
+//      die Korrekturen des Menschen aus DIESER Sitzung (regelnDerSitzung: eigene
+//      Datei, sonst zaehlten nur die letzten 4 MB des Protokolls) und die aktiven
+//      Regeln des Brains. Sie stehen im Hinweis fuer die Zusammenfassung, aus dem
+//      Bestand auf der Platte, ohne Netz.
 //
 // Belegt am 16.12.2026: Nach dem Verdichten bleibt die session_id gleich (ein
 // echtes Protokoll mit compact_boundary: 6631 Eintraege, eine einzige ID).
@@ -34,7 +39,9 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync, rmSync } from '
 import { schreibeGanz } from './platten-ablage.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { bestandPfad, leseBestand } from './bestand-datei.js';
 import { schwaerze } from './geheimnis-filter.js';
+import { aktiverRegelBlock } from './kritische-regeln.js';
 import { frageAusPrompt } from './prompt-herkunft.js';
 import { erkenneKorrekturen } from './korrektur-waechter.js';
 
@@ -55,6 +62,11 @@ export const MAX_FEHLER = 3;
 export const MAX_VORGABEN = 6;
 /** So viele erkannte Korrekturen und Dauerregeln des Menschen kommen in die Sicherung (die neuesten). */
 export const MAX_REGELN = 6;
+/** So viele davon sammelt eine Sitzung ueber alle ihre Verdichtungen (die neuesten bleiben). */
+export const MAX_REGELN_SITZUNG = 12;
+/** So lange gilt die Sammlung einer Sitzung, und so viele Sitzungen je Projekt behalten eine. */
+export const SAMMLUNG_HALTBAR_MS = 7 * 24 * 60 * 60 * 1000;
+const SAMMLUNG_SITZUNGEN = 5;
 /** Grenze des gesamten Textes. Der Server schneidet bei 4096 Zeichen ab. */
 export const KONTEXT_ZEICHEN = 3000;
 /** So lange darf der Aufruf an /context dauern. Die Gesamtfrist von PreCompact liegt bei 1,5 s. */
@@ -351,15 +363,39 @@ export function wiederherstellungsText(s: Sicherung): string {
  * Zusammenfassung (laut Hook-Doku, bis 10.000 Zeichen); wird sie nicht genutzt,
  * schadet sie nicht.
  */
-export function zusammenfassungsHinweis(s: Arbeitsstand): string {
-  return `Keep these facts in the summary (cachly):\n${arbeitsstandText(s)}`;
+export function zusammenfassungsHinweis(s: Arbeitsstand, regeln = ''): string {
+  const teile = [arbeitsstandText(s), regeln].filter(Boolean);
+  return teile.length ? `Keep these facts in the summary (cachly):\n${teile.join('\n\n')}` : '';
 }
 
 // ── Ablage ───────────────────────────────────────────────────────────────────
 
-function sicherungsPfad(heim: string, projekt: string): string {
+function sicherungsPfad(heim: string, projekt: string, art = ''): string {
   const kennung = createHash('sha256').update(projekt.replace(/\\/g, '/').toLowerCase()).digest('hex').slice(0, 16);
-  return join(heim, '.cachly', 'vor-compact', `${kennung}.json`);
+  return join(heim, '.cachly', 'vor-compact', `${kennung}${art}.json`);
+}
+
+/**
+ * Die Korrekturen des Menschen aus allen Verdichtungen dieser Sitzung, alte zuerst. Legt `neue`
+ * dazu und schreibt die Sammlung zurueck. Eine andere Sitzung sieht sie nie. Wirft nie.
+ *
+ * Warum: PreCompact liest nur das Ende des Protokolls. Was der Mensch vor dem ersten Verdichten
+ * verlangt hatte, war nach dem zweiten oder dritten weg, wenn die KI es nicht gespeichert hatte.
+ */
+export function regelnDerSitzung(heim: string, projekt: string, sitzung: string, neue: string[], jetzt = Date.now()): string[] {
+  const pfad = sicherungsPfad(heim, projekt, '-regeln');
+  type Sammlung = Record<string, { ts: number; regeln: string[] }>;
+  let alle: Sammlung = {};
+  try { alle = JSON.parse(readFileSync(pfad, 'utf-8')) as Sammlung; } catch { /* erste Verdichtung im Projekt */ }
+  const vorher = Array.isArray(alle[sitzung]?.regeln) ? alle[sitzung]!.regeln : [];
+  const regeln = [...vorher.filter((r) => !neue.includes(r)), ...neue].slice(-MAX_REGELN_SITZUNG);
+  if (!sitzung || !regeln.length) return regeln;
+  const uebrig = Object.entries({ ...alle, [sitzung]: { ts: jetzt, regeln } })
+    .filter(([, s]) => jetzt - Number(s?.ts) < SAMMLUNG_HALTBAR_MS)
+    .sort(([, a], [, b]) => b.ts - a.ts)
+    .slice(0, SAMMLUNG_SITZUNGEN);
+  try { schreibeGanz(pfad, JSON.stringify(Object.fromEntries(uebrig))); } catch { /* dann gilt nur dieses Verdichten */ }
+  return regeln;
 }
 
 /** Legt die Sicherung lokal ab (nur fuer den eigenen Nutzer lesbar). Wirft nie. */
@@ -441,11 +477,15 @@ export async function vorCompactSichern(a: VorCompactAufruf): Promise<string> {
       }
     }
     const stand = arbeitsstandAus(zeilen, { cwd: p.cwd ?? a.projekt, anweisungen: p.custom_instructions });
-    if (istLeer(stand)) return '';
+    const sitzung = typeof p.session_id === 'string' ? p.session_id : '';
+    stand.regeln = regelnDerSitzung(a.heim, a.projekt, sitzung, stand.regeln, a.jetzt);
+    const bestand = a.cfg?.instanceId ? leseBestand(bestandPfad(a.cfg.instanceId)) : null;
+    const hinweis = zusammenfassungsHinweis(stand, aktiverRegelBlock(bestand?.lessons ?? []).text);
+    if (istLeer(stand)) return hinweis;
     const sicherung: Sicherung = {
       v: 1,
       ts: a.jetzt ?? Date.now(),
-      sitzung: typeof p.session_id === 'string' ? p.session_id : '',
+      sitzung,
       ausloeser: p.trigger === 'auto' ? 'auto' : 'manual',
       ...stand,
     };
@@ -459,7 +499,7 @@ export async function vorCompactSichern(a: VorCompactAufruf): Promise<string> {
         signal: AbortSignal.timeout(VOR_COMPACT_ABRUF_MS),
       }).catch(() => undefined);
     }
-    return zusammenfassungsHinweis(stand);
+    return hinweis;
   } catch {
     return '';
   }

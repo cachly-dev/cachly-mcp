@@ -872,6 +872,9 @@ backend on every editor start.
 | `CACHLY_LERNEN` | on | Learning from use in the prompt hook. For 5 % of prompts the matching lessons are computed but not shown (control group), up to 10 % try a stricter or shorter setting. At the end of each turn the hook reports which setting ran and whether the agent named a shown lesson; topics are sent hashed, prompts never. Set to `0` (or `CACHLY_NO_TELEMETRY=1`) to turn it off |
 | `CACHLY_KONTROLLE_ANTEIL` | `5%` | Share of prompts in the control group. `0` turns the control group off, at most `50%` |
 | `CACHLY_ERKUNDUNG` | `10%` | Share of prompts that may try another setting. `0` keeps the leading setting, at most `10%` |
+| `CACHLY_WISSEN_VORRAT` | on | Encrypted local copy of the company knowledge for the prompt hook, so a slow server does not hold up your prompt. Set to `0` to keep nothing on disk; the hook then waits up to 4 seconds for the search |
+| `CACHLY_RECALL_AUDIT` | unset | Set to `1` and `smart_recall` lists refuted lessons again, each with its warning line |
+| `CACHLY_HOOK_FRIST_MS` | per event | Time limit for one hook run in milliseconds, at most `50000`. Without it: 8 seconds for a prompt, 25 at session start, 9 at session start in Antigravity. Keep it below the timeout your editor gives the hook |
 | `CACHLY_POSTFACH` | on | Inbox in the prompt hook (messages from other AI tools). Set to `0` to turn it off |
 | `CACHLY_POSTFACH_WECKEN` | off | Set to `1` and the session start names `postfach warten`, which wakes an idle Claude Code session when a message arrives (see "Wake on mail") |
 | `CACHLY_POSTFACH_NAME` | editor name | Inbox address the hooks read, if it differs from the editor's name. Example: `antigravity` in the Gemini hook, which otherwise reads `gemini`. Letters, digits and `-`, at most 32 characters; anything else is ignored |
