@@ -18,6 +18,10 @@ All `POST` routes need `Authorization: Bearer <AML_MEMORY_KEY>`.
 ## Behaviour
 
 - Each `user_id` gets its own Valkey database. A search only reads that database.
+- Project separation is off here (`CACHLY_PROJEKT_TRENNUNG=0`, set in `kern.mjs`). In an editor the MCP server
+  hides lessons from another git project (since 0.14.85). This service has no projects, only users: when it
+  was fed from one checkout and restarted from another, memories went missing without any message
+  (found and fixed 27.12.2026, `projekt.test.mjs`).
 - `add` groups the messages by timestamp, splits them into pieces of bounded length, stores each piece as one
   record with the session date in front, and waits until all vectors are written.
   A repeated add with the same `request_id` stores nothing new.
@@ -191,6 +195,13 @@ node --test aml-service/nutzer.test.mjs
 Runs the service with `AML_STUECKE=nutzer` and `AML_MARKE=uhrzeit` against
 Valkey and the embedding stub: no sentence twice, a user record found on its
 own, time and numbers in the marker, no duplicates on a repeated add.
+
+```bash
+node --test aml-service/projekt.test.mjs
+```
+
+Feeds the service from one git checkout and restarts it from another: every memory
+must still be there. Needs Valkey on port 6391.
 
 ```bash
 node --test aml-service/zeitleiste-mehrschritt.test.mjs

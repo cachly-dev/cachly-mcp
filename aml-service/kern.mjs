@@ -23,6 +23,10 @@ function findeKonfig() {
 
 /** Umgebung setzen (VOR dem Import), dann brain.ts laden. Gibt handleBrainTool zurueck. Schluessel werden nie ausgegeben. */
 export async function ladeBrain() {
+  // Hier trennt die Datenbank je user_id, nicht das Projekt. brain.ts stempelt seit MCP 0.14.85 jede Lektion mit dem Projekt
+  // des Ordners, aus dem der Prozess startet, und blendet fremde aus. Startete der Dienst zwischen Add und Search aus einem
+  // anderen Repo neu, fehlten 2 von 3 Erinnerungen, ohne Meldung (gemessen 27.12.2026). Pruefung: projekt.test.mjs.
+  process.env.CACHLY_PROJEKT_TRENNUNG = '0';
   if (!process.env.CACHLY_API_URL || !process.env.CACHLY_JWT) {
     const p = findeKonfig();
     if (p) {
