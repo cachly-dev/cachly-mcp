@@ -29,6 +29,8 @@ import { VERDACHT_TAG, fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkier
 
 // Last brain_from_git category counts — set after each run so index.ts can include them in telemetry
 export let _lastBrainFromGitCounts: { fixes: number; features: number; refactors: number; total: number } | null = null;
+/** Was der letzte Import wirklich neu abgelegt hat, fuer die Quittung der Einrichtung. Das Thema geht nie in die Telemetrie. */
+export let letzteGitAblage: { neu: number; thema: string } | null = null;
 
 // Last brain_from_ci counts — set after each run so index.ts can include them in telemetry
 export let _lastBrainFromCiCounts: { fixes: number; breaks: number; stable: number; total: number } | null = null;
@@ -1030,7 +1032,6 @@ export async function handleFedbrainTool(
       const { instance_id, repo_path = '.', limit = 100, branch = 'HEAD', since = '', incremental = true } = args as {
         instance_id: string; repo_path?: string; limit?: number; branch?: string; since?: string; incremental?: boolean;
       };
-      const redis = await getConnection(instance_id);
       const { resolve } = await import('node:path');
 
       const repoDir = resolve(repo_path);
@@ -1048,9 +1049,14 @@ export async function handleFedbrainTool(
       try {
         if (!pruefeOrdner(repoDir)) throw new Error('kein Ordner');
         gitLesen(repoDir, ['rev-parse', '--git-dir'], { stderr: 'pipe' });
-      } catch {
+      } catch (e) {
+        // Den Ordner gibt es (pruefeOrdner), also fehlt Git selbst, zum Beispiel in einem schlanken Container-Abbild.
+        if ((e as { code?: unknown }).code === 'ENOENT') return '❌ Git is not installed here, or not on the PATH. The lessons come from your git history. Install it (https://git-scm.com/downloads) and try again.';
         return `❌ Not a git repository: \`${repoDir}\`. Pass \`repo_path\` pointing to a git checkout.`;
       }
+
+      // Erst jetzt: Ein falscher Ordner braucht keine Verbindung, und ohne Netz stuende sonst der falsche Grund da.
+      const redis = await getConnection(instance_id);
 
       // Incremental mode: resume from last processed commit SHA
       const lastShaKey = startpunktSchluessel(repoDir);
@@ -1111,6 +1117,7 @@ export async function handleFedbrainTool(
       const seededTopics: string[] = [];
       // Best commit to use for the proof-of-value recall — prefer a fix (highest signal).
       let proofCandidate: { topic: string; subject: string } | null = null;
+      const abgelegt: string[] = [];
       const total = commits.length;
       const progressInterval = Math.max(1, Math.floor(total / 10)); // emit ~10 progress updates
       let lastProgressAt = 0;
@@ -1169,6 +1176,7 @@ export async function handleFedbrainTool(
           // Auto-inferred git lessons get a 90-day TTL — they self-refresh on the next
           // brain_from_git run, and shouldn't pin memory forever if the repo goes stale.
           await redis.set(`cachly:lesson:best:${topic}`, JSON.stringify(lessonObj), 'EX', 90 * 86400);
+          abgelegt.push(topic);
           await merkeVorfassung(redis, topic, JSON.stringify(lessonObj));
           // Ohne Vektor findet die Bedeutungssuche diese Lektion nie (12.10.2026:
           // brain_from_git schrieb weder vec noch vec2). Der Vermerk laesst
@@ -1220,6 +1228,7 @@ export async function handleFedbrainTool(
         refactors: categoryCount.get('refactor') ?? 0,
         total: ingested,
       };
+      letzteGitAblage = { neu: abgelegt.length, thema: abgelegt.find((t) => t.startsWith('fix:')) ?? abgelegt[0] ?? '' };
 
       // ── Proof of value: run ONE real recall against a topic seeded seconds ago,
       // so the first-contact response already demonstrates a working search hit.

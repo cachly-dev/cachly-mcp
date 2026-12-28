@@ -142,6 +142,20 @@ describe('handleApiError', () => {
     );
   });
 
+  // Kaltstart-Audit 28.12.2026: "Check that your CACHLY_JWT …" nannte bei jedem 403 dieselbe Variable, aber keinen Ort.
+  it.each([
+    ['instance_mismatch', /different Brain/], ['scope_read_only', /can only read/], [undefined, /access to this resource/],
+  ])('403 %s: der Grund und wo die Brains und Schluessel stehen', (reason, grund) => {
+    expect(() => handleApiError(403, 'x', reason)).toThrowError(expect.objectContaining({ message: expect.stringMatching(grund) }));
+    expect(() => handleApiError(403, 'x', reason)).toThrowError(expect.objectContaining({ message: expect.stringContaining('https://cachly.dev/instances') }));
+  });
+
+  it('500: der Schluessel ist in Ordnung, spaeter noch einmal', () => {
+    expect(() => handleApiError(500, 'internal error')).toThrowError(
+      expect.objectContaining({ message: expect.stringMatching(/Your key is fine\.[\s\S]*try again[\s\S]*cachly\.dev\/status/) }),
+    );
+  });
+
   it('includes account access hint for 403 errors', () => {
     expect(() => handleApiError(403, 'Forbidden')).toThrowError(
       expect.objectContaining({ message: expect.stringContaining('access to this resource') }),

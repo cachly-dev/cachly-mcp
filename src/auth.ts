@@ -1,6 +1,6 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { cachlyUrl } from './cachly-url.js';
-import { rettungsZeilen } from './konto-bruecke.js';
+import { KONTO_ADRESSE, rettungsZeilen } from './konto-bruecke.js';
 
 export function jwtExpiryMs(token: string): number | null {
   try {
@@ -197,10 +197,11 @@ export function handleApiError(status: number, detail: string, reason?: string, 
     );
   }
   if (status === 403) {
-    throw new McpError(
-      ErrorCode.InvalidRequest,
-      `Access denied (403): ${detail}\n\nCheck that your CACHLY_JWT belongs to an account with access to this resource.`,
-    );
+    // Der Schluessel ist gueltig, nur nicht hierfuer: eine neue Anmeldung aendert nichts, ein anderer Schluessel schon.
+    const warum = reason === 'scope_read_only' ? 'This key can only read. Create one with write access'
+      : reason === 'instance_mismatch' ? 'This key belongs to a different Brain. Check the instance id, or take the key of this Brain'
+        : 'This key has no access to this resource. Your Brains and their keys';
+    throw new McpError(ErrorCode.InvalidRequest, `Access denied (403): ${detail}\n\n${warum}: ${KONTO_ADRESSE}`);
   }
   // Der Fehlertext ist die halbe Reparatur: ein Agent, der eine instance_id
   // GERATEN hat (Bench-Fund 02.09.2026 — 400er mitten in echten Sitzungen),
@@ -232,5 +233,5 @@ export function handleApiError(status: number, detail: string, reason?: string, 
       `cachly API error ${status}: ${detail}\n\nThe cachly API is briefly unavailable (for example during an update). Please try again in a moment. Your key is fine.`,
     );
   }
-  throw new McpError(ErrorCode.InternalError, `cachly API error ${status}: ${detail}`);
+  throw new McpError(ErrorCode.InternalError, `cachly API error ${status}: ${detail}${status >= 500 ? `\n\nThe cachly API had a problem. Your key is fine. Please try again in a few minutes. Status: ${cachlyUrl('/status', 'auth-diagnosis')}` : ''}`);
 }

@@ -65,7 +65,7 @@ import { bindeAnker, zugangsMerkmal } from './index-anker.js';
 import {
   Abgang, halteStromWach, starteSelbstheilung, werkzeugFristMs, werkzeugFristText, HEILUNG_SCHWELLE, KEEP_ALIVE_MS, NEUSTART_TEXT,
 } from './remote-strom.js';
-import { apiNetzfehlerText, leseMitZweitemVersuch, netzHinweis, ursachenCodes } from './netz-fehler.js';
+import { apiNetzfehlerText, fehlerSatz, leseMitZweitemVersuch, netzHinweis, ursachenCodes } from './netz-fehler.js';
 import {
   CallToolRequestSchema,
   ErrorCode,
@@ -206,6 +206,7 @@ function startwissenMoeglich(): boolean {
  */
 function starteStartwissenImHintergrund(instanzId: string, ordner?: string, vomHook?: HookImport): void {
   if (!instanzId || !startwissenMoeglich()) return;
+  if (vomHook?.art === 'git' && ordner) void getConnection(instanzId).then((r) => stempleHookImport(r, ordner)).catch(() => undefined);
   void starteStartwissen({
     instanzId,
     // Der Nebenlauf des Hooks hat die Lektionen schon ueber die API geschickt
@@ -948,6 +949,7 @@ import {
   ANLEITUNG_OHNE_KOPF, istRemoteErlaubt, nurLokalText, bereinigeArgumente, leseProjektKopf,
 } from './remote-zugang.js';
 import { diesesProjekt, merkeKlientWurzeln, projektKopf, serverBereich } from './server-bereich.js';
+import { gespeichertZeile } from './gespeichert-zeile.js';
 import { trenne } from './projekt-bereich.js';
 import { ankerFuerAntwort } from './sitzungs-epoche.js';
 import type { KritischeLektion } from './kritische-regeln.js';
@@ -1370,7 +1372,7 @@ import { ermittleProjektIdentitaet, projektHeader } from './projekt-id.js';
 import { ermittleTeamPostfachEnv } from './team-postfach-setup.js';
 import { handleAdvancedTool } from './handlers/advanced.js';
 import { handleSyndicateTool } from './handlers/syndicate.js';
-import { handleFedbrainTool, _lastBrainFromGitCounts } from './handlers/fedbrain.js';
+import { handleFedbrainTool, _lastBrainFromGitCounts, letzteGitAblage } from './handlers/fedbrain.js';
 import { extractFirstRecallProof, extractTopHit, fuersTerminal, renderFirstRecallProof } from './first-recall-proof.js';
 import { aussetzerLeise } from './aussetzer.js';
 import { buildClsPostCommitHook, gitHookOrdner, installClsPostCommitHook, CLS_HOOK_VERSION } from './cls-hook.js';
@@ -1413,6 +1415,8 @@ import {
 import { cursorGewuenscht, hookZiel, ausGitHalten, istEingecheckt, JOIN_DATEIEN } from './join-dateien.js';
 import { hookHauptlauf, auffrischenHauptlauf, startwissenImportHauptlauf } from './ambient-hook.js';
 import { STARTWISSEN_IMPORT } from './startwissen-hook.js';
+import { importiereUeberHttps, type HttpsImport } from './startwissen-https.js';
+import { stempleHookImport } from './startwissen-stempel.js';
 import { rahmeAntwort } from './antwort-rahmen.js';
 import { appendLedgerEntry, readLedger, defaultLedgerPath, reportLedgerEntry, teileNachInstanz } from './ambient-ledger.js';
 import { CODEX_FREIGABE_HINWEIS } from './codex-hook.js';
@@ -3736,7 +3740,7 @@ if (process.argv[2] === 'digest') {
     console.log('  \x1b[2m   Cron: 0 9 * * 1 npx -y @cachly-dev/mcp-server@latest digest\x1b[0m');
     console.log('');
   } catch (e) {
-    console.log(`\n❌ Could not fetch digest: ${(e as Error).message}\n`);
+    console.log(`\n❌ Could not fetch digest: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -3926,7 +3930,7 @@ if (process.argv[2] === 'export') {
     for (const line of written) console.log(`   ${line}`);
     console.log('');
   } catch (e) {
-    console.log(`\n❌ Could not export your Brain: ${(e as Error).message}\n`);
+    console.log(`\n❌ Could not export your Brain: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -4058,7 +4062,7 @@ if (process.argv[2] === 'skills') {
         console.log(`\n🧩 dashboard skills (${ziel}): ${pplan.skills.length} skill${pplan.skills.length === 1 ? '' : 's'} planned`);
         for (const a of perg.aenderungen) if (a.art !== 'gleich') console.log(`   ${a.art}: ${a.pfad}`);
       } catch (e) {
-        console.log(`\n⚠️  Dashboard skills not synced (nothing was changed there): ${(e as Error).message}`);
+        console.log(`\n⚠️  Dashboard skills not synced (nothing was changed there): ${fehlerSatz(e)}`);
       }
     }
     if (pruefen) {
@@ -4068,7 +4072,7 @@ if (process.argv[2] === 'skills') {
     }
     console.log(trocken ? '\n   Dry run: nothing written.\n' : '');
   } catch (e) {
-    console.log(`\n❌ skills sync failed: ${(e as Error).message}\n`);
+    console.log(`\n❌ skills sync failed: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -4221,7 +4225,7 @@ if (process.argv[2] === 'invite') {
     console.log('  Members can read and learn. Deleting the Brain, rotating its password and billing stay with you.');
     console.log('');
   } catch (e) {
-    console.log(`\n❌ Could not send the invitation: ${(e as Error).message}\n`);
+    console.log(`\n❌ Could not send the invitation: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -4279,7 +4283,7 @@ if (process.argv[2] === 'refer') {
     console.log('\x1b[2m  To give someone access to your Brain: npx -y @cachly-dev/mcp-server@latest invite <email>\x1b[0m');
     console.log('');
   } catch (e) {
-    console.log(`\n❌ Could not fetch referral link: ${(e as Error).message}\n`);
+    console.log(`\n❌ Could not fetch referral link: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -4427,7 +4431,7 @@ if (process.argv[2] === 'join') {
       instance_id = inst.id ?? brainFlag;
       instance_name = inst.name ?? instance_id;
     } catch (e) {
-      console.log(`\n❌ Network error: ${(e as Error).message}\n`);
+      console.log(`\n❌ Network error: ${fehlerSatz(e)}\n`);
       process.exit(1);
     }
   } else {
@@ -4447,7 +4451,7 @@ if (process.argv[2] === 'join') {
         fehler = res.status === 401 ? 'your key was not accepted (HTTP 401)' : `HTTP ${res.status}`;
       }
     } catch (e) {
-      console.log(`\n❌ Network error: ${(e as Error).message}\n`);
+      console.log(`\n❌ Network error: ${fehlerSatz(e)}\n`);
       process.exit(1);
     }
 
@@ -4660,7 +4664,9 @@ if (process.argv[2] === 'upgrade') {
       console.log('');
     }
   } catch (e) {
-    console.log(`\n❌ Could not check for updates: ${(e as Error).message}\n`);
+    const netz = netzHinweis(e);
+    console.log(`\n❌ Could not reach registry.npmjs.org to check for updates (${ursachenCodes(e)[0] ?? fehlerSatz(e)}). You have v${CURRENT_VERSION}.`);
+    console.log(`   ${netz || 'Check your network and run this again.'}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -4747,7 +4753,7 @@ if (process.argv[2] === 'bench') {
     console.log(`  \x1b[90m  Or create your Brain at: \x1b[36m${cachlyUrl('/setup-ai', 'bench')}\x1b[0m`);
     console.log('');
   } catch (e) {
-    console.error(`\n❌ bench failed: ${(e as Error).message}\n`);
+    console.error(`\n❌ bench failed: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -4968,7 +4974,7 @@ if (process.argv[2] === 'share') {
     console.log(`  \x1b[90m  npx -y @cachly-dev/mcp-server@latest badge\x1b[0m`);
     console.log('');
   } catch (e) {
-    console.log(`\n❌ Could not fetch stats: ${(e as Error).message}\n`);
+    console.log(`\n❌ Could not fetch stats: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -5041,7 +5047,7 @@ if (process.argv[2] === 'publish') {
     console.log(`  \x1b[2mTo revoke this share:\x1b[0m     brain_unshare(share_id="${shareId.slice(0, 24)}...")`);
     console.log('');
   } catch (e) {
-    console.log(`\n❌ Could not publish Brain: ${(e as Error).message}\n`);
+    console.log(`\n❌ Could not publish Brain: ${fehlerSatz(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -5555,7 +5561,7 @@ if (process.argv[2] === 'init') {
       try {
         schreibeSicher(configPath, merged);
       } catch (e) {
-        console.error(`\nCould not write ${configFile}: ${(e as Error).message}\nThe file is unchanged. Fix that, then run init again.\n`);
+        console.error(`\nCould not write ${configFile}: ${fehlerSatz(e)}\nThe file is unchanged. Fix that, then run init again.\n`);
         process.exit(1);
       }
       console.log(`\n✅ ${configExisted ? 'Updated' : 'Written'}: ${configFile}`);
@@ -5852,7 +5858,7 @@ if (process.argv[2] === 'health') {
       fail(`${apiUrl}/health returned HTTP ${res.status}`);
     }
   } catch (e) {
-    fail(`${apiUrl} unreachable — ${(e as Error).message}`);
+    fail(`${apiUrl} unreachable: ${fehlerSatz(e)}`);
   }
 
   // ── 3. Brain instance ───────────────────────────────────────────────────────
@@ -5905,7 +5911,7 @@ if (process.argv[2] === 'health') {
                 warn(`Redis responded but not PONG: ${pong}`);
               }
             } catch (pingErr) {
-              fail(`Redis unreachable — ${(pingErr as Error).message}`);
+              fail(`Redis unreachable: ${fehlerSatz(pingErr)}`);
             }
           } else {
             warn('Instance has no host/port yet');
@@ -5917,7 +5923,7 @@ if (process.argv[2] === 'health') {
         fail(`Instance ${instanceId.slice(0, 8)}… not found (HTTP ${instRes.status})`);
       }
     } catch (e) {
-      fail(`Could not check instance — ${(e as Error).message}`);
+      fail(`Could not check instance: ${fehlerSatz(e)}`);
     }
   }
 
@@ -6087,7 +6093,7 @@ if (process.argv[2] === 'claim') {
     anmeldeToken = await warteAufKeycloakAnmeldung(fetch, code, { basis: authBasis, puls: () => process.stdout.write('.') });
     console.log(' \x1b[32m✓\x1b[0m\n');
   } catch (e) {
-    console.error(`\n\n${(e as Error).message}. Nothing was changed.\n`);
+    console.error(`\n\n${fehlerSatz(e)}. Nothing was changed.\n`);
     process.exit(1);
   }
 
@@ -6604,7 +6610,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       }
     } catch (e) {
       sendFunnelEvent('auto_provision_failed', { reason: 'setup' });
-      console.log(` failed: ${(e as Error).message}\n`);
+      console.log(` failed: ${fehlerSatz(e)}\n`);
     }
 
     if (instances.length === 0) {
@@ -6749,7 +6755,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   let gitLessonCount = 0;
   // Hat brain_from_git schon einen echten Abruf gezeigt, entfaellt Schritt 5d.
   let gitBeweisGezeigt = false;
-  if (existsSync(resolve(cwd, '.git'))) {
+  // Was dieser Lauf neu gespeichert hat: am Ende eine Zeile, nur Gezaehltes (gespeichertZeile).
+  const gerettet = { zahl: 0, thema: '', ausProjekt: false };
+  const portGesperrt = () => sollHttpsDirekt(instance.id, transportLage());
+  const uebersprungen = (text: string) => console.log(portGesperrt() ? ' the Brain port is blocked on this network.' : ` (skipped: ${text.split('\n')[0]!.replace(/\.$/, '')})`);
+  if (existsSync(resolve(cwd, '.git')) && !portGesperrt()) {
     process.stdout.write('⏳ Bootstrapping Brain from git history (~10s)...');
     try {
       const gitResult = await handleTool('brain_from_git', {
@@ -6760,10 +6770,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       // Ein Fehler ist kein "✓ 0 lessons" (bis 0.10.225 sah ein abgebrochener
       // Import genau so aus wie ein Repo ohne Lernstoff).
       if (gitResult.startsWith('❌')) {
-        console.log(` (skipped: ${fuersTerminal(gitResult.replace(/^❌\s*/, '')).split('\n')[0]!.slice(0, 160)})`);
+        uebersprungen(fuersTerminal(gitResult.replace(/^❌\s*/, '')));
       } else {
         const ingestedMatch = gitResult.match(/Ingested: \*\*(\d+)\*\*/);
         gitLessonCount = ingestedMatch ? parseInt(ingestedMatch[1], 10) : 0;
+        if (gitLessonCount > 0 && letzteGitAblage) Object.assign(gerettet, { zahl: letzteGitAblage.neu, thema: letzteGitAblage.thema, ausProjekt: true });
         console.log(` ✓  ${gitLessonCount} lesson${gitLessonCount === 1 ? '' : 's'} extracted from git history`);
         const gitProofBlock = extractFirstRecallProof(gitResult);
         if (gitProofBlock) {
@@ -6773,7 +6784,7 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         }
       }
     } catch (e) {
-      console.log(` (skipped: ${(e as Error).message.slice(0, 80)})`);
+      uebersprungen(fehlerSatz(e));
     }
   }
 
@@ -6783,10 +6794,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // smart_recall returning nothing. Seeding 16 curated universal lessons makes
   // the single setup command produce an immediately-useful Brain — true 1-step
   // onboarding. Idempotent; never overwrites real lessons.
-  if (gitLessonCount === 0) {
+  if (gitLessonCount === 0 && !portGesperrt()) {
     process.stdout.write('🌱 Seeding 16 universal engineering lessons (first recall works instantly)...');
     try {
-      await handleTool('brain_seed_starter', { instance_id: instance.id, stack: 'universal' });
+      const saat = await handleTool('brain_seed_starter', { instance_id: instance.id, stack: 'universal' });
+      gerettet.zahl = Number(/\*\*(\d+)\*\* \S+ engineering lessons? added/.exec(saat)?.[1] ?? 0);
       console.log(' ✓');
       // Bonus, never a blocker: run one real recall against the corpus we just
       // seeded and show the top hit, so the seed path gets a proof too — not
@@ -6803,8 +6815,30 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
         }
       } catch { /* proof is a bonus, never blocks setup */ }
     } catch (e) {
-      console.log(` (skipped: ${(e as Error).message.slice(0, 60)})`);
+      uebersprungen(fehlerSatz(e));
     }
+  }
+
+  // ── Step 5c2: Der Port des Brains ist zu (Firmennetz, Hotel) ─────────────
+  // brain_from_git und brain_seed_starter brauchen die direkte Verbindung. Bis 0.14.85 hiess das: 0 Lektionen,
+  // zwei abgeschnittene Fehlermeldungen, und darunter "Brain is ready". HTTPS geht hier, sonst waeren wir nicht so weit.
+  if (portGesperrt()) {
+    process.stdout.write('⏳ Saving your first lessons over HTTPS instead...');
+    const e: HttpsImport = await importiereUeberHttps({ cfg: { apiUrl: API_URL, jwt: token, instanceId: instance.id }, projekt: cwd, env: process.env })
+      .catch((err: unknown) => ({ art: 'git' as const, gesendet: 0, thema: '', grund: fehlerSatz(err) }));
+    if (e.gesendet > 0) {
+      Object.assign(gerettet, { zahl: e.gesendet, thema: e.thema, ausProjekt: e.art === 'git' });
+      console.log(e.art === 'git'
+        ? ` ✓  ${e.gesendet} lesson${e.gesendet === 1 ? '' : 's'} extracted from git history`
+        : ` ✓  ${e.gesendet} universal engineering lessons`);
+    } else if (e.grund) {
+      console.log(` not saved: ${fuersTerminal(e.grund).split('\n')[0]!.replace(/\.$/, '')}.`);
+      console.log(e.adresse ? `   Next step: ${e.adresse}` : `   To try again: ${setupBefehl}`);
+    } else {
+      console.log(' nothing new to save.');
+    }
+    // Schritt 5d speichert und ruft ueber die direkte Verbindung ab.
+    gitBeweisGezeigt = true;
   }
 
   // ── Step 5d: Minute 0, der erste echte Abruf (erster-abruf.ts) ───────────
@@ -6826,6 +6860,11 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
       werkzeug: (name, args) => handleTool(name, args),
     });
     for (const zeile of abrufZeilen(ergebnis)) console.log(zeile);
+    if (ergebnis.status === 'ok' && !ergebnis.schonDa) {
+      gerettet.ausProjekt = gerettet.zahl === 0; // neben dem Startvorrat stimmte "project x" nicht fuer alle
+      gerettet.thema ||= ergebnis.gespeichert;
+      gerettet.zahl++;
+    }
   } catch { /* der erste Abruf ist ein Geschenk, nie eine Huerde */ }
 
   // ── Step 6: Wie viel das Brain jetzt weiss ────────────────────────────────
@@ -6990,6 +7029,9 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   console.log(`║  ⏱️   Setup completed in ${String(setupElapsedS + 's').padEnd(5)} — ${nurHermes ? 'restart Hermes      ' : 'restart your editor  '}║`);
   console.log('║      and your AI arrives pre-briefed every session.  ║');
   console.log('╚══════════════════════════════════════════════════════╝');
+  // Eine Zeile, was jetzt sicher ist und zu welchem Projekt es gehoert. Der Startvorrat gilt ueberall.
+  const quittung = gespeichertZeile(gerettet.zahl, gerettet.thema, gerettet.ausProjekt ? diesesProjekt(cwd)?.name : undefined);
+  if (quittung) console.log(`\n   ${quittung}`);
   if (configWriteFailures.length > 0) {
     // Partial success — some editors configured, some not. Tell the truth.
     console.log('\n   ⚠️  Some editor configs could not be written (others succeeded):');
@@ -7056,10 +7098,11 @@ if (process.argv[2] === 'index') {
       ttl: 86400 * 7,
       namespace,
     });
+    if (/^\s*❌/.test(result)) throw new Error(result.replace(/^\s*❌\s*/, ''));
     console.log(result);
     console.log('\n✅  Indexing complete.\n');
   } catch (err) {
-    console.error(`\n❌  Indexing failed: ${(err as Error).message}\n`);
+    console.error(`\n❌  Indexing failed: ${fehlerSatz(err)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -7092,7 +7135,7 @@ if (process.argv[2] === 'unindex') {
       });
     }
   } catch (err) {
-    console.error(`\n❌  ${(err as Error).message}. Nothing was removed.\n`);
+    console.error(`\n❌  ${fehlerSatz(err)}. Nothing was removed.\n`);
   }
   process.exit(code);
 }
@@ -7129,13 +7172,14 @@ if (process.argv[2] === 'learn-git') {
       repo_path: repoDir,
       limit: maxCommits,
     });
+    if (/^\s*❌/.test(result)) throw new Error(result.replace(/^\s*❌\s*/, ''));
     console.log(result);
     sendFunnelEvent('brain_from_git', { instance_id: instanceId });
-    console.log('\n✅  Brain learned from your commits.\n');
+    console.log(/Ingested: \*\*0\*\*|no new commits since/.test(result) ? '\nNothing new was stored.\n' : '\n✅  Brain learned from your commits.\n');
     // Let fire-and-forget telemetry flush before exit.
     await new Promise(r => setTimeout(r, 300));
   } catch (err) {
-    console.error(`\n❌  learn-git failed: ${(err as Error).message}\n`);
+    console.error(`\n❌  learn-git failed: ${fehlerSatz(err)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -7181,7 +7225,7 @@ if (process.argv[2] === 'hygiene') {
     console.log(result);
     console.log(`\n✅  Brain hygiene complete${dryRun ? ' (dry run, nothing was changed)' : ''}.\n`);
   } catch (err) {
-    console.error(`\n❌  Brain hygiene failed: ${(err as Error).message}\n`);
+    console.error(`\n❌  Brain hygiene failed: ${fehlerSatz(err)}\n`);
     process.exit(1);
   }
   process.exit(0);

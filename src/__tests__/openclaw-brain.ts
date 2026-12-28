@@ -15,7 +15,7 @@ import ts from 'typescript';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '../../../..');
-const BRAIN_TS_PATH = path.join(REPO_ROOT, 'sdk/openclaw/src/brain.ts');
+const QUELLEN = path.join(REPO_ROOT, 'sdk/openclaw/src');
 
 export class FakeRedis {
   data = new Map<string, string>();
@@ -51,27 +51,33 @@ export interface BrainModule {
   createCachlyBrain(opts: { url: string; prefix?: string }): OpenclawBrain;
 }
 
-export function loadBrainModule(): BrainModule {
-  const source = readFileSync(BRAIN_TS_PATH, 'utf8');
-  const { outputText } = ts.transpileModule(source, {
+/** Uebersetzt eine Datei des Adapters und fuehrt sie aus, samt den Nachbarn, die sie laedt (connection.ts). */
+function lade(datei: string): unknown {
+  const { outputText } = ts.transpileModule(readFileSync(path.join(QUELLEN, datei), 'utf8'), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
       esModuleInterop: true,
     },
-    fileName: 'brain.ts',
+    fileName: datei,
   });
   const moduleShim = { exports: {} as Record<string, unknown> };
   const requireShim = (id: string) => {
     if (id === 'ioredis') return { Redis: FakeRedis };
-    throw new Error(`openclaw-brain: unexpected require("${id}") in brain.ts`);
+    const nachbar = /^\.\/([a-z-]+)\.js$/.exec(id);
+    if (nachbar) return lade(`${nachbar[1]}.ts`);
+    throw new Error(`openclaw-brain: unexpected require("${id}") in ${datei}`);
   };
   new Function('require', 'module', 'exports', outputText)(
     requireShim,
     moduleShim,
     moduleShim.exports,
   );
-  return moduleShim.exports as unknown as BrainModule;
+  return moduleShim.exports;
+}
+
+export function loadBrainModule(): BrainModule {
+  return lade('brain.ts') as BrainModule;
 }
 
 /** Der Speicher hinter einer Adapter-Instanz (Map Schluessel -> JSON-Text). */

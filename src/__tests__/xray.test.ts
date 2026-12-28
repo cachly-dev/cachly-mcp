@@ -4,10 +4,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { alsJson, alsLektion, alsText, leseLog, thema, werteAus, xray, xrayBefehl, type Befund, type RohCommit } from '../xray.js';
+import { alsJson, alsLektion, alsText, befundAus, leseLog, thema, xray, xrayBefehl, type Befund, type RohCommit } from '../xray.js';
 import { befehlsHilfe, BEKANNTE_BEFEHLE } from '../cli-argumente.js';
 import { IM_MONOREPO } from './im-monorepo.js';
 import { REPO_ROOT } from './openclaw-brain.js';
@@ -114,9 +114,138 @@ describe('Ausgabe', () => {
 
   it('ohne wiederholten Fix sagt es das und bietet nichts an', () => {
     const roh: RohCommit[] = [{ sha: 'a', datum: '2026-01-01', bot: false, betreff: 'fix: x', dateien: [{ pfad: 'x.ts', zeilen: 1 }] }];
-    const text = alsText(werteAus(roh), { sekunden: 0.1, mitBrain: true });
+    const text = alsText(befundAus(roh), { sekunden: 0.1, mitBrain: true });
     expect(text).toContain('No file was fixed twice');
     expect(text).not.toContain('--protect');
+    expect(text).not.toContain('Changed most often'); // einmal geaendert ist keine Auskunft
+    // Ohne Brain steht der naechste Schritt da, auch wenn es nichts zu zeigen gibt.
+    expect(alsText(befundAus(roh), { sekunden: 0.1, mitBrain: false })).toContain('mcp-server@latest autopilot');
+  });
+});
+
+// Kaltstart-Audit 28.12.2026: In 6 von 7 ueblichen Schreibweisen sagte xray nichts ueber das eigene Repo, eine Zeile
+// `git log | sort | uniq -c` aber immer. Der erste Eindruck haengt an der Datei, nicht an der Betreffzeile.
+describe('Commits, deren Betreff keinen Fix verraet', () => {
+  const schreibweisen: Record<string, string[]> = {
+    'GitHub-Vorgabe': ['Update checkout.ts', 'Update checkout.ts', 'Update login.ts', 'Update checkout.ts'],
+    Deutsch: ['Kasse', 'Doppelte Abbuchung', 'Anmeldung', 'Leerer Warenkorb'],
+    Japanisch: ['決済', '二重請求', 'ログイン', '空のカート'],
+    Ticketnummern: ['SHOP-1 checkout', 'SHOP-2 checkout', 'SHOP-3 login', 'SHOP-4 checkout'],
+    wip: ['wip', 'wip', 'wip', 'wip'],
+  };
+  const roh = (betreffe: string[]): RohCommit[] => betreffe.map((betreff, i) => ({
+    sha: `${i}`.repeat(40), datum: `2026-01-0${9 - i}`, bot: false, betreff, dateien: [{ pfad: i === 2 ? 'src/login.ts' : 'src/checkout.ts', zeilen: 5 }, { pfad: 'package-lock.json', zeilen: 900 }],
+  }));
+  it.each(Object.entries(schreibweisen))('%s: nennt die am haeufigsten geaenderte Datei mit Beleg', (_, betreffe) => {
+    const b = befundAus(roh(betreffe));
+    expect(b.geaendert!.map((s) => [s.datei, s.aenderungen, s.zeilen])).toEqual([['src/checkout.ts', 3, 15]]);
+    const text = alsText(b, { sekunden: 0.2, mitBrain: false });
+    expect(text).toContain('1. src/checkout.ts\n   3 changes, 15 changed lines, 2026-01-06 to 2026-01-09');
+    expect(text).toContain(`   - ${betreffe[0]} (00000000, 2026-01-09)`);
+    expect(text).toMatch(/mcp-server@latest autopilot/);
+    expect(JSON.parse(alsJson(b))).toMatchObject({ spots: [], most_changed: [{ file: 'src/checkout.ts', changes: 3, lines: 15, first: '2026-01-06', last: '2026-01-09' }] });
+  });
+  it('gibt es eine wiederholt reparierte Datei, bleibt es bei ihr', () => {
+    const b = befund();
+    expect(b).not.toHaveProperty('geaendert'); // die Erweiterung kennt das Feld nicht, und sie zeigt dieselben Zahlen
+    expect(alsJson(b)).not.toContain('most_changed');
+    expect(alsText(b, { sekunden: 0.1, mitBrain: false })).not.toContain('Changed most often');
+  });
+  it('geloeschte und erzeugte Dateien stehen nicht da', () => {
+    const b = befundAus(roh(schreibweisen.wip!), { gibtEs: (d) => d !== 'src/checkout.ts' });
+    expect(b).not.toHaveProperty('geaendert');
+  });
+  it('dieselben Regeln wie bei den Fixes: ohne Bots und Formatierung, unter dem heutigen Namen, Paare auf einem Platz', () => {
+    const c = (sha: string, betreff: string, dateien: RohCommit['dateien'], bot = false): RohCommit => ({ sha, datum: '2026-01-05', bot, betreff, dateien });
+    const [neu, alt, paar, oft] = [{ pfad: 'src/neu.ts', zeilen: 2 }, { pfad: 'src/alt.ts', zeilen: 2 }, { pfad: 'src/neu.css', zeilen: 1 }, { pfad: 'src/oft.ts', zeilen: 1 }];
+    const b = befundAus([
+      c('a', 'Kasse', [neu, paar]), c('b', 'umbenannt', [{ ...neu, vorher: 'src/alt.ts' }, paar]), c('d', 'Kasse', [alt, paar]),
+      c('e', 'bump', [oft], true), c('f', 'bump', [oft], true), c('g', 'prettier', [oft]), c('h', 'prettier', [oft]), c('i', 'einmal', [oft]),
+    ]);
+    expect(b.geaendert!.map((s) => [s.datei, s.aenderungen, s.zeilen, s.mit])).toEqual([['src/neu.ts', 3, 6, ['src/neu.css']]]);
+    expect(b.ausgelassen).toEqual({ bots: 2, formatierung: 2, gross: 0 });
+    expect(b.fixe).toBe(0);
+    expect(alsText(b, { sekunden: 0.1, mitBrain: false })).toContain('   - Kasse (a, 2026-01-05)\n   - umbenannt (b, 2026-01-05)\n   Same changes: src/neu.css\n');
+  });
+});
+
+describe('Wenn Git nicht alles hergibt, steht der Grund da und was zu tun ist', () => {
+  const lauf = async (argv: string[], cwd: string) => {
+    let aus = '';
+    const code = await xrayBefehl({ argv, cwd, mitBrain: false, lerne: async () => '', schreib: (t) => { aus += t; }, seitStart: () => 0.3 });
+    return { aus, code };
+  };
+  const mitPfad = async <T>(pfad: string, tun: () => Promise<T>): Promise<T> => {
+    const alt = process.env.PATH;
+    process.env.PATH = pfad;
+    try { return await tun(); } finally { process.env.PATH = alt; }
+  };
+  /** Ein `git`, das genau so scheitert wie das echte. */
+  const scheinGit = (skript: string): string => {
+    const o = mkdtempSync(join(ordner, '.git', 'schein-'));
+    writeFileSync(join(o, 'git'), `#!/bin/sh\n${skript}\n`);
+    chmodSync(join(o, 'git'), 0o755);
+    return `${o}:/usr/bin:/bin`;
+  };
+
+  it('Klon mit Tiefe 1: abgeschnitten, mit dem Befehl fuer die ganze Geschichte', async () => {
+    const o = mkdtempSync(join(tmpdir(), 'cachly-xray-flach-'));
+    try {
+      git(['clone', '-q', '--depth', '1', `file://${ordner}`, join(o, 'flach')]);
+      const { aus, code } = await lauf([], join(o, 'flach'));
+      expect(code).toBe(0);
+      expect(aus).toContain('shallow clone');
+      expect(aus).toContain('git fetch --unshallow');
+      expect(aus).toContain('fetch-depth: 0');
+      // Wer nur einen Commit wollte, dem fehlt nichts.
+      expect((await lauf(['--commits', '1'], join(o, 'flach'))).aus).not.toContain('shallow');
+    } finally { rmSync(o, { recursive: true, force: true }); }
+    expect((await lauf([], ordner)).aus).not.toContain('shallow');
+  });
+
+  it('Repo ohne Commit', async () => {
+    const o = mkdtempSync(join(tmpdir(), 'cachly-xray-leer-'));
+    try {
+      execFileSync('git', ['init', '-q', o]);
+      const { aus, code } = await lauf([], o);
+      expect(code).toBe(1);
+      expect(aus).toContain('no commits yet');
+      expect(aus).toMatch(/mcp-server@latest autopilot/);
+    } finally { rmSync(o, { recursive: true, force: true }); }
+  });
+
+  it('--protect ohne wiederholten Fix sagt, dass nichts gespeichert wurde', async () => {
+    const { aus, code } = await lauf(['--protect', '--commits', '1'], ordner);
+    expect(code).toBe(0);
+    expect(aus).toContain('Nothing was stored');
+  });
+
+  it.skipIf(process.platform === 'win32')('Git fehlt: nicht "No git repository", sondern woher man Git bekommt', async () => {
+    const leer = mkdtempSync(join(ordner, '.git', 'leer-'));
+    const { aus, code } = await mitPfad(leer, () => lauf([], ordner));
+    expect(code).toBe(1);
+    expect(aus).toContain('Git is not installed');
+    expect(aus).toContain('https://git-scm.com/downloads');
+    expect(aus).not.toContain('No git repository');
+    // Einen Ordner, den es nicht gibt, meldet Node mit demselben Code.
+    expect((await lauf([], join(ordner, 'gibt-es-nicht'))).aus).toContain('No git repository');
+  });
+
+  it.skipIf(process.platform === 'win32')('Ordner eines anderen Nutzers (Container, WSL): der Befehl, der ihn freigibt', async () => {
+    // Wie das echte Git: deutsch auf einem deutschen Rechner, englisch mit LC_ALL=C. Nur Englisch versteht xray.
+    const pfad = scheinGit(`[ "$LC_ALL" = C ] && echo "fatal: detected dubious ownership in repository at '/work/shop'" >&2 || echo "Schwerwiegend: zweifelhafte Eigentümerschaft" >&2; exit 128`);
+    const { aus, code } = await mitPfad(pfad, () => lauf([], ordner));
+    expect(code).toBe(1);
+    expect(aus).toContain('git config --global --add safe.directory "/work/shop"');
+    expect(aus).not.toContain('No git repository');
+  });
+
+  it.skipIf(process.platform === 'win32')('Git liest den Verlauf nicht: kein "no commits yet"', async () => {
+    const pfad = scheinGit(`case "$*" in *" log "*) exit 1;; *show-toplevel*) printf '%s\\nfalse\\n' "$PWD";; esac`);
+    const { aus, code } = await mitPfad(pfad, () => lauf([], ordner));
+    expect(code).toBe(1);
+    expect(aus).toContain('xray --commits 20');
+    expect(aus).not.toContain('no commits yet');
   });
 });
 
@@ -169,6 +298,12 @@ it.runIf(IM_MONOREPO)('dieselben Regeln und Themen wie die Karte in VS Code (rep
   const hier = readFileSync(join(REPO_ROOT, 'sdk/mcp/src/xray.ts'), 'utf8');
   const muster = (quelle: string, name: string) => new RegExp(`const ${name} = ([\\s\\S]*?);\\n`).exec(quelle)?.[1];
   for (const name of ['BEGLEITER', 'TEST']) expect(muster(hier, name), name).toBe(muster(vs, name));
+  // Der Waechter dazu steht in sdk/vscode/src/lib/xray.test.ts, laeuft aber nicht, wenn sich nur xray.ts hier aendert.
+  const karte = readFileSync(join(REPO_ROOT, 'sdk/vscode/src/lib/xray.ts'), 'utf8').replace('istReparatur(c.betreff)', "commitArt(c.betreff) === 'fix'");
+  const funktion = (quelle: string, name: string) => new RegExp(`function ${name}\\([\\s\\S]*?\\n}\\n`).exec(quelle)?.[0] ?? `${name} fehlt`;
+  for (const name of ['leseLog', 'werteAus', 'istVonHand']) expect(funktion(hier, name), name).toBe(funktion(karte, name));
+  expect(Object.keys(befund()).sort()).toEqual(['ausgelassen', 'commits', 'fixe', 'fixeAnStellen', 'ohneZeilen', 'stellen']);
+  expect(Object.keys(xray(ordner)).sort()).toEqual(['art', 'befund', 'wurzel']);
   expect(thema('src/Über/session.ts')).toBe('trouble-spot:src-uber-session-ts');
   expect(vs).toContain('`trouble-spot:${pfadThema(s.datei)}`');
   expect(alsLektion({ datei: 'a.ts', fixe: [], aenderungen: 0, zeilen: 0, mit: [] }, 9).topic).toBe('trouble-spot:a-ts');

@@ -3,6 +3,6 @@ contact_links:
   - name: Documentation
     url: https://cachly.dev/docs/mcp
     about: Read the full MCP server docs
-  - name: Discord / Community
-    url: https://cachly.dev/discord
-    about: Ask questions and share what you've built
+  - name: Questions
+    url: https://cachly.dev/support
+    about: Email, GitHub issues and the service status

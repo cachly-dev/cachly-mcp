@@ -122,7 +122,7 @@ export function startvorratAnfragen(): Lernanfrage[] {
   }));
 }
 
-function standardGitLog(wurzel: string): string {
+export function standardGitLog(wurzel: string): string {
   return gitLesen(wurzel, gitLogArgumente('HEAD', STARTWISSEN_COMMITS), { timeoutMs: 20_000 });
 }
 
@@ -174,7 +174,7 @@ async function bereitUndLeer(u: HookImportUmfeld): Promise<'leer' | 'hat-lektion
 }
 
 /** Schickt die Anfragen, hoechstens LERN_PARALLEL zugleich. Gibt zurueck, wie viele die API angenommen hat. */
-async function sende(u: HookImportUmfeld, anfragen: readonly Lernanfrage[]): Promise<number> {
+export async function sende(u: HookImportUmfeld, anfragen: readonly Lernanfrage[]): Promise<number> {
   const holen = u.fetchFn ?? fetch;
   const schlafen = u.schlafen ?? schlafe;
   let naechste = 0;

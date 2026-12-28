@@ -1,12 +1,13 @@
 {
   "name": "@cachly-dev/mcp-server",
-  "version": "0.14.85",
+  "version": "0.14.86",
   "mcpName": "io.github.cachly-dev/mcp-server",
   "description": "Explain it once. Every AI knows it. cachly keeps your project's rules, decisions and fixes for every AI tool, for you, your team and your company.",
   "type": "module",
   "files": [
     "dist/index.js",
     "dist/src/**/*.js",
+    "dist/src/bench/external/sample-corpus.json",
     "dist/packages/**/*.js",
     "dist/vendor/*.js",
     "dist/vendor/THIRD-PARTY-LICENSES.txt",

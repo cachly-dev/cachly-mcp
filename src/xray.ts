@@ -14,6 +14,9 @@
  *   - Umbenannte Dateien zaehlen unter ihrem heutigen Namen weiter.
  *   - Es zaehlen nicht: Tests, Texte, Lockfiles und Erzeugtes (sie begleiten einen Fix nur), Merges, Bots, Formatierung,
  *     was in .git-blame-ignore-revs steht, und Commits mit mehr als GROSSER_COMMIT der uebrigen Dateien.
+ *   - Wiederholt sich kein Fix, stehen die am haeufigsten geaenderten Dateien da (28.12.2026). commit-art.ts liest vor
+ *     allem Conventional Commits: Bei "Update x.ts", "wip", Ticketnummern oder einem anderen Betreff als Englisch kam
+ *     sonst gar nichts ueber das eigene Repo, und `git log | sort | uniq -c` sagte mehr.
  *
  * ── Was hinausgeht ──────────────────────────────────────────────────────────
  *
@@ -21,7 +24,7 @@
  * erkennen, und stehen in keiner Ausgabe. Erst `--protect` legt genau die gezeigten Stellen im Brain ab.
  */
 
-import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { leseFlag, ersterFreierWert } from './cli-argumente.js';
@@ -60,6 +63,8 @@ export interface Befund {
   fixeAnStellen: number;
   /** Nur bei einem Teil-Klon ohne Dateiinhalte: Zeilen sind dann nicht zaehlbar. */
   ohneZeilen: boolean;
+  /** Nur wenn es keine Stelle gibt: mindestens zweimal geaendert, die haeufigsten zuerst. `fixe` sind hier alle Aenderungen. */
+  geaendert?: Stelle[];
 }
 
 // ── Git lesen ────────────────────────────────────────────────────────────────
@@ -67,15 +72,18 @@ export interface Befund {
 const SATZ = '\x1e';
 const FELD = '\x1f';
 
-/** Ohne GIT_DIR und Verwandte: aus einem Git-Hook gestartet, zeigten sie auf ein anderes Repo. Kein Nachladen, keine Rueckfrage. */
+/**
+ * Ohne GIT_DIR und Verwandte: aus einem Git-Hook gestartet, zeigten sie auf ein anderes Repo. Kein Nachladen, keine
+ * Rueckfrage. Englisch (LC_ALL), weil xray() eine Meldung von Git liest.
+ */
 export function gitUmgebung(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const rest = Object.fromEntries(Object.entries(env).filter(([k]) => !/^GIT_/i.test(k)));
-  return { ...rest, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+  return { ...rest, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
 }
 const git = (ordner: string, args: string[]): string => execFileSync('git', [
   '-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'protocol.allow=never', '-c', 'diff.renameLimit=400',
   '--no-pager', ...args,
-], { cwd: ordner, env: gitUmgebung(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: FRIST_MS, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+], { cwd: ordner, env: gitUmgebung(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: FRIST_MS, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
 
 const FORMAT = `--pretty=format:%x1e%H%x1f%ad%x1f%an%x1f%ae%x1f%s`;
 
@@ -177,22 +185,59 @@ export function werteAus(alle: RohCommit[], { gibtEs = () => true, ignoriert = n
   };
 }
 
-export type Xray = { art: 'befund'; wurzel: string; befund: Befund } | { art: 'kein-repo'; ordner: string } | { art: 'keine-commits'; wurzel: string };
+/**
+ * werteAus(), und wenn sich kein Fix wiederholt, dazu die am haeufigsten geaenderten Dateien. Dafuer rechnet
+ * werteAus() ein zweites Mal, als waere jeder Commit ein Fix: So gelten dieselben Regeln fuer Bots, Umbenanntes und
+ * Erzeugtes. In werteAus() selbst gehoert das nicht, sie steht wortgleich in sdk/vscode/src/lib/xray.ts.
+ */
+export function befundAus(alle: RohCommit[], wie: Parameters<typeof werteAus>[1] = {}): Befund {
+  const b = werteAus(alle, wie);
+  if (b.stellen.length) return b;
+  const betreff = new Map(alle.map((c) => [c.sha, c.betreff]));
+  const alsFix = alle.map((c) => (FORMATIERUNG.test(c.betreff) ? c : { ...c, betreff: 'fix: x' }));
+  const geaendert = werteAus(alsFix, wie).stellen.map((s) => ({ ...s, fixe: s.fixe.map((f) => ({ ...f, betreff: betreff.get(f.sha)! })) }));
+  return geaendert.length ? { ...b, geaendert } : b;
+}
+
+export type Xray =
+  /** `flach`: Der Klon ist abgeschnitten, und es fehlen Commits, nach denen gefragt war. */
+  | { art: 'befund'; wurzel: string; befund: Befund; flach?: true }
+  | { art: 'kein-repo'; ordner: string }
+  | { art: 'kein-git' }
+  /** Git liest einen Ordner nicht, der einem anderen Nutzer gehoert: Container, WSL, sudo. */
+  | { art: 'fremder-ordner'; ordner: string }
+  | { art: 'keine-commits'; wurzel: string }
+  | { art: 'unlesbar'; wurzel: string };
 
 /** Liest und wertet aus. Wirft nie. */
 export function xray(ordner: string, commits = COMMITS): Xray {
   let wurzel: string;
-  try { wurzel = git(ordner, ['rev-parse', '--show-toplevel']).trim(); } catch { return { art: 'kein-repo', ordner }; }
+  let abgeschnitten: boolean;
+  try {
+    const [oben = '', flach] = git(ordner, ['rev-parse', '--show-toplevel', '--is-shallow-repository']).split('\n');
+    wurzel = oben.trim();
+    abgeschnitten = flach?.trim() === 'true';
+  } catch (e) {
+    const fehler = e as { code?: unknown; stderr?: unknown };
+    // ENOENT kommt auch, wenn es den Ordner nicht gibt.
+    if (fehler.code === 'ENOENT' && existsSync(ordner)) return { art: 'kein-git' };
+    const fremd = /dubious ownership in repository at '([^']+)'/i.exec(String(fehler.stderr));
+    if (fremd) return { art: 'fremder-ordner', ordner: fremd[1]! };
+    return { art: 'kein-repo', ordner };
+  }
   const lies = (...wie: string[]) => leseLog(git(wurzel, ['log', '-n', String(commits), '--no-merges', '--date=short', '-z', ...wie, FORMAT]));
   let alle: RohCommit[];
   try { alle = lies('--numstat', '-M'); } catch {
     // Teil-Klon ohne Dateiinhalte: Namen genuegen fuer die Rangfolge, Zeilen gibt es dann nicht.
-    try { alle = lies('--name-only', '--no-renames'); } catch { return { art: 'keine-commits', wurzel }; }
+    try { alle = lies('--name-only', '--no-renames'); } catch {
+      try { git(wurzel, ['rev-parse', '--verify', '-q', 'HEAD']); return { art: 'unlesbar', wurzel }; } catch { return { art: 'keine-commits', wurzel }; }
+    }
   }
   if (!alle.length) return { art: 'keine-commits', wurzel };
   let ignoriert = new Set<string>();
   try { ignoriert = new Set(readFileSync(join(wurzel, '.git-blame-ignore-revs'), 'utf8').match(/^[0-9a-f]{40}\b/gm) ?? []); } catch { /* gibt es selten */ }
-  return { art: 'befund', wurzel, befund: werteAus(alle, { gibtEs: (d) => istVonHand(join(wurzel, d)), ignoriert }) };
+  const befund = befundAus(alle, { gibtEs: (d) => istVonHand(join(wurzel, d)), ignoriert });
+  return { art: 'befund', wurzel, befund, ...(abgeschnitten && alle.length < commits ? { flach: true } : {}) };
 }
 
 /** Gibt es die Datei noch, und ist sie von Hand geschrieben? Erzeugte sagen es in den ersten Zeilen. */
@@ -211,8 +256,21 @@ function istVonHand(pfad: string): boolean {
 
 const zahl = (n: number, wort: string): string => `${n.toLocaleString('en-US')} ${wort}${n === 1 ? '' : wort.endsWith('x') ? 'es' : 's'}`;
 const beleg = (f: Fix): string => `${f.betreff} (${f.sha.slice(0, 8)}, ${f.datum})`;
+const zwillinge = (was: string, { mit }: Stelle): string[] =>
+  (mit.length ? [`   Same ${was}: ${mit.slice(0, 2).join(', ')}${mit.length > 2 ? ` and ${zahl(mit.length - 2, 'more file')}` : ''}`] : []);
 
-export function alsText(b: Befund, { sekunden, mitBrain }: { sekunden: number; mitBrain: boolean }): string {
+/** Warum es nichts zu zeigen gibt, und was als Naechstes geht. */
+const absage = (x: Exclude<Xray, { art: 'befund' }>): string => {
+  switch (x.art) {
+    case 'kein-git': return `Git is not installed on this computer, or not on your PATH. xray reads your git history.\nInstall it from https://git-scm.com/downloads, open a new terminal and run: ${AUFRUF} xray\n`;
+    case 'fremder-ordner': return `Git does not read ${x.ordner}: the folder belongs to another user (common in containers, WSL and with sudo).\nIf you trust it, run this once: git config --global --add safe.directory "${x.ordner}"\nThen again: ${AUFRUF} xray\n`;
+    case 'kein-repo': return `No git repository at ${x.ordner}. Run this in your project: ${AUFRUF} xray\n`;
+    case 'keine-commits': return `The git repository at ${x.wurzel} has no commits yet. Run xray again after your first commits.\nTo let your AI remember from the first commit on: ${AUFRUF} autopilot\n`;
+    case 'unlesbar': return `Git could not read the history of ${x.wurzel} within ${FRIST_MS / 1000} s. Ask for less: ${AUFRUF} xray --commits 20\n`;
+  }
+};
+
+export function alsText(b: Befund, { sekunden, mitBrain, flach = false }: { sekunden: number; mitBrain: boolean; flach?: boolean }): string {
   const weg = [
     b.ausgelassen.bots ? zahl(b.ausgelassen.bots, 'bot commit') : '',
     b.ausgelassen.formatierung ? `${b.ausgelassen.formatierung} formatting` : '',
@@ -221,15 +279,37 @@ export function alsText(b: Befund, { sekunden, mitBrain }: { sekunden: number; m
   const kopf = [
     `cachly xray: last ${zahl(b.commits, 'commit')} (merges left out), ${zahl(b.fixe, 'fix')}. Read on this computer in ${sekunden.toFixed(1)} s, nothing was sent.`,
     ...(weg.length ? [`Not counted: ${weg.join(', ')}.`] : []),
+    ...(flach ? ['This is a shallow clone: Git has only a part of the history here. For all of it: git fetch --unshallow', '(in GitHub Actions: fetch-depth: 0 for actions/checkout)'] : []),
     '',
   ];
-  if (!b.stellen.length) return [...kopf, 'No file was fixed twice in these commits. Nothing to protect.', `More history: ${AUFRUF} xray --commits 500`, ''].join('\n');
+  const spanne = (juengste: Fix, aelteste: Fix): string => (juengste.datum === aelteste.datum ? juengste.datum : `${aelteste.datum} to ${juengste.datum}`);
+  if (!b.stellen.length) {
+    const oft = b.geaendert ?? [];
+    return [
+      ...kopf,
+      b.fixe ? 'No file was fixed twice in these commits.' : 'No file was fixed twice: none of these commit messages reads like a fix.',
+      ...(oft.length ? ['', 'Changed most often:'] : []),
+      '',
+      ...oft.flatMap((s, i) => [
+        `${i + 1}. ${s.datei}`,
+        `   ${zahl(s.aenderungen, 'change')}${b.ohneZeilen ? '' : `, ${zahl(s.zeilen, 'changed line')}`}, ${spanne(s.fixe[0]!, s.fixe.at(-1)!)}`,
+        ...s.fixe.slice(0, 2).map((f) => `   - ${beleg(f)}`),
+        ...zwillinge('changes', s),
+        '',
+      ]),
+      ...(mitBrain
+        ? ['Your AI keeps what a change taught you: after your next fix, ask it to save a cachly lesson.']
+        : ['Let your AI remember what these changes taught you:', `  ${AUFRUF} autopilot`, '  (connects a free Brain and your editor, and starts with this history)']),
+      `More history: ${AUFRUF} xray --commits 500`,
+      '',
+    ].join('\n');
+  }
   const stellen = b.stellen.flatMap((s, i) => [
     `${i + 1}. ${s.datei}`,
-    `   ${zahl(s.fixe.length, 'fix')} in ${zahl(s.aenderungen, 'change')}${b.ohneZeilen ? '' : `, ${zahl(s.zeilen, 'changed line')}`}, ${s.fixe.at(-1)!.datum} to ${s.fixe[0]!.datum}`,
+    `   ${zahl(s.fixe.length, 'fix')} in ${zahl(s.aenderungen, 'change')}${b.ohneZeilen ? '' : `, ${zahl(s.zeilen, 'changed line')}`}, ${spanne(s.fixe[0]!, s.fixe.at(-1)!)}`,
     ...s.fixe.slice(0, 3).map((f) => `   - ${beleg(f)}`),
     ...(s.fixe.length > 3 ? [`   - … and ${s.fixe.length - 3} more`] : []),
-    ...(s.mit.length ? [`   Same fixes: ${s.mit.slice(0, 2).join(', ')}${s.mit.length > 2 ? ` and ${zahl(s.mit.length - 2, 'more file')}` : ''}`] : []),
+    ...zwillinge('fixes', s),
     '',
   ]);
   const zeilen = b.stellen.reduce((n, s) => n + s.zeilen, 0);
@@ -254,6 +334,10 @@ export const alsJson = (b: Befund): string => JSON.stringify({
     file: s.datei, fixes: s.fixe.length, changes: s.aenderungen, ...(b.ohneZeilen ? {} : { lines: s.zeilen }),
     ...(s.mit.length ? { same_fixes: s.mit } : {}), first: s.fixe.at(-1)!.datum, last: s.fixe[0]!.datum, commits: s.fixe.map((f) => ({ sha: f.sha, date: f.datum, subject: f.betreff })),
   })),
+  // Nur ohne Stelle, wie im Text.
+  ...(b.geaendert ? { most_changed: b.geaendert.map((s) => ({
+    file: s.datei, changes: s.aenderungen, ...(b.ohneZeilen ? {} : { lines: s.zeilen }), ...(s.mit.length ? { same_changes: s.mit } : {}), first: s.fixe.at(-1)!.datum, last: s.fixe[0]!.datum,
+  })) } : {}),
 }, null, 2);
 
 /** Thema wie bei der Karte in VS Code: dieselbe Datei ergibt dieselbe Lektion, nicht zwei. */
@@ -290,16 +374,16 @@ export async function xrayBefehl(a: XrayAufruf): Promise<number> {
   }
   const ordner = resolve(a.cwd, leseFlag(a.argv, 'repo') ?? ersterFreierWert(a.argv, ['commits', 'repo']) ?? '.');
   const x = xray(ordner, commits);
-  if (x.art !== 'befund') {
-    a.schreib(x.art === 'kein-repo'
-      ? `No git repository at ${ordner}. Run this in your project: ${AUFRUF} xray\n`
-      : `The git repository at ${x.wurzel} has no commits yet.\n`);
-    return 1;
-  }
+  if (x.art !== 'befund') { a.schreib(absage(x)); return 1; }
   const { befund } = x;
-  if (a.argv.includes('--json')) a.schreib(`${alsJson(befund)}\n`);
-  else a.schreib(alsText(befund, { sekunden: a.seitStart(), mitBrain: a.mitBrain }));
-  if (!a.argv.includes('--protect') || !befund.stellen.length) return 0;
+  const alsProgramm = a.argv.includes('--json');
+  if (alsProgramm) a.schreib(`${alsJson(befund)}\n`);
+  else a.schreib(alsText(befund, { sekunden: a.seitStart(), mitBrain: a.mitBrain, flach: x.flach }));
+  if (!a.argv.includes('--protect')) return 0;
+  if (!befund.stellen.length) {
+    if (!alsProgramm) a.schreib('Nothing was stored: --protect keeps files that were fixed at least twice.\n');
+    return 0;
+  }
   if (!a.mitBrain) {
     a.schreib('Not stored: there is no Brain on this computer yet. The line above sets one up first.\n');
     return 1;

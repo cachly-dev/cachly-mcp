@@ -6,6 +6,20 @@
  * geantwortet hat noch was zu tun ist.
  */
 
+import { KONTO_ADRESSE } from './konto-bruecke.js';
+
+/**
+ * Der Satz eines Fehlers fuers Terminal. Das MCP-SDK setzt jedem McpError "MCP error -32603: " davor: eine Kennung
+ * fuer Programme. Wer `setup` oder `learn-git` tippt, liest sonst zuerst eine Zahl, die nichts erklaert.
+ */
+export function fehlerSatz(e: unknown): string {
+  const satz = (e instanceof Error ? e.message : String(e)).replace(/^MCP error -?\d+:\s*/, '');
+  // Ein nacktes 404 sagt nicht, was fehlt. In der Befehlszeile ist es immer das Brain.
+  return /^cachly API error 404: not found$/.test(satz.trim())
+    ? `${satz.trim()}\n\nThis Brain does not exist (any more), or the key belongs to another account. Your Brains and keys: ${KONTO_ADRESSE}`
+    : satz;
+}
+
 const AUSSETZER = new Set([502, 503, 504]);
 
 /** Alle Fehlercodes entlang der `cause`-Kette (fetch versteckt den echten Grund dort). */

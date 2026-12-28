@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -166,12 +170,26 @@ describe('CACHLY_TRANSPORT=https', () => {
     expect(parsed.results[1].output).toContain('REMOTE:learn_from_attempts');
   });
 
-  it('ein lokales Werkzeug wartet nicht auf den Port, sondern bekommt einen klaren Satz', async () => {
+  // Ein eigener Ordner, nicht '.': In der CI liegt der Code als ausgepacktes Archiv da, ohne .git. brain_from_git
+  // prueft zuerst den Ordner, und mit '.' war der Test hier gruen und dort rot (28.12.2026).
+  const imOrdner = async (tun: (ordner: string) => Promise<void>) => {
+    const ordner = mkdtempSync(join(tmpdir(), 'cachly-verdrahtung-'));
+    try { await tun(ordner); } finally { rmSync(ordner, { recursive: true, force: true }); }
+  };
+
+  it('ein lokales Werkzeug wartet nicht auf den Port, sondern bekommt einen klaren Satz', () => imOrdner(async (repo) => {
+    execFileSync('git', ['init', '-q', repo]);
     const start = Date.now();
-    await expect(callToolHandler({ params: { name: 'brain_from_git', arguments: { instance_id: INST, repo_path: '.' } } }))
+    await expect(callToolHandler({ params: { name: 'brain_from_git', arguments: { instance_id: INST, repo_path: repo } } }))
       .rejects.toThrow(/direct connection|Brain port blocked/);
     expect(Date.now() - start).toBeLessThan(5_000);
-  });
+  }));
+
+  it('liegt es am Ordner, steht das da und nicht der gesperrte Port', () => imOrdner(async (keinRepo) => {
+    const res = await callToolHandler({ params: { name: 'brain_from_git', arguments: { instance_id: INST, repo_path: keinRepo } } });
+    expect(res.content[0].text).toContain(`Not a git repository: \`${keinRepo}\``);
+    expect(aufrufe.some((a) => a.url.endsWith(`/instances/${INST}/connection`))).toBe(false);
+  }));
 });
 
 describe('CACHLY_TRANSPORT=auto: erster Port-Fehler setzt den Riegel', () => {

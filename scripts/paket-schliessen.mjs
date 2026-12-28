@@ -40,8 +40,8 @@
  * Aufruf: node scripts/paket-schliessen.mjs   (laeuft im build nach tsc)
  */
 
-import { readdirSync, statSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { copyFileSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { dirname, join, extname } from 'node:path';
 import { transform } from 'esbuild';
 
 const DIST = 'dist';
@@ -94,6 +94,14 @@ for (const pfad of dateien) {
   writeFileSync(pfad, ohneDoppel, 'utf8');
   nachher += ohneDoppel.length;
   verkleinert++;
+}
+
+// Daten, die ein Befehl zur Laufzeit neben seinem Code liest. tsc nimmt nur Quelltext mit: `bench` brach bis 0.14.85
+// in jedem installierten Paket mit ENOENT ab. Jede Datei steht auch in `files` (paket-vollstaendig.test.ts).
+const BEILAGEN = ['src/bench/external/sample-corpus.json'];
+for (const datei of BEILAGEN) {
+  mkdirSync(join(DIST, dirname(datei)), { recursive: true });
+  copyFileSync(datei, join(DIST, datei));
 }
 
 const kb = (n) => `${(n / 1024).toFixed(0)} kB`;
