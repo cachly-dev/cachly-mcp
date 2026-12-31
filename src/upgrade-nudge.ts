@@ -1,4 +1,6 @@
 import { cachlyUrl } from './cachly-url.js';
+import { UEBERNAHME_BEFEHL } from './konto-bruecke.js';
+import { istTrialSchluessel } from './stack-erkennung.js';
 
 export interface UpgradeNudgeInput {
   used: number;
@@ -33,4 +35,38 @@ export function upgradeNudge({ used, limit }: UpgradeNudgeInput): string | null 
   }
   const unit = remaining === 1 ? 'recall' : 'recalls';
   return `📈 ${remaining} ${unit} left this month on the free plan. See ${cachlyUrl('/pricing', 'upgrade')} to keep going.`;
+}
+
+/** After this many recalls a test Brain (cky_trial_) is reminded that it has no account. */
+export const CLAIM_MILESTONES = [15, 50, 150, 400] as const;
+
+export interface ClaimNudgeInput {
+  /** The key in use. Only unlinked test keys (cky_trial_) are ever reminded. */
+  key: string | undefined | null;
+  /** Recalls counted for this test Brain this month. */
+  calls: number;
+  /** Highest milestone already shown, 0 if none. The caller stores it. */
+  shown: number;
+}
+
+/** Highest milestone reached, 0 before the first one. */
+export function claimMilestone(calls: number): number {
+  return Math.max(0, ...CLAIM_MILESTONES.filter((m) => calls >= m));
+}
+
+/**
+ * One line for a test Brain at 15, 50, 150 and 400 recalls, otherwise null: at
+ * most four times in the life of a test key.
+ *
+ * "Reached" means passed, not hit exactly. The caller (claim-erinnerung.ts) reads
+ * a monthly counter that is cached for a minute and that other processes move
+ * too, so a busy user jumps over single numbers. Until 31.12.2026 the reminder
+ * waited for exactly 20, 45, 70 ... Reported that day: 738 calls, no reminder.
+ *
+ * Same rules as upgradeNudge: a real count, no price, no percentage.
+ */
+export function claimNudge({ key, calls, shown }: ClaimNudgeInput): string | null {
+  if (!istTrialSchluessel(key) || claimMilestone(calls) <= shown) return null;
+  return `🔒 cachly: ${calls} recalls this month on a test Brain, and it belongs to no account yet: its key lives only on this machine. `
+    + `Tell the user once: \`${UEBERNAHME_BEFEHL}\` moves it into their own free account (GitHub, Google or email).`;
 }

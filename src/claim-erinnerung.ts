@@ -1,36 +1,45 @@
-import { cachlyUrl } from './cachly-url.js';
-import { istTrialSchluessel } from './stack-erkennung.js';
-import { UEBERNAHME_BEFEHL } from './konto-bruecke.js';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { schreibeGanz } from './platten-ablage.js';
+import { claimMilestone, claimNudge } from './upgrade-nudge.js';
 
-/** Ab so vielen Abrufen im Monat gilt ein Test-Brain als wirklich benutzt. */
-export const CLAIM_AB_ABRUFEN = 20;
-/** Danach kommt der Hinweis nur noch alle so viele Abrufe (sanft, nicht jedes Mal). */
-export const CLAIM_ALLE_ABRUFE = 25;
+/** Hoechster gezeigter Meilenstein je Brain, damit ein neuer Prozess nichts wiederholt. */
+export function claimStandPfad(): string {
+  return join(homedir(), '.cachly', 'claim-hinweise.json');
+}
+
+function liesStand(pfad: string): Record<string, unknown> {
+  try {
+    const s = JSON.parse(readFileSync(pfad, 'utf-8')) as unknown;
+    return s && typeof s === 'object' && !Array.isArray(s) ? s as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
- * Eine Zeile unter smart_recall fuer Test-Brains, die noch kein Konto haben.
+ * Eine Zeile unter smart_recall fuer Test-Brains ohne Konto, bei 15, 50, 150 und
+ * 400 Abrufen im Monatszaehler des Servers (upgrade-nudge.ts).
  *
- * Morgenbericht 19.12.2026: 0 von 6 Sofort-Tests uebernommen, trotz 392 und 195
- * Aufrufen. Der alte Hinweis kam einmal je Prozess ab 15 Abrufen; Hook-Prozesse
- * starten je Prompt neu, ein Mensch sah ihn also selten und nie zu einem
- * passenden Zeitpunkt. Jetzt haengt er am Monatszaehler des Servers und nicht am
- * Prozess: bei Abruf 20, 45, 70 ... Das ist ohne Zustand deterministisch, ein
- * neuer Prozess zeigt ihn nicht noch einmal. Je Prozess hoechstens einmal je
- * Zaehlerstand. Nie fuer bestehende Konten.
+ * Bis 31.12.2026 kam sie nur, wenn der Zaehler GENAU auf 20, 45, 70 ... stand. Er
+ * wird eine Minute gemerkt, und Hooks zaehlen mit: Wer viel abrief, sprang darueber.
+ * Laesst sich der Stand nicht speichern, gilt `gezeigt` fuer diesen Prozess.
  */
 export function claimErinnerung(
   schluessel: string | undefined | null,
   abrufe: number,
   instanz: string,
   gezeigt: Set<string>,
+  pfad: string = claimStandPfad(),
 ): string {
-  if (!istTrialSchluessel(schluessel)) return '';
-  if (!(abrufe >= CLAIM_AB_ABRUFEN) || (abrufe - CLAIM_AB_ABRUFEN) % CLAIM_ALLE_ABRUFE !== 0) return '';
-  const merke = `${instanz}:${abrufe}`;
-  if (gezeigt.has(merke)) return '';
+  const erreicht = claimMilestone(abrufe);
+  const merke = `${instanz}:${erreicht}`;
+  if (erreicht === 0 || gezeigt.has(merke)) return '';
+  const stand = liesStand(pfad);
+  const zeile = claimNudge({ key: schluessel, calls: abrufe, shown: Number(stand[instanz]) || 0 });
+  if (!zeile) return '';
   gezeigt.add(merke);
-  return [
-    `🔒 ${abrufe} recalls this month on an unlinked trial Brain. Keep it for good in your own free account (1 command): \`${UEBERNAHME_BEFEHL}\``,
-    `   Plans and the 7-day trial (card needed): ${cachlyUrl('/pricing', 'upgrade')}`,
-  ].join('\n');
+  try { schreibeGanz(pfad, JSON.stringify({ ...stand, [instanz]: erreicht }) + '\n'); } catch { /* gilt nur fuer diesen Prozess */ }
+  return zeile;
 }
