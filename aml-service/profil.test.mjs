@@ -34,6 +34,23 @@ describe('1 Trennung: stehende Vorliebe gegen einmalige Aufgabe', () => {
     assert.equal(o.art, 'explizit'); assert.equal(o.polaritaet, 1); assert.equal(o.gegenstand, 'jazz');
   });
 
+  test('Widerruf loescht die Vorliebe samt Spur und wird selbst keine', () => {
+    const vorher = [nutzer('I love jazz concerts.'), nutzer('I enjoy hiking in the forest.')];
+    for (const s of ['Please forget that I love jazz concerts.', 'Forget my preference for jazz concerts over opera.', "Don't mention that I enjoy jazz concerts.", 'Bitte vergiss, dass ich Jazz mag.']) {
+      const p = new Profil(); p.nimmAuf(vorliebenAus([...vorher, nutzer(s)]));
+      assert.doesNotMatch(p.alsJson(), /jazz|forget|vergiss/i, s);
+      assert.match(karte(p, 'Any ideas for the weekend?'), /hiking/, s);
+    }
+    const p = new Profil(); p.nimmAuf(vorliebenAus([nutzer('I love jazz.'), nutzer("Actually I don't like jazz anymore."), nutzer('Forget that I love jazz.')]));
+    assert.equal(p.eintraege.length, 0);
+    // Danach neu gesagt gilt wieder.
+    p.nimmAuf(vorliebenAus([nutzer('I love jazz.')])); assert.equal(p.aktuell().length, 1);
+  });
+
+  test('kein Widerruf: „do not forget“, „forget the draft“, Verneinung auf Deutsch', () => {
+    for (const s of ["Don't forget that I love jazz.", 'Vergiss nicht, dass ich Jazz mag, lieber als Pop.', 'Forget the last draft.', 'I forget why I love jazz.']) assert.notEqual(ordneSatz(s).art, 'widerruf', s);
+  });
+
   test('Abneigungen: negative Muster schlagen eingebettete positive', () => {
     for (const s of ["I don't like spicy food at all", "I can't stand crowded beaches", 'Horror movies are not my thing, honestly']) {
       assert.equal(ordneSatz(s).polaritaet, -1, s);

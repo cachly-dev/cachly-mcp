@@ -17,6 +17,7 @@
 //  2. REVISION. Jeder Eintrag hat einen Gegenstand (erstes Inhaltswort, Stamm). Eine spaetere Aussage mit
 //     gegenteiliger Polaritaet zum selben Gegenstand ueberholt die fruehere; die Karte zeigt dann nur die
 //     neue, mit dem Vermerk, was vorher galt.
+//     Ein Widerruf („Please forget that I love jazz“) loescht die passenden Eintraege und wird selbst keiner.
 //  3. EINSPEISUNG beim Lesen, NUR bei Persona-/Empfehlungsfragen (ohne Weiche eingespeist wuerde auch jede Erinnerungsfrage eine Karte bekommen).
 //     Die Karte nennt die passenden Vorlieben woertlich (Bereich + Wortueberlappung + Art), Korrekturen
 //     zuerst, und sagt dem Leser ausdruecklich, dass sie Annahmen ueber Herkunft, Alter, Beruf oder
@@ -151,6 +152,12 @@ function findeMuster(low, liste) {
   return best;
 }
 
+// Widerruf: „Please forget that I love jazz“, „Forget my preference for black coffee“, „vergiss, dass ich …“. Muss vor allem anderen
+// stehen: „I love“ darin ist ein Muster fuer eine Vorliebe, und die Karte zeigte bis zum 30.12.2026 genau das als „likes“.
+// Verlangt danach „I“ oder „my“ („Forget the last draft“ ist kein Widerruf), „don't forget“ ist das Gegenteil.
+const WIDERRUF = /^(?:(?:ok|okay|hey|hi|and|also|actually|now|just|please|can you|could you|bitte|kannst du|und|auch)[\s,]+)*(?:(?:forget|erase|delete|(?:don't|do not) (?:remember|mention)|stop (?:remembering|mentioning))\b(?=.*(?:^|[^\p{L}])(?:i|i'm|i've|my)(?=$|[^\p{L}]))|vergiss\b(?!\s+(?:nicht|nie))(?=.*(?:^|[^\p{L}])(?:ich|mein\p{L}*)(?=$|[^\p{L}])))(.*)$/u;
+const WIDERRUF_FUELL = new Set(['forget', 'preference', 'preferences', 'fact', 'mentioned', 'told', 'said', 'remember', 'mention', 'please', 'favor', 'favors', 'dass', 'mein', 'meine'].map((w) => stamm(w)));
+
 /** Gegenstand: erstes Inhaltswort hinter dem Muster (sonst des Satzes), als Stamm. */
 function gegenstandAus(rest) {
   const w = inhaltsWoerter(rest.split(/[,:;(—–]/)[0]).find((x) => !['because', 'since', 'while', 'although', 'when'].includes(x));
@@ -164,6 +171,8 @@ function gegenstandAus(rest) {
  */
 export function ordneSatz(satz, { ersterSatz = false } = {}) {
   const low = kleine(satz).trim();
+  const fort = WIDERRUF.exec(low);
+  if (fort) return { art: 'widerruf', staemme: [...new Set(inhaltsWoerter(fort[1]).map(stamm))].filter((w) => !WIDERRUF_FUELL.has(w)) };
   const neg = findeMuster(low, NEGATIV);
   const pos = findeMuster(low, POSITIV);
   const korr = KORREKTUR.some((re) => re.test(low));
@@ -239,6 +248,7 @@ export function vorliebenAus(messages, { quelleBasis = 0 } = {}) {
     const zeit = m.timestamp ?? m.chat_time ?? null;
     saetze(inhaltVon(m.content)).forEach((s, j) => {
       const o = ordneSatz(s, { ersterSatz: j === 0 });
+      if (o.art === 'widerruf') { if (o.staemme.length) aus.push({ art: 'widerruf', staemme: o.staemme, quelle: quelleBasis + i, zeit }); return; }
       if (!STEHEND.includes(o.art)) return;
       const satz = kuerze(s);
       // Paarform („Y over X“): zwei Eintraege aus einem Satz, beide mit `paar`, damit die Karte „prefers“ schreibt.
@@ -275,6 +285,7 @@ export class Profil {
   nimmAuf(neu) {
     let n = 0;
     for (const e of neu) {
+      if (e.art === 'widerruf') { this.vergiss(e.staemme); continue; }
       if (this.eintraege.some((x) => x.satz === e.satz && x.gegenstand === e.gegenstand && x.polaritaet === e.polaritaet)) continue;
       const eintrag = { ...e, nr: ++this.nr };
       for (const alt of this.eintraege) {
@@ -291,6 +302,17 @@ export class Profil {
       this.eintraege = this.eintraege.filter((e) => !wegNr.has(e.nr));
     }
     return n;
+  }
+
+  /**
+   * Widerruf: geloescht statt ueberholt, auch die Spur im Nachfolger. Gemeint ist ein Eintrag, dessen Gegenstand der Widerruf nennt oder der
+   * mindestens zwei seiner Inhaltswoerter teilt (bei einem Widerruf mit nur einem Wort: dieses). Im Zweifel faellt einer zu viel weg.
+   */
+  vergiss(staemme) {
+    const weg = new Set(staemme);
+    const trifft = (satz) => new Set(inhaltsWoerter(satz).map(stamm).filter((w) => weg.has(w))).size >= Math.min(2, weg.size);
+    this.eintraege = this.eintraege.filter((e) => !weg.has(e.gegenstand) && !trifft(e.satz));
+    for (const e of this.eintraege) if (e.frueher && trifft(e.frueher.satz)) delete e.frueher;
   }
 
   /** Gueltige (nicht ueberholte) Eintraege. */
