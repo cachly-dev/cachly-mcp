@@ -2,7 +2,8 @@
  * Die Quittung im Chat: eine Zeile, die der Mensch sieht, wenn Cachly gerade
  * Wissen aus dem Brain geholt hat.
  *
- *   ✓ Cachly Memory (2026-12-03 · docker:layer-cache +2)
+ *   ✓ Cachly Memory (2026-12-03 · docker:layer-cache +2)          in der Antwort von smart_recall
+ *   [Cachly | 41 ms] 2 lessons loaded · 1 dead end caught (docker:layer-cache)     im Editor, je Prompt
  *
  * ── Warum es sie gibt (21.12.2026) ──────────────────────────────────────────
  *
@@ -21,6 +22,17 @@
  *   - Das Thema kommt aus dem Brain, und dort schreiben auch andere. Darum
  *     wird es entschaerft (keine Steuer- und Unsichtbar-Zeichen, keine
  *     Etiketten) und auf eine Zeile gekuerzt.
+ *   - CACHLY_RECEIPT=0 schaltet sie ab. Im Kompakt-Modus (CACHLY_RECALL_COMPACT=1,
+ *     Bench) kommt sie nie.
+ *
+ * ── Die Beleg-Zeile (31.12.2026) ────────────────────────────────────────────
+ *
+ * "✓ Cachly Memory" sagt, DASS etwas kam, nicht was es wert ist. Mit einer
+ * Messung (QuittungsMessung) nennt die Zeile drei Zahlen, und jede ist gemessen
+ * oder gezaehlt: wie lange der Abruf dauerte, wie viele Lektionen geladen sind
+ * und wie viele davon einen festgehaltenen Fehlschlag tragen (istSackgasse). Eine
+ * Sackgasse, die keine ist, steht nicht da; eine Dauer, die keine ist, auch nicht.
+ * In Klammern steht das Thema der Sackgasse, sonst das der besten Lektion.
  */
 
 import type { Anker } from './anker.js';
@@ -28,16 +40,25 @@ import { entschaerfe } from './einblendung-rahmen.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 import { regelRang, type KritischeLektion } from './kritische-regeln.js';
 import { summe, zaehlung } from './projekt-bereich.js';
+import { abgeschaltet } from './schalter.js';
+import { anzahl, dauerText, istDeutsch, istSackgasse, sackgassenText, type GeladeneLektion } from './status-cache.js';
 
 export const QUITTUNG_MARKE = '✓ Cachly Memory';
 
 /** So lang darf das Thema in der Quittung werden. */
 export const QUITTUNG_THEMA_MAX = 60;
 
-export interface QuittungsLektion {
-  topic?: unknown;
+export interface QuittungsLektion extends GeladeneLektion {
   ts?: unknown;
   verified_at?: unknown;
+}
+
+/** Was beim Abruf gemessen wurde. */
+export interface QuittungsMessung {
+  /** Dauer des Abrufs in Millisekunden. */
+  ms: number;
+  /** Vorgabe: die Sprache des Rechners (istDeutsch). */
+  deutsch?: boolean;
 }
 
 /** JJJJ-MM-TT aus einem ISO-Zeitstempel, oder '' (kein Datum erfinden). */
@@ -52,7 +73,15 @@ export function quittungsDatum(wert: unknown): string {
   return tag.toISOString().slice(0, 10);
 }
 
-/** Das Thema fuer die Anzeige: eine Zeile, entschaerft, hoechstens QUITTUNG_THEMA_MAX Zeichen. */
+// Farb- und Cursor-Befehle des Terminals, ganz: `entschaerfe` nimmt nur das ESC und liesse `[31m` stehen.
+// eslint-disable-next-line no-control-regex
+const ANSI = /(?:\x1b\[|\x9b)[\d;?]*[a-z]/gi;
+const ohneAnsi = (wert: unknown): string => (typeof wert === 'string' ? wert.replace(ANSI, '') : '');
+
+/**
+ * Das Thema fuer die Anzeige: eine Zeile, entschaerft, hoechstens QUITTUNG_THEMA_MAX Zeichen. Diese Funktion, die
+ * Laenge und `mehrzahl` stehen wortgleich in sdk/vscode/src/lib/quittung.ts; der Test dort wird rot, wenn sie abweichen.
+ */
 export function quittungsThema(wert: unknown): string {
   if (typeof wert !== 'string') return '';
   const rein = entschaerfe(wert).replace(/\s+/g, ' ').replace(/[()]/g, '').trim();
@@ -61,14 +90,28 @@ export function quittungsThema(wert: unknown): string {
 }
 
 /**
+ * Fremder Text in einer Zeile, mit Klammern: ein Pfad wie `app/(shop)/page.tsx` bleibt ganz. Ist er laenger als
+ * 120 Zeichen, bleibt das Ende stehen, dort steht der Dateiname.
+ */
+export const eineZeile = (wert: unknown): string => entschaerfe(ohneAnsi(wert)).replace(/\s+/g, ' ').trim().slice(-120);
+
+/**
  * Die Quittung fuer die gezeigten Lektionen (beste zuerst) oder '' bei keiner.
  * Eine Lektion ohne brauchbares Thema bekommt keine Quittung: "(2026-12-03 · )" sagte nichts.
+ * Mit `messung` die Beleg-Zeile, ohne sie die Zeile wie seit 21.12.2026.
  */
-export function quittungsZeile(lektionen: ReadonlyArray<QuittungsLektion>): string {
-  if (!lektionen.length) return '';
+export function quittungsZeile(lektionen: ReadonlyArray<QuittungsLektion>, messung?: QuittungsMessung): string {
   const beste = lektionen[0];
-  const thema = quittungsThema(beste.topic);
-  if (!thema) return '';
+  const thema = quittungsThema(ohneAnsi(beste?.topic));
+  if (!thema || abgeschaltet('CACHLY_RECEIPT') || process.env.CACHLY_RECALL_COMPACT === '1') return '';
+  if (messung) {
+    const de = messung.deutsch ?? istDeutsch();
+    const sackgassen = lektionen.filter(istSackgasse);
+    const dauer = dauerText(messung.ms);
+    const geladen = de ? anzahl(lektionen.length, 'Lektion', 'en', ' geladen') : anzahl(lektionen.length, 'lesson', 's', ' loaded');
+    const abgefangen = sackgassenText(sackgassen.length, de);
+    return `[Cachly${dauer && ` | ${dauer}`}] ${geladen}${abgefangen && ` · ${abgefangen}`} (${quittungsThema(ohneAnsi(sackgassen[0]?.topic)) || thema})`;
+  }
   const datum = quittungsDatum(beste.verified_at) || quittungsDatum(beste.ts);
   const mehr = lektionen.length > 1 ? ` +${lektionen.length - 1}` : '';
   return `${QUITTUNG_MARKE} (${datum ? `${datum} · ` : ''}${thema}${mehr})`;

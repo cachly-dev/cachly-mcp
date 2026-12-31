@@ -29,16 +29,29 @@
 // und rechnet die Zweitvektoren (vec2), die die API nicht schreibt.
 // Scheitert der Nebenlauf, hinterlaesst er den gewoehnlichen Auftrag. Dann
 // importiert der Server wie bisher.
+//
+// Vorschau (31.12.2026): Von alldem sah der Mensch nichts. Wer cachly gerade
+// eingerichtet hat, soll in der ersten Minute sehen, dass sein Brain schon etwas
+// weiss. Der Nebenlauf legt darum die neuesten Fixes aus der Git-Geschichte nach
+// ~/.cachly/startwissen-vorschau-<hash>.json, und der naechste Hook zeigt sie
+// EINMAL (nimmVorschau, ambient-hook.ts). Jede Zeile ist ein echter Commit; gibt es
+// keinen Fix mit einer Datei, gibt es keine Vorschau.
 
-import { resolve } from 'node:path';
+import { readFileSync, rmSync, unlinkSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { STARTER_CORPUS } from './starter-corpus.js';
 import { gitLesen } from './git-ohne-shell.js';
 import { gitLogArgumente, leseCommits, lektionenJeThema, type GitCommit } from './git-lektionen.js';
 import { STARTWISSEN_COMMITS, ausschlussGrund, echteGitWurzel, startvorratErlaubt } from './startwissen.js';
 import { startwissenEingeschaltet, type HookImport } from './konto-anlegen.js';
-import { holeBestand, schreibeVorabBestand, type EinblendConfig } from './einblendung.js';
+import { frageExport, holeBestand, schreibeVorabBestand, type EinblendConfig } from './einblendung.js';
 import type { EinblendLektion } from './einblendung-kern.js';
 import { meldeKopf } from './melde-weg.js';
+import { kurzHash } from './bestand-datei.js';
+import { schreibeGanz } from './platten-ablage.js';
+import { eineZeile } from './quittung.js';
+import { abgeschaltet } from './schalter.js';
+import { anzahl, istDeutsch } from './status-cache.js';
 
 /** Unterbefehl des Hook-Buendels fuer den Nebenlauf. */
 export const STARTWISSEN_IMPORT = 'startwissen-import';
@@ -75,6 +88,8 @@ export type HookImportErgebnis =
 
 export interface HookImportUmfeld {
   cfg: EinblendConfig;
+  /** Home des Nutzers: dort liegt die Vorschau. Ohne ihn gibt es keine. */
+  heim?: string;
   /** Projektordner der Sitzung (CLAUDE_PROJECT_DIR). */
   projekt: string;
   env: Record<string, string | undefined>;
@@ -90,36 +105,15 @@ export interface HookImportUmfeld {
 
 const schlafe = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Je Thema eine Lernanfrage aus den Commits, die neueste zuerst. */
+/** Je Thema eine Lernanfrage aus den Commits, die neueste zuerst. `category` kennt die API nicht. */
 export function gitAnfragen(commits: readonly GitCommit[]): Lernanfrage[] {
-  return lektionenJeThema(commits).map((l) => ({
-    topic: l.topic,
-    outcome: l.outcome,
-    what_worked: l.what_worked,
-    what_failed: l.what_failed,
-    context: l.context,
-    severity: l.severity,
-    tags: l.tags,
-    commands: l.commands,
-    file_paths: l.file_paths,
-    source: 'brain_from_git',
-    ...(l.author ? { author: l.author } : {}),
-  }));
+  return lektionenJeThema(commits).map(({ category: _art, ...l }) => ({ ...l, source: 'brain_from_git' }));
 }
 
-/** Der Startvorrat als Lernanfragen (dieselben Lektionen wie brain_seed_starter). */
+/** Der Startvorrat als Lernanfragen (dieselben Lektionen wie brain_seed_starter). Das Vertrauen setzt die API. */
 export function startvorratAnfragen(): Lernanfrage[] {
-  return STARTER_CORPUS.map((l) => ({
-    topic: l.topic,
-    outcome: l.outcome,
-    what_worked: l.what_worked,
-    what_failed: l.what_failed,
-    context: l.ctx,
-    tags: l.tags,
-    commands: [],
-    file_paths: [],
-    source: 'starter',
-  }));
+  return STARTER_CORPUS.map(({ ctx, confidence: _vertrauen, ...l }) => (
+    { ...l, context: ctx, commands: [], file_paths: [], source: 'starter' }));
 }
 
 export function standardGitLog(wurzel: string): string {
@@ -145,27 +139,68 @@ export function alsBestand(anfragen: readonly Lernanfrage[], jetzt: Date = new D
   }));
 }
 
+/** So viele Fixes nennt die Vorschau. */
+export const VORSCHAU_FIXES = 3;
+
+interface Vorschau {
+  /** So viele Lektionen kamen aus der Git-Geschichte. */
+  lektionen: number;
+  fixes: Array<{ datum: string; thema: string; datei: string }>;
+}
+
+export const vorschauPfad = (heim: string, instanceId: string): string =>
+  join(heim, '.cachly', `startwissen-vorschau-${kurzHash(instanceId)}.json`);
+
+/** Legt die neuesten Fixes ab, je Thema einen, mit Datum und Datei. Wirft nie: am Import haengt sie nicht. */
+function schreibeVorschau(pfad: string, anfragen: readonly Lernanfrage[]): void {
+  const fixes = anfragen.filter((a) => a.topic.startsWith('fix:') && a.file_paths[0]).slice(0, VORSCHAU_FIXES)
+    // Der Kontext einer Git-Lektion endet mit dem Tag des Commits (git-lektionen.ts commitAlsLektion).
+    .map((a) => ({ datum: a.context.slice(-10), thema: a.topic, datei: a.file_paths[0]! }));
+  try {
+    if (fixes.length) schreibeGanz(pfad, JSON.stringify({ lektionen: anfragen.length, fixes } satisfies Vorschau));
+  } catch { /* nur eine Anzeige */ }
+}
+
+/**
+ * Die Vorschau als Text fuer den Menschen, genau einmal: wer die Datei loescht, zeigt sie; ein zweiter Hook
+ * scheitert daran und schweigt. '' = keine da oder abgeschaltet (CACHLY_RECEIPT=0). Wirft nie.
+ */
+export function nimmVorschau(
+  heim: string, instanceId: string, env: Record<string, string | undefined> = process.env, deutsch?: boolean,
+): string {
+  try {
+    const pfad = vorschauPfad(heim, instanceId);
+    const { lektionen, fixes } = JSON.parse(readFileSync(pfad, 'utf8')) as Vorschau;
+    unlinkSync(pfad);
+    if (abgeschaltet('CACHLY_RECEIPT', env)) return '';
+    const kopf = deutsch ?? istDeutsch()
+      ? anzahl(lektionen, 'Lektion', 'en', ' aus deiner Git-Historie gelernt. Letzte Fixes:')
+      : anzahl(lektionen, 'lesson', 's', ' learned from your git history. Latest fixes:');
+    return [`[Cachly] ${kopf}`, ...fixes.map(({ datum, thema, datei }) => `  ${[datum, thema, datei].map(eineZeile).join(' · ')}`)].join('\n');
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Wartet, bis die Instanz laeuft, und sieht nach, ob sie leer ist. Eine
  * startende Instanz antwortet auf /export mit 200, leerer Liste und `note`
  * (export_handler.go) — das zaehlt als "noch nicht bereit", nicht als leer.
  */
 async function bereitUndLeer(u: HookImportUmfeld): Promise<'leer' | 'hat-lektionen' | 'nicht-bereit'> {
-  const holen = u.fetchFn ?? fetch;
   const jetzt = u.jetzt ?? Date.now;
   const schlafen = u.schlafen ?? schlafe;
   const ende = jetzt() + (u.bereitFristMs ?? BEREIT_FRIST_MS);
   for (;;) {
     try {
-      const res = await holen(`${u.cfg.apiUrl}/api/v1/instances/${u.cfg.instanceId}/export`, {
-        headers: { Authorization: `Bearer ${u.cfg.jwt}` },
-        signal: AbortSignal.timeout(LERN_FRIST_MS),
-      });
+      const res = await frageExport(u.cfg, LERN_FRIST_MS, u.fetchFn);
       if (res.status === 401 || res.status === 403) return 'nicht-bereit';
       if (res.ok) {
         const j = await res.json() as { lessons?: unknown; note?: unknown };
-        if (Array.isArray(j?.lessons) && j.lessons.length > 0) return 'hat-lektionen';
-        if (Array.isArray(j?.lessons) && !j.note) return 'leer';
+        if (Array.isArray(j?.lessons)) {
+          if (j.lessons.length > 0) return 'hat-lektionen';
+          if (!j.note) return 'leer';
+        }
       }
     } catch { /* Netz oder Frist: noch einmal */ }
     if (jetzt() >= ende) return 'nicht-bereit';
@@ -173,9 +208,20 @@ async function bereitUndLeer(u: HookImportUmfeld): Promise<'leer' | 'hat-lektion
   }
 }
 
+/** Eine Lektion an die API: POST /learn. `kopf`: weitere Kopfzeilen, etwa das Projekt. */
+export function sendeLektion(
+  cfg: EinblendConfig, lektion: object, fristMs: number, holen: typeof fetch = fetch, kopf: Record<string, string> = {},
+): Promise<Response> {
+  return holen(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/learn`, {
+    method: 'POST',
+    headers: { ...meldeKopf(cfg.jwt), ...kopf },
+    body: JSON.stringify(lektion),
+    signal: AbortSignal.timeout(fristMs),
+  });
+}
+
 /** Schickt die Anfragen, hoechstens LERN_PARALLEL zugleich. Gibt zurueck, wie viele die API angenommen hat. */
 export async function sende(u: HookImportUmfeld, anfragen: readonly Lernanfrage[]): Promise<number> {
-  const holen = u.fetchFn ?? fetch;
   const schlafen = u.schlafen ?? schlafe;
   let naechste = 0;
   let angenommen = 0;
@@ -184,12 +230,7 @@ export async function sende(u: HookImportUmfeld, anfragen: readonly Lernanfrage[
       const anfrage = anfragen[naechste++]!;
       for (let versuch = 1; versuch <= LERN_VERSUCHE; versuch++) {
         try {
-          const res = await holen(`${u.cfg.apiUrl}/api/v1/instances/${u.cfg.instanceId}/learn`, {
-            method: 'POST',
-            headers: meldeKopf(u.cfg.jwt),
-            body: JSON.stringify(anfrage),
-            signal: AbortSignal.timeout(LERN_FRIST_MS),
-          });
+          const res = await sendeLektion(u.cfg, anfrage, LERN_FRIST_MS, u.fetchFn);
           if (res.ok) { angenommen++; break; }
           // 400 und Co.: ein neuer Versuch aendert nichts.
           if (res.status !== 409 && res.status !== 429 && res.status < 500) break;
@@ -233,20 +274,23 @@ export async function importiereStartwissen(u: HookImportUmfeld): Promise<HookIm
     // Die Instanz startet noch (live gemessen: erster Block erst ab 11 s). Die
     // Lektionen liegen aber schon hier: auf die Platte damit, der naechste
     // Prompt liest sie dort (einblendung.ts schreibeVorabBestand).
-    schreibeVorabBestand(u.cfg.instanceId, alsBestand(anfragen));
+    const ersterBestand = schreibeVorabBestand(u.cfg.instanceId, alsBestand(anfragen));
+    // Die Vorschau nur dazu: sonst kaeme sie nach jedem erneuten Import.
+    const vorschau = ersterBestand && u.heim ? vorschauPfad(u.heim, u.cfg.instanceId) : '';
+    if (vorschau) schreibeVorschau(vorschau, anfragen);
 
     const stand = await bereitUndLeer(u);
+    // Das Brain war nicht leer, der Server antwortete nur nicht: Es hat hier nichts aus Git gelernt.
+    if (vorschau && stand === 'hat-lektionen') rmSync(vorschau, { force: true });
+    const gesendet = stand === 'leer' ? await sende(u, anfragen) : 0;
     // Hat das Brain schon Lektionen, gilt sein Stand, nicht der vorab gebaute.
     // Kam die Instanz nie, bleibt der Vorab-Bestand: der Server importiert
     // dieselben Themen selbst, und nach JUNG_FENSTER_MS endet er ohnehin.
-    if (stand === 'hat-lektionen') await holeBestand(u.cfg, { force: true, vorabSchliessen: true, fetchFn: u.fetchFn });
-    if (stand !== 'leer') return { art: stand };
-    const gesendet = await sende(u, anfragen);
-    // Der Bestand auf der Platte zeigt danach die neuen Lektionen, und der
+    // Nach dem Senden zeigt der Bestand auf der Platte die neuen Lektionen, und der
     // Vorab-Bestand endet: Bis hierher ergaenzte er jeden halben Stand, den ein
     // Prompt mitten im Import holte (einblendung.ts schreibeBestand).
-    if (gesendet > 0) await holeBestand(u.cfg, { force: true, vorabSchliessen: true, fetchFn: u.fetchFn });
-    return { art, lektionen: anfragen.length, gesendet };
+    if (gesendet > 0 || stand === 'hat-lektionen') await holeBestand(u.cfg, { force: true, vorabSchliessen: true, fetchFn: u.fetchFn });
+    return stand === 'leer' ? { art, lektionen: anfragen.length, gesendet } : { art: stand };
   } catch (e) {
     return { art: 'fehler', grund: e instanceof Error ? e.message : String(e) };
   }
@@ -257,6 +301,5 @@ export async function importiereStartwissen(u: HookImportUmfeld): Promise<HookIm
  * Auftrag: der Server importiert selbst, wie vor dem 14.10.2026.
  */
 export function hookImportFuerAuftrag(e: HookImportErgebnis): HookImport | undefined {
-  if ((e.art === 'git' || e.art === 'startvorrat') && e.gesendet > 0) return { art: e.art, lektionen: e.gesendet };
-  return undefined;
+  return 'gesendet' in e && e.gesendet > 0 ? { art: e.art, lektionen: e.gesendet } : undefined;
 }

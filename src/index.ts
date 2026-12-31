@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import './farbe.js';
 import './cli-hilfe-vorab.js';
+// `statusline` endet hier, bevor die uebrigen Module laufen: eine Zeile fuer die Statusleiste von Claude Code.
+// Darum kommt der Befehl nie bei klassiereArgument an, das unbekannte Befehle abweist (cli-argumente.ts).
+import './statusline.js';
+import { lektionenInAntwort, merkeStatus } from './status-cache.js';
 import { setzeClientKennung } from './herkunft.js';
 import { jwtExpiryMs, checkJwt, handleApiError, diagnoseAuth, planAuthHeal,
          readClientCredentialsFromEnv, buildClientCredentialsBody, clientCredentialsTokenUrl } from './auth.js';
@@ -1824,6 +1828,17 @@ async function zaehleLieferung(instanceId: string, name: string, antwort: string
 }
 
 /**
+ * Dieselbe Zaehlung fuer die Statuszeile, auf diesem Rechner (status-cache.ts): was ein Abruf geliefert hat und wie
+ * lange er gemessen dauerte. Nur im echten stdio-Betrieb, wie der Start-Import: im HTTP-Betrieb stehen viele Menschen
+ * hinter einem Prozess. Nicht im Kompakt-Modus: eine Messreihe (Bench) ist kein Gebrauch.
+ */
+function zaehleFuerStatuszeile(instanceId: string, name: string, antwort: string, ms: number): void {
+  if (!_startwissenErlaubt || !instanceId || process.env.CACHLY_RECALL_COMPACT === '1') return;
+  const geladen = lektionenInAntwort(name, antwort);
+  if (geladen.length > 0) merkeStatus(heimOrdner(), instanceId, { geladen, ms });
+}
+
+/**
  * Die Browser-Anmeldung (Device Flow), unveraendert aus handleTool()
  * herausgezogen. Laeuft nur, wenn kein Schluessel da ist und der Sofort-Test
  * nicht moeglich war oder nicht gewollt ist (siehe zugang.ts).
@@ -3127,12 +3142,15 @@ const fuehreWerkzeugAus = async (
     const regelText = name === 'session_start' ? '' : await regelnFuerAntwort(sitzungsInstanz);
     // Stufe 2: Hat der Speicher als Mitglied etwas abgewiesen (NOPERM), steht der
     // Satz an der Antwort, auch wenn das Werkzeug den Fehler selbst verschluckt (rolle.ts).
+    const beginn = performance.now();
     const lauf = await imWerkzeugLauf(() => handleTool(name, (args ?? {}) as Record<string, unknown>));
+    const ms = performance.now() - beginn;
     if (sollNachLaufUmleiten({ httpsMoeglich, riegelVorher, riegelNachher: istHttpsFallbackAktiv(sitzungsInstanz) })) {
       return ueberHttps(name, httpsArgs, sitzungsInstanz);
     }
     const text = mitAbweisungsHinweis(lauf.ergebnis, lauf.abgewiesen, lauf.rolle);
     zeitpunkt(`werkzeug ${name}: Antwort fertig`);
+    zaehleFuerStatuszeile(sitzungsInstanz || _defaultInstanceId, name, text, ms);
     if (sitzungsSchritt === 'als-gestartet-merken') starteAutoIndex(sitzungsInstanz);
     // Hat der Hintergrund-Import aus der Git-Geschichte gerade Lektionen
     // angelegt, steht die Zahl EINMAL an dieser Antwort — ausserhalb des
@@ -5185,6 +5203,7 @@ if ((!process.argv[2] && process.stdout.isTTY) || _argumentArt === 'hilfe' || _a
   console.log('  \x1b[1mEvery day:\x1b[0m');
   zeile('status', 'Lessons, recalls and team at a glance');
   zeile('ambient-stats', 'Tokens injected vs saved — the honest net, even when negative');
+  zeile('statusline', 'One line for the Claude Code status bar (--help shows the setting)');
   zeile('doctor', 'Diagnose a broken or missing install');
   zeile('health', 'Check key, API, editor configs and git hook');
   zeile('digest', 'What your Brain learned this week');

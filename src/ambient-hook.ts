@@ -38,8 +38,9 @@ import { tmpdir } from 'node:os';
 import { parseHookPayload, runEinblendung, stopLernanfrage, stopObservation } from './ambient-cli.js';
 import { stopAntwort } from './schreibbeleg.js';
 import { lernRueckfrage, lernRueckfrageOhneProtokoll, merkeSitzungsstart, autoLernenAus, lernaufrufImProtokollEnde, frageIstFrisch, meldeAutoLernen } from './lern-rueckfrage.js';
-import { bestandIstFrisch, bestandPfad, holeBestand, hookAusgabe, NEBENLAUF_ABRUF_MS, starteNebenlauf } from './einblendung.js';
-import { STARTWISSEN_IMPORT, hookImportFuerAuftrag, importiereStartwissen } from './startwissen-hook.js';
+import { bestandIstFrisch, bestandPfad, holeBestand, hookAusgabe, NEBENLAUF_ABRUF_MS, starteNebenlauf, untereinander, type EinblendConfig } from './einblendung.js';
+import { LERN_FRIST_MS, STARTWISSEN_IMPORT, hookImportFuerAuftrag, importiereStartwissen, nimmVorschau, sendeLektion } from './startwissen-hook.js';
+import { merkeStatus } from './status-cache.js';
 import { belohnungMelden } from './lernen.js';
 import { appendLedgerEntry, reportLedgerEntry } from './ambient-ledger.js';
 import {
@@ -74,7 +75,7 @@ import {
   istFremdeLaufzeit,
   type CopilotNutzlast,
 } from './copilot-hook.js';
-import { CODEX_FLAG, CODEX_STOP_ANTWORT, codexEreignis, codexHookAntwort, type CodexNutzlast } from './codex-hook.js';
+import { CODEX_FLAG, codexEreignis, codexHookAntwort, type CodexNutzlast } from './codex-hook.js';
 import { GEMINI_FLAG, geminiEreignis, geminiHookAntwort, type GeminiNutzlast } from './gemini-hook.js';
 import {
   ANTIGRAVITY_FLAG,
@@ -85,7 +86,7 @@ import {
   raeumeAblagen,
   type AntigravityNutzlast,
 } from './antigravity-hook.js';
-import { GROK_FLAG, GROK_LEER, grokHookAntwort, type GrokNutzlast } from './grok-hook.js';
+import { GROK_FLAG, grokHookAntwort } from './grok-hook.js';
 import { vorCompactSichern } from './vor-compact.js';
 import { ANKER_ALLE_EINGABEN, baueAnker, type Anker } from './anker.js';
 import { hookOrt, leseZettel, nimmEingabe, nimmProtokoll, raeumeZettel, schreibeZettel } from './merkzettel.js';
@@ -95,7 +96,6 @@ import { WACHE_ABRUF_MS, bashWache } from './bash-wache.js';
 import { selbstbewertungOrdner, selbstbewertungEinstellungen, selbstbewertungVerarbeite } from './selbstbewertung.js';
 import { guardrailHook } from './plugins/guardrails/hook.js';
 import { holeWissensVorrat, raeumeWissensVorraete } from './wissenssuche.js';
-import { meldeKopf } from './melde-weg.js';
 
 export const STANDARD_API_URL = 'https://api.cachly.dev';
 
@@ -176,21 +176,36 @@ async function cursorLauf(a: HookAufruf, payload: CursorNutzlast | null): Promis
   });
 }
 
+/** Was jeder Editor-Lauf bekommt. Er liest daraus, was er kennt: `ablageOrdner` nur Copilot, `env` nur Grok. */
+interface EditorAufruf {
+  payload: never;
+  args: string[];
+  claudeLauf: (raw: string, claudeEreignis: string) => Promise<string>;
+  ablageOrdner?: string;
+  env: Record<string, string | undefined>;
+}
+
 /**
- * Die Laeufe der Editoren mit eigenem Hook-Format (`--copilot`, `--codex`,
- * `--gemini`, `--grok`). Jeder bildet nur Eingabe und Antwort ab und rechnet ueber
- * `hookAntwort` mit einer Claude-Nutzlast. null = kein solcher Lauf.
+ * Die Laeufe der Editoren mit eigenem Hook-Format, nach Schalter. Jeder bildet nur Eingabe
+ * und Antwort ab und rechnet ueber `hookAntwort` mit einer Claude-Nutzlast.
  */
-function editorLauf(a: HookAufruf, payload: unknown): Promise<string> | null {
-  const claudeLauf = (raw: string, claudeEreignis: string) => hookAntwort({ ...a, raw, args: [claudeEreignis] });
-  if (a.args.includes(COPILOT_FLAG)) {
-    return copilotHookAntwort({ payload: payload as CopilotNutzlast | null, args: a.args, claudeLauf, ablageOrdner: a.copilotAblage });
-  }
-  if (a.args.includes(CODEX_FLAG)) return codexHookAntwort({ payload: payload as CodexNutzlast | null, args: a.args, claudeLauf });
-  if (a.args.includes(GEMINI_FLAG)) return geminiHookAntwort({ payload: payload as GeminiNutzlast | null, args: a.args, claudeLauf });
-  if (a.args.includes(ANTIGRAVITY_FLAG)) return antigravityHookAntwort({ payload: payload as AntigravityNutzlast | null, args: a.args, claudeLauf });
-  if (a.args.includes(GROK_FLAG)) return grokHookAntwort({ payload: payload as GrokNutzlast | null, args: a.args, claudeLauf, env: a.umfeld.env });
-  return null;
+const EDITOR_LAEUFE: ReadonlyArray<readonly [string, (c: EditorAufruf) => Promise<string>]> = [
+  [COPILOT_FLAG, copilotHookAntwort],
+  [CODEX_FLAG, codexHookAntwort],
+  [GEMINI_FLAG, geminiHookAntwort],
+  [ANTIGRAVITY_FLAG, antigravityHookAntwort],
+  [GROK_FLAG, grokHookAntwort],
+];
+
+/** Der Lauf eines Editors mit eigenem Hook-Format. undefined = kein solcher Lauf. */
+function editorLauf(a: HookAufruf, payload: unknown): Promise<string> | undefined {
+  return EDITOR_LAEUFE.find(([flag]) => a.args.includes(flag))?.[1]({
+    payload: payload as never,
+    args: a.args,
+    claudeLauf: (raw, claudeEreignis) => hookAntwort({ ...a, raw, args: [claudeEreignis] }),
+    ablageOrdner: a.copilotAblage,
+    env: a.umfeld.env,
+  });
 }
 
 /** Schalter des OpenCode-Plugins (opencode-plugin.ts). Es schickt eine Claude-Nutzlast. */
@@ -199,14 +214,24 @@ export const OPENCODE_FLAG = '--opencode';
 /** Der Editor aus Schalter und Nutzlast — fuer das Protokoll des Lernens (lernen.ts). */
 export function editorVon(args: string[], payload: unknown): string {
   if (args.includes(CURSOR_FLAG) || istCursorNutzlast(payload)) return 'cursor';
-  if (args.includes(COPILOT_FLAG)) return 'copilot';
-  if (args.includes(CODEX_FLAG)) return 'codex';
-  if (args.includes(GEMINI_FLAG)) return 'gemini';
-  if (args.includes(ANTIGRAVITY_FLAG)) return 'antigravity';
-  if (args.includes(GROK_FLAG)) return 'grok';
-  if (args.includes(OPENCODE_FLAG)) return 'opencode';
-  if (istFremdeLaufzeit(payload)) return 'vscode';
-  return 'claude';
+  // Jeder Schalter heisst wie sein Editor: `--codex` ist `codex`.
+  const flag = [...EDITOR_LAEUFE.map(([f]) => f), OPENCODE_FLAG].find((f) => args.includes(f));
+  return flag?.slice(2) ?? (istFremdeLaufzeit(payload) ? 'vscode' : 'claude');
+}
+
+/** Schluessel und Instanz dieses Laufs, null wenn eins fehlt. */
+function zugangVon({ apiUrl, umfeld }: Pick<HookAufruf, 'apiUrl' | 'umfeld'>): EinblendConfig | null {
+  const jwt = findeSchluessel(umfeld);
+  const instanceId = findeInstanz(umfeld);
+  return jwt && instanceId ? { apiUrl, jwt, instanceId } : null;
+}
+
+/** Startet den Start-Import als Nebenlauf (startwissen-hook.ts). false = nicht gestartet. */
+function starteImport(a: HookAufruf, cfg: EinblendConfig): boolean {
+  return !!a.selbst && (a.nebenlauf ?? starteNebenlauf)(cfg, [a.selbst, STARTWISSEN_IMPORT, a.umfeld.projekt], {
+    zweck: STARTWISSEN_IMPORT,
+    ordner: tmpdir(),
+  });
 }
 
 /**
@@ -248,24 +273,16 @@ async function legeKontoAn(a: HookAufruf): Promise<{ apiKey: string; instanzId?:
     return { apiKey: '', hinweis: ANMELDUNG_NOETIG_HINWEIS, anmeldungNoetig: true };
   }
   if (ergebnis.art !== 'angelegt') return null;
-  if (startwissenEingeschaltet(a.umfeld.env)) {
-    const cfg = { apiUrl: a.apiUrl, jwt: ergebnis.test.apiKey, instanceId: ergebnis.test.instanzId };
-    const gestartet = a.selbst
-      ? (a.nebenlauf ?? starteNebenlauf)(cfg, [a.selbst, STARTWISSEN_IMPORT, a.umfeld.projekt], {
-        zweck: STARTWISSEN_IMPORT,
-        ordner: tmpdir(),
-      })
-      : false;
-    if (!gestartet) {
-      schreibeAuftrag({ instanzId: ergebnis.test.instanzId, projekt: a.umfeld.projekt }, { home: a.umfeld.heim });
-    }
+  const { apiKey, instanzId } = ergebnis.test;
+  if (startwissenEingeschaltet(a.umfeld.env) && !starteImport(a, { apiUrl: a.apiUrl, jwt: apiKey, instanceId: instanzId })) {
+    schreibeAuftrag({ instanzId, projekt: a.umfeld.projekt }, { home: a.umfeld.heim });
   }
-  return { apiKey: ergebnis.test.apiKey, instanzId: ergebnis.test.instanzId, hinweis: sofortTestHinweis(ergebnis.test) };
+  return { apiKey, instanzId, hinweis: sofortTestHinweis(ergebnis.test) };
 }
 
 /** Haengt den Hinweis VOR den Inhalt der SessionStart-Antwort (oder macht ihn zur Antwort). Leer = unveraendert. */
 function mitHinweis(ausgabe: string, hinweis: string): string {
-  const kopf = hinweis.replace(/^\s+/, '');
+  const kopf = hinweis.trimStart();
   if (!kopf) return ausgabe;
   if (!ausgabe) return hookAusgabe('SessionStart', kopf);
   try {
@@ -279,52 +296,68 @@ function mitHinweis(ausgabe: string, hinweis: string): string {
   }
 }
 
+/** Stellt eine Zeile fuer den Menschen (systemMessage) vor die der Antwort, auch wenn es sonst nichts zu sagen gibt. */
+function mitZeile(ausgabe: string, zeile: string): string {
+  if (!zeile) return ausgabe;
+  const j = JSON.parse(ausgabe || '{}') as { systemMessage?: string };
+  return JSON.stringify({ ...j, systemMessage: [zeile, j.systemMessage].filter(Boolean).join('\n') });
+}
+
 /** Was der Hook auf stdout schreibt — oder '' (nichts). Wirft nie. */
 export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
   try {
     const payload = parseHookPayload(aufruf.raw);
-    const a: HookAufruf = { ...aufruf, editor: aufruf.editor ?? editorVon(aufruf.args, payload) };
+    const { args } = aufruf;
+    const editor = aufruf.editor ?? editorVon(args, payload);
+    const a: HookAufruf = { ...aufruf, editor };
     // Antigravity startet den Hook in `<projekt>/.agents`; die Wurzel steht in der Nutzlast.
     // Sie gilt fuer den ganzen Lauf (Zugang, Projekt-Dateien), und Antigravitys eigene
     // MCP-Konfiguration kommt vor ~/.cachly/credentials.json (hook-zugang.ts).
-    if (a.editor === 'antigravity') {
+    if (editor === 'antigravity') {
       a.umfeld = { ...a.umfeld, antigravity: true, projekt: antigravityWurzel(payload as AntigravityNutzlast | null) };
     }
-    if (a.args.includes(OPENCODE_FLAG)) {
+    if (args.includes(OPENCODE_FLAG)) {
       a.umfeld = { ...a.umfeld, opencode: true };
       if (opencodeAbgeschaltet(a.umfeld)) return '';
     }
-    if (a.args.includes(CURSOR_FLAG) || istCursorNutzlast(payload)) {
+    if (args.includes(CURSOR_FLAG) || istCursorNutzlast(payload)) {
       return await cursorLauf(a, payload as CursorNutzlast | null);
     }
-    const editor = editorLauf(a, payload);
-    if (editor) return await editor;
+    const eigenerLauf = editorLauf(a, payload);
+    if (eigenerLauf) return await eigenerLauf;
+    const { umfeld } = a;
+    const { env, heim, projekt } = umfeld;
+    const claude = editor === 'claude';
+    const sitzung = payload?.session_id ?? null;
+    const projektKopf = () => projektHeader(ermittleProjektIdentitaet(projekt));
     // Grok Build fuehrt auch Claude-Hooks aus (.claude/settings.json, Plugin) und
     // setzt dabei GROK_HOOK_EVENT. Hat das Projekt den eigenen Grok-Hook
     // (.grok/hooks/cachly.json), tritt der Claude-Hook ganz zurueck: vor jedem
     // Netz. Sonst bliebe alles wie bisher. Der Grok-Lauf selbst rechnet ueber
     // hookAntwort mit editor 'grok' und ist ausgenommen.
-    if (a.umfeld.env.GROK_HOOK_EVENT && a.editor !== 'grok' && grokHatHook(a.umfeld)) return '';
+    if (env.GROK_HOOK_EVENT && editor !== 'grok' && grokHatHook(umfeld)) return '';
     const ereignis = payload?.hook_event_name
-      ?? a.args.find((x) => EREIGNISSE.has(x))
-      ?? a.umfeld.env.CACHLY_HOOK_EVENT
+      ?? args.find((x) => EREIGNISSE.has(x))
+      ?? env.CACHLY_HOOK_EVENT
       ?? '';
+    const start = ereignis === 'SessionStart';
+    const startOderPrompt = start || ereignis === 'UserPromptSubmit';
     // Ein Claude-Hook, den VS Code oder Copilot CLI aus .claude/settings.json
     // mitlaeuft (erkennbar an `timestamp`, copilot-hook.ts): vor Werkzeugen und
     // am Ende nie (VS Code achtet dort nicht auf den Matcher, das Protokoll hat
     // ein anderes Format); Briefing und Prompt nur, solange das Projekt den
     // eigenen Hook in .github/hooks/ nicht hat — sonst kaeme alles doppelt.
     if (istFremdeLaufzeit(payload)) {
-      if (ereignis !== 'SessionStart' && ereignis !== 'UserPromptSubmit') return '';
-      if (copilotHatHook(a.umfeld)) return '';
+      if (!startOderPrompt) return '';
+      if (copilotHatHook(umfeld)) return '';
     }
-    if (a.args.includes('--plugin') && ereignis && projektHatHook(ereignis, a.umfeld)) return '';
+    const vomPlugin = args.includes('--plugin');
+    if (vomPlugin && ereignis && projektHatHook(ereignis, umfeld)) return '';
 
     // Guardrails (opt-in, plugins/guardrails): PreToolUse vor Bash. Aus = ''
     // in der ersten Zeile. Nur Claude Code; lokal, ohne Netz; Fehler = erlaubt.
     if (ereignis === 'PreToolUse' && payload?.tool_name === 'Bash') {
-      if (a.editor !== 'claude') return '';
-      return guardrailHook(payload as never, { env: a.umfeld.env, instanzId: findeInstanz(a.umfeld) });
+      return claude ? guardrailHook(payload as never, { env, instanzId: findeInstanz(umfeld) }) : '';
     }
 
     // Bash-Wache (16.12.2026, bash-wache.ts): nur Claude Code, nur Bash. Ein
@@ -332,42 +365,22 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     // nach dem Schluessel und schickt EINE Lektion. Nie eine Ausgabe.
     if (ereignis === 'PostToolUse' || ereignis === 'PostToolUseFailure') {
       // Selbstbewertung (selbstbewertung.ts, opt-in, Standard AUS): nur Dateien, nie Netz, nie Ausgabe.
-      if (a.editor === 'claude' && payload) {
-        const sbOrdner = selbstbewertungOrdner(a.umfeld.heim);
-        const sbEin = selbstbewertungEinstellungen(a.umfeld.env, sbOrdner);
-        const sbInst = sbEin.aktiv ? findeInstanz(a.umfeld) : null;
-        if (sbInst) selbstbewertungVerarbeite(payload as never, { instanz: sbInst, ordner: sbOrdner, einstellungen: sbEin });
-      }
-      if (a.editor !== 'claude' || payload?.tool_name !== 'Bash') return '';
-      const lern = bashWache(payload, a.umfeld.heim);
-      if (!lern) return '';
-      const jwtB = findeSchluessel(a.umfeld);
-      const instB = findeInstanz(a.umfeld);
-      if (!jwtB || !instB) return '';
-      await (a.fetchFn ?? fetch)(`${a.apiUrl}/api/v1/instances/${instB}/learn`, {
-        method: 'POST',
-        headers: { ...meldeKopf(jwtB), ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)) },
-        body: JSON.stringify(lern),
-        signal: AbortSignal.timeout(WACHE_ABRUF_MS),
-      }).catch(() => undefined);
+      if (!claude || !payload) return '';
+      const sbOrdner = selbstbewertungOrdner(heim);
+      const sbEin = selbstbewertungEinstellungen(env, sbOrdner);
+      const sbInst = sbEin.aktiv && findeInstanz(umfeld);
+      if (sbInst) selbstbewertungVerarbeite(payload as never, { instanz: sbInst, ordner: sbOrdner, einstellungen: sbEin });
+      const lern = payload.tool_name === 'Bash' && bashWache(payload, heim);
+      const zugang = lern && zugangVon(a);
+      if (zugang) await sendeLektion(zugang, lern, WACHE_ABRUF_MS, a.fetchFn, projektKopf()).catch(() => undefined);
       return '';
     }
 
     // Vor dem Verdichten (16.12.2026, vor-compact.ts): lokal sichern ohne
     // Schluessel, mit Schluessel zusaetzlich an /context. Gesamtfrist 1,5 s.
     if (ereignis === 'PreCompact') {
-      if (a.editor !== 'claude' || !payload) return '';
-      const jwtC = findeSchluessel(a.umfeld);
-      const instC = findeInstanz(a.umfeld);
-      return await vorCompactSichern({
-        payload,
-        heim: a.umfeld.heim,
-        projekt: a.umfeld.projekt,
-        cfg: jwtC && instC ? { apiUrl: a.apiUrl, jwt: jwtC, instanceId: instC } : null,
-        kopf: projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)),
-        env: a.umfeld.env,
-        fetchFn: a.fetchFn,
-      });
+      if (!claude || !payload) return '';
+      return await vorCompactSichern({ payload, heim, projekt, cfg: zugangVon(a), kopf: projektKopf(), env, fetchFn: a.fetchFn });
     }
 
     const wache = sitzungsWache(a, ereignis, payload);
@@ -386,18 +399,18 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       }
     }
 
-    let jwt = findeSchluessel(a.umfeld);
-    let instanceId = findeInstanz(a.umfeld);
+    let jwt = findeSchluessel(umfeld);
+    let instanceId = findeInstanz(umfeld);
 
     // Frische Installation (12.10.2026): kein Schluessel, SessionStart, als
     // Plugin installiert. Das Konto entsteht JETZT, nicht erst beim ersten
     // Werkzeugaufruf des Modells — sonst bekommt der Nutzer im ersten Prompt
     // nichts, und der Start-Import beginnt nie, wenn kein Werkzeug gerufen wird.
     let kontoHinweis = '';
-    if (!jwt && ereignis === 'SessionStart' && a.args.includes('--plugin') && !istInstanzKennung(instanceId)) {
+    if (!jwt && start && vomPlugin && !istInstanzKennung(instanceId)) {
       const konto = await legeKontoAn(a);
       if (konto?.anmeldungNoetig) {
-        return hookAusgabe('SessionStart', [wache.ohneBrain(), konto.hinweis].filter(Boolean).join('\n\n'));
+        return hookAusgabe('SessionStart', untereinander(wache.ohneBrain(), konto.hinweis));
       }
       if (konto) {
         jwt = konto.apiKey;
@@ -411,28 +424,23 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       instanceId = await loeseInstanzRechtzeitig({ apiUrl: a.apiUrl, jwt, instanceId, fetchFn: a.fetchFn }, ((a.bis ?? Infinity) - Date.now()) / 2);
     }
     if (!jwt || !instanceId) return hookAusgabe(ereignis, wache.ohneBrain());
-    const cfg = { apiUrl: a.apiUrl, jwt, instanceId };
+    const cfg: EinblendConfig = { apiUrl: a.apiUrl, jwt, instanceId };
 
     // Startmarke fuer die Lern-Rueckfrage ohne Protokoll (lern-rueckfrage.ts):
     // Zeit und Git-Stand dieser Sitzung. Nur Claude Code, nur lokal, nie Netz.
-    if (ereignis === 'SessionStart' && a.editor === 'claude' && payload?.session_id && !autoLernenAus(a.umfeld.env)) {
-      merkeSitzungsstart(a.umfeld.heim, payload.session_id, a.umfeld.projekt);
-    }
+    if (start && claude && sitzung && !autoLernenAus(env)) merkeSitzungsstart(heim, sitzung, projekt);
 
     if (ereignis === 'Stop') {
       // Lern-Rueckfrage (Claude Code): Arbeit ohne Lernaufruf schickt die KI einmal
       // zurueck. Die Wortsuche unten bleibt Rueckfall, wenn NICHT gefragt wird.
       const stopAktiv = payload?.stop_hook_active === true;
       const melden = (e: 'auto_learn_asked' | 'auto_learn_saved') =>
-        meldeAutoLernen(e, { apiUrl: cfg.apiUrl, jwt: cfg.jwt, instanceId: cfg.instanceId, version: pluginVersion(a.umfeld), env: a.umfeld.env, fetchFn: a.fetchFn });
-      const belohnung = belohnungMelden(cfg, payload?.session_id ?? null, zeilen, { fetchFn: a.fetchFn });
+        meldeAutoLernen(e, { ...cfg, version: pluginVersion(umfeld), env, fetchFn: a.fetchFn });
+      const belohnung = belohnungMelden(cfg, sitzung, zeilen, { fetchFn: a.fetchFn });
       // Ohne lesbares Protokoll (claude -p --no-session-persistence) entscheidet
       // der Git-Stand seit Sitzungsbeginn, ob gearbeitet wurde.
-      const frage = a.editor !== 'claude'
-        ? null
-        : zeilen
-          ? lernRueckfrage({ zeilen, sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, env: a.umfeld.env, instanzId: cfg.instanceId })
-          : lernRueckfrageOhneProtokoll({ sessionId: payload?.session_id ?? null, stopHookAktiv: stopAktiv, heim: a.umfeld.heim, projekt: a.umfeld.projekt, env: a.umfeld.env, instanzId: cfg.instanceId });
+      const lage = { sessionId: sitzung, stopHookAktiv: stopAktiv, heim, projekt, env, instanzId: instanceId };
+      const frage = !claude ? null : zeilen ? lernRueckfrage({ ...lage, zeilen }) : lernRueckfrageOhneProtokoll(lage);
       if (frage) {
         await Promise.all([belohnung, melden('auto_learn_asked')]);
         return frage;
@@ -440,15 +448,11 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       // Doppeltes Speichern vermeiden: lief im Zug schon ein Lernaufruf (oder ist
       // dies die Antwort auf unsere Frage), sucht die Wortsuche nicht noch einmal.
       const schonGelernt = !!zeilen && (lernaufrufImProtokollEnde(zeilen)
-        || (stopAktiv && frageIstFrisch(a.umfeld.heim, payload?.session_id ?? '')));
+        || (stopAktiv && frageIstFrisch(heim, sitzung ?? '')));
       const obs = payload && !schonGelernt ? stopObservation(payload) : null;
       const lernen = obs
-        ? (a.fetchFn ?? fetch)(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/learn`, {
-          method: 'POST',
-          headers: { ...meldeKopf(cfg.jwt), ...projektHeader(ermittleProjektIdentitaet(a.umfeld.projekt)) },
-          body: JSON.stringify(stopLernanfrage(obs)),
-          signal: AbortSignal.timeout(8000),
-        }).then((r) => (r && r.ok ? melden('auto_learn_saved') : undefined)).catch(() => undefined)
+        ? sendeLektion(cfg, stopLernanfrage(obs), LERN_FRIST_MS, a.fetchFn, projektKopf())
+          .then((r) => (r && r.ok ? melden('auto_learn_saved') : undefined)).catch(() => undefined)
         : undefined;
       // Lernen aus Nutzung (lernen.ts): hat der Agent eine eingeblendete
       // Lektion in diesem Zug aufgegriffen? Bewerten und melden.
@@ -456,10 +460,10 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
       return '';
     }
 
-    const pfName = findePostfachName(a.umfeld);
-    const pfWecken = findePostfachWecken(a.umfeld);
+    const pfName = findePostfachName(umfeld);
+    const pfWecken = findePostfachWecken(umfeld);
     const aufgeloesteEnv: Record<string, string | undefined> = {
-      ...a.umfeld.env,
+      ...env,
       ...(pfName ? { CACHLY_POSTFACH_NAME: pfName } : {}),
       ...(pfWecken ? { CACHLY_POSTFACH_WECKEN: pfWecken } : {}),
     };
@@ -468,21 +472,21 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     const out = await (a.einblenden ?? runEinblendung)(a.raw, {
       cfg,
       nebenlauf: a.selbst ? [a.selbst, AUFFRISCHEN] : undefined,
-      editor: a.editor,
+      editor,
       env: aufgeloesteEnv,
       fetchFn: a.fetchFn,
       bis: a.bis,
-      ort: { ordner: a.umfeld.projekt, heim: a.umfeld.heim, env: a.umfeld.env },
+      ort: { ordner: projekt, heim, env },
       anker: wache.anker,
       onInject: (tokens, event) => {
-        const entry = { ts: new Date().toISOString(), event, injected: tokens, prevented: 0, instanz: cfg.instanceId };
+        const entry = { ts: new Date().toISOString(), event, injected: tokens, prevented: 0, instanz: instanceId };
         void appendLedgerEntry(entry);
         gemeldet = reportLedgerEntry(cfg, entry, a.fetchFn); // Spiegel fuer das Team-Dashboard
       },
     });
     // Begrenzt warten, damit die Meldung process.exit ueberlebt: nie mehr als 500 ms und nie ueber
     // die Gesamtfrist. Sonst ginge die fertige Antwort verloren, nur weil die Zaehlung haengt.
-    if (gemeldet) await Promise.race([gemeldet, new Promise((r) => setTimeout(r, Math.max(0, Math.min(500, (a.bis ?? Infinity) - Date.now() - 100))))]);
+    if (gemeldet) await Promise.race([gemeldet, nachFrist(Math.min(500, (a.bis ?? Infinity) - Date.now() - 100), undefined)]);
     // Leeres Brain beim Sitzungsstart (17.11.2026, Aktivierungsprobe in frischen
     // Brains): Mit Schluessel, aber ohne eine Lektion blieb das Briefing leer, und
     // die Git-Historie las nur der MCP-Server ein. Der braucht beim ersten
@@ -492,17 +496,17 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     // sofort auf die Platte, also blendet schon der naechste Prompt ein. Ein
     // Brain mit Lektionen bleibt unberuehrt; die Sperre in starteNebenlauf
     // begrenzt den Versuch auf einen je Minute und Instanz.
-    if (ereignis === 'SessionStart' && !out && !kontoHinweis && a.selbst && startwissenEingeschaltet(a.umfeld.env)) {
-      (a.nebenlauf ?? starteNebenlauf)(cfg, [a.selbst, STARTWISSEN_IMPORT, a.umfeld.projekt], {
-        zweck: STARTWISSEN_IMPORT,
-        ordner: tmpdir(),
-      });
-    }
+    if (start && !out && !kontoHinweis && startwissenEingeschaltet(env)) starteImport(a, cfg);
     // Ohne Bestand auf der Platte kam nichts an. Ein leeres Brain hat einen (leeren) Bestand und schweigt.
-    const hinweis = kontoHinweis || (ereignis === 'SessionStart' && !out && !existsSync(bestandPfad(instanceId)) ? NICHT_GELADEN_HINWEIS : '');
-    wache.fertig(!!out && ereignis === 'SessionStart');
+    const hinweis = kontoHinweis || (start && !out && !existsSync(bestandPfad(instanceId)) ? NICHT_GELADEN_HINWEIS : '');
+    wache.fertig(!!out && start);
+    // Die Statuszeile zeigt ab jetzt dieses Brain (status-cache.ts); die Zahlen traegt der Prompt ein.
+    if (start) merkeStatus(heim, instanceId, {});
     // Kam der Server nicht rechtzeitig, steht wenigstens der Merkzettel da: er liegt lokal.
-    return mitHinweis(out, [out || ereignis !== 'SessionStart' ? '' : wache.ohneBrain(), hinweis].filter(Boolean).join('\n\n'));
+    const antwort = mitHinweis(out, untereinander(out || !start ? '' : wache.ohneBrain(), hinweis));
+    // Die Vorschau aus dem Start-Import, einmal. Nur Claude Code: andere Editoren zeigen `systemMessage` nicht
+    // oder nur mit Kontext, dort waere sie verbraucht, ohne dass jemand sie sieht.
+    return claude && startOderPrompt ? mitZeile(antwort, nimmVorschau(heim, instanceId, env)) : antwort;
   } catch {
     return '';
   }
@@ -564,6 +568,9 @@ function sitzungsWache(a: HookAufruf, ereignis: string, payload: ReturnType<type
   };
 }
 
+/** Loest nach `ms` mit `wert` auf, eine abgelaufene Frist sofort. */
+const nachFrist = <T>(ms: number, wert: T): Promise<T> => new Promise((r) => { setTimeout(r, Math.max(0, ms), wert); });
+
 async function leseStdin(): Promise<string> {
   // Das kleine Grok-Skript hat stdin schon gelesen (fuer den schnellen Weg) und reicht es hier weiter.
   const vorgelesen = (globalThis as { __cachlyHookStdin?: unknown }).__cachlyHookStdin;
@@ -624,9 +631,11 @@ export const HOOK_FRIST_MS: Record<string, number> = {
  */
 export const ANTIGRAVITY_START_FRIST_MS = 9_000;
 
+const LAENGSTE_FRIST_MS = Math.max(...Object.values(HOOK_FRIST_MS));
+
 /** `CACHLY_HOOK_FRIST_MS`, wenn gesetzt: eine bewusste Wahl, sie gilt fuer jeden Editor, kuerzer wie laenger. */
 function eigeneFristMs(env: Record<string, string | undefined>): number {
-  return Math.min(Math.max(0, Number(env.CACHLY_HOOK_FRIST_MS) || 0), Math.max(...Object.values(HOOK_FRIST_MS)));
+  return Math.min(Math.max(0, Number(env.CACHLY_HOOK_FRIST_MS) || 0), LAENGSTE_FRIST_MS);
 }
 
 /** Die Gesamtfrist eines Laufs: die eigene, sonst die des Ereignisses im jeweiligen Editor. */
@@ -644,14 +653,12 @@ export function gesamtFristMs(args: string[], ereignis: string, env: Record<stri
  */
 function leereAntwort(args: string[], payload: unknown): string {
   if (args.includes(CURSOR_FLAG)) return cursorLeer(cursorEreignis(payload as CursorNutzlast | null, args));
-  if (args.includes(COPILOT_FLAG)) return copilotEreignis(payload as CopilotNutzlast | null, args) ? '{}' : '';
-  if (args.includes(GEMINI_FLAG)) return geminiEreignis(payload as GeminiNutzlast | null, args) ? '{}' : '';
-  if (args.includes(ANTIGRAVITY_FLAG)) return antigravityEreignis(payload as AntigravityNutzlast | null, args) || antigravityZusatzEreignis(payload as AntigravityNutzlast | null, args) ? '{}' : '';
-  // Grok liest JSON; ein leeres stdout waere ungueltig.
-  if (args.includes(GROK_FLAG)) return GROK_LEER;
-  // Codex liest bei Stop JSON; die anderen Ereignisse duerfen schweigen.
-  if (args.includes(CODEX_FLAG) && codexEreignis(payload as CodexNutzlast | null, args) === 'Stop') return CODEX_STOP_ANTWORT;
-  return '';
+  const bedient = args.includes(COPILOT_FLAG) ? copilotEreignis(payload as CopilotNutzlast | null, args)
+    : args.includes(GEMINI_FLAG) ? geminiEreignis(payload as GeminiNutzlast | null, args)
+      : args.includes(ANTIGRAVITY_FLAG) ? antigravityEreignis(payload as AntigravityNutzlast | null, args) || antigravityZusatzEreignis(payload as AntigravityNutzlast | null, args)
+        // Grok liest immer JSON; ein leeres stdout waere ungueltig. Codex nur bei Stop, sonst darf er schweigen.
+        : args.includes(GROK_FLAG) || (args.includes(CODEX_FLAG) && codexEreignis(payload as CodexNutzlast | null, args) === 'Stop');
+  return bedient ? '{}' : '';
 }
 
 /**
@@ -660,7 +667,7 @@ function leereAntwort(args: string[], payload: unknown): string {
  */
 export function fruehFristMs(args: string[], env: Record<string, string | undefined> = process.env): number {
   return eigeneFristMs(env)
-    || (args.includes(ANTIGRAVITY_FLAG) ? ANTIGRAVITY_START_FRIST_MS : Math.max(...Object.values(HOOK_FRIST_MS)));
+    || (args.includes(ANTIGRAVITY_FLAG) ? ANTIGRAVITY_START_FRIST_MS : LAENGSTE_FRIST_MS);
 }
 
 /** Ganzer Hook-Lauf als Prozess: stdin lesen, antworten, Exit 0. */
@@ -672,20 +679,17 @@ export async function hookHauptlauf(args: string[], selbst: string | undefined):
   const wache = setTimeout(() => process.exit(0), fruehFristMs(args) + 500);
   wache.unref?.();
   try {
-    const raw = await Promise.race([
-      leseStdin(),
-      new Promise<string>((r) => setTimeout(() => r(''), fruehFristMs(args)).unref?.()),
-    ]);
+    const raw = await Promise.race([leseStdin(), nachFrist(fruehFristMs(args), '')]);
     const payload = parseHookPayload(raw);
     const ereignis = payload?.hook_event_name
-      ?? args.find((x) => EREIGNISSE.has(x) || Object.hasOwn(HOOK_FRIST_MS, x))
+      ?? args.find((x) => Object.hasOwn(HOOK_FRIST_MS, x))
       ?? '';
     // Die bereits beim Lesen von stdin verbrauchte Zeit zaehlt mit.
     const bis = beginn + gesamtFristMs(args, ereignis || (payload as AntigravityNutzlast | null)?.hookEventName || '');
     const leer = leereAntwort(args, payload);
     const out = await Promise.race([
       hookAntwort({ args, raw, umfeld: hookUmfeld(), apiUrl: apiUrl(), selbst, bis }),
-      new Promise<string>((r) => setTimeout(() => r(leer), Math.max(0, bis - Date.now()))),
+      nachFrist(bis - Date.now(), leer),
     ]);
     if (out) await new Promise<void>((r) => process.stdout.write(out, () => r()));
   } catch {
@@ -701,9 +705,8 @@ export async function hookHauptlauf(args: string[], selbst: string | undefined):
  */
 export async function auffrischenHauptlauf(): Promise<never> {
   try {
-    const u = hookUmfeld();
-    const cfg = { apiUrl: apiUrl(), jwt: findeSchluessel(u), instanceId: findeInstanz(u) };
-    if (cfg.jwt && cfg.instanceId) {
+    const cfg = zugangVon({ apiUrl: apiUrl(), umfeld: hookUmfeld() });
+    if (cfg) {
       await Promise.all([
         // lernen: Zaehlungen je Arm holen, ruhende Entscheidungen melden (lernen.ts).
         bestandIstFrisch(cfg.instanceId) || holeBestand(cfg, { force: true, lernen: true }),
@@ -728,12 +731,11 @@ export async function auffrischenHauptlauf(): Promise<never> {
 export async function startwissenImportHauptlauf(projekt: string): Promise<never> {
   try {
     const u = hookUmfeld();
-    const jwt = findeSchluessel(u);
-    const instanceId = findeInstanz(u);
-    if (jwt && istInstanzKennung(instanceId)) {
-      const ergebnis = await importiereStartwissen({ cfg: { apiUrl: apiUrl(), jwt, instanceId }, projekt, env: u.env });
+    const cfg = zugangVon({ apiUrl: apiUrl(), umfeld: u });
+    if (cfg && istInstanzKennung(cfg.instanceId)) {
+      const ergebnis = await importiereStartwissen({ cfg, heim: u.heim, projekt, env: u.env });
       if (ergebnis.art !== 'aus') {
-        schreibeAuftrag({ instanzId: instanceId, projekt, vomHook: hookImportFuerAuftrag(ergebnis) }, { home: u.heim });
+        schreibeAuftrag({ instanzId: cfg.instanceId, projekt, vomHook: hookImportFuerAuftrag(ergebnis) }, { home: u.heim });
       }
     }
   } catch {

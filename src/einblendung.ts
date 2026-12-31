@@ -47,7 +47,7 @@ import { spawn } from 'node:child_process';
 import { Einblendbestand, torWoerter, zaehleBelege, type EinblendLektion } from './einblendung-kern.js';
 import { heuhaufenText } from './cjk-woerter.js';
 import { REGEL_ANFANG } from './stehende-regeln.js';
-import { bestandPfad, kurzHash, leseBestand } from './bestand-datei.js';
+import { bestandPfad, kurzHash, leseBestand, type BestandDatei } from './bestand-datei.js';
 import { rahmeEin, RAHMEN_HINWEIS } from './einblendung-rahmen.js';
 import { wohlgeformt } from './kuerzen.js';
 import { quittungsZeile } from './quittung.js';
@@ -68,6 +68,7 @@ import {
 import { abgeschaltet } from './schalter.js';
 import { textListe } from './text-liste.js';
 import { merkeGebundene, projektKontext, trenne, type ProjektOrt } from './projekt-bereich.js';
+import { merkeStatus } from './status-cache.js';
 import { sinnTreffer, lektionsNaehe, type ExportVektor } from './einblendung-sinn.js';
 import { ohnePfade, pfadeAusFrage, pfadTreffer, pfadwegWieVorher } from './einblendung-pfad.js';
 // Gueltigkeit nach Version (Abhakliste 4.5): Logik und Begruendung in der Datei selbst.
@@ -236,8 +237,11 @@ export function resolveConfig(startDir: string = process.cwd()): EinblendConfig 
  * ein eigener Prozess — ohne Datei wuesste der naechste nichts vom letzten.
  */
 export function sicherungsPfad(instanceId: string): string {
-  return join(tmpdir(), `cachly-leser-sicherung-${kurzHash(instanceId)}.json`);
+  return ablage('leser-sicherung', instanceId, 'json');
 }
+
+/** Eine Datei je Zweck und Instanz im Temp-Ordner. */
+const ablage = (zweck: string, instanceId: string, endung: string): string => join(tmpdir(), `cachly-${zweck}-${kurzHash(instanceId)}.${endung}`);
 
 /**
  * Wo die Bedeutungsvektoren einer Instanz liegen — getrennt vom Bestand, damit
@@ -245,7 +249,7 @@ export function sicherungsPfad(instanceId: string): string {
  * Export mit Vektoren, gelesen je Prompt.
  */
 export function vektorPfad(instanceId: string): string {
-  return join(tmpdir(), `cachly-ambient-vektoren-${kurzHash(instanceId)}.json`);
+  return ablage('ambient-vektoren', instanceId, 'json');
 }
 
 function schreibeVektoren(instanceId: string, vektoren: Record<string, ExportVektor>): void {
@@ -254,13 +258,14 @@ function schreibeVektoren(instanceId: string, vektoren: Record<string, ExportVek
   } catch { /* bestes Bemuehen: ohne Datei nimmt der Hook den Wortweg */ }
 }
 
+/** Vektoren je Thema: ein Objekt, keine Liste. */
+const sindVektoren = (x: unknown): x is Record<string, ExportVektor> => !!x && typeof x === 'object' && !Array.isArray(x);
+
 /** Die vorgehaltenen Vektoren, oder null, wenn es keine (lesbaren) gibt. */
 export function leseVektoren(instanceId: string): Record<string, ExportVektor> | null {
   try {
     const c = JSON.parse(readFileSync(vektorPfad(instanceId), 'utf8')) as { vektoren?: unknown };
-    if (c?.vektoren && typeof c.vektoren === 'object' && !Array.isArray(c.vektoren)) {
-      return c.vektoren as Record<string, ExportVektor>;
-    }
+    if (sindVektoren(c?.vektoren)) return c.vektoren;
   } catch { /* keine Datei = kein Bedeutungsweg */ }
   return null;
 }
@@ -302,10 +307,12 @@ export async function frageVektorApi(
   }
 }
 
-/** Je Zweck eine Sperre: der Start-Import haelt das Auffrischen nicht auf. */
-function sperrPfad(instanceId: string, zweck = 'ambient-auffrischen'): string {
-  return join(tmpdir(), `cachly-${zweck}-${kurzHash(instanceId)}.lock`);
-}
+/** GET /export dieser Instanz. */
+export const frageExport = (cfg: EinblendConfig, fristMs: number, holen: typeof fetch = fetch, kopf: Record<string, string> = {}): Promise<Response> =>
+  holen(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/export`, {
+    headers: { Authorization: `Bearer ${cfg.jwt}`, ...kopf },
+    signal: AbortSignal.timeout(fristMs),
+  });
 
 /**
  * Den ganzen Bestand vom Server holen — ungekuerzt.
@@ -326,24 +333,19 @@ function sperrPfad(instanceId: string, zweck = 'ambient-auffrischen'): string {
  */
 async function holeVomServer(
   cfg: EinblendConfig,
-  { fetchFn = fetch, zeitlimitMs = ABRUF_TIMEOUT_MS }: { fetchFn?: typeof fetch; zeitlimitMs?: number } = {},
+  { fetchFn, zeitlimitMs }: { fetchFn?: typeof fetch; zeitlimitMs: number },
 ): Promise<EinblendLektion[] | null> {
   try {
     // X-Cachly-Vektoren (seit 01.12.2026): dazu die Bedeutungsvektoren je
     // Lektion fuer den Bedeutungsweg (einblendung-sinn.ts). Eine Kopfzeile,
     // kein Adresszusatz: Die Adresse bleibt dieselbe, und ein Server ohne den
     // Schalter liefert die Vektoren einfach nicht; dann bleibt es beim Wortweg.
-    const res = await fetchFn(`${cfg.apiUrl}/api/v1/instances/${cfg.instanceId}/export`, {
-      headers: { Authorization: `Bearer ${cfg.jwt}`, 'X-Cachly-Vektoren': '1' },
-      signal: AbortSignal.timeout(zeitlimitMs),
-    });
+    const res = await frageExport(cfg, zeitlimitMs, fetchFn, { 'X-Cachly-Vektoren': '1' });
     if (!res.ok) return null;
     const j = await res.json() as { lessons?: unknown; note?: unknown; vectors?: unknown; bound_projects?: unknown };
     if (!Array.isArray(j?.lessons)) return null;
     if (j.lessons.length === 0 && typeof j.note === 'string' && j.note) return null;
-    if (j.vectors && typeof j.vectors === 'object' && !Array.isArray(j.vectors)) {
-      schreibeVektoren(cfg.instanceId, j.vectors as Record<string, ExportVektor>);
-    }
+    if (sindVektoren(j.vectors)) schreibeVektoren(cfg.instanceId, j.vectors);
     merkeGebundene(j.bound_projects, homedir());
     // Der Export reicht die gespeicherten Werte roh durch: als Objekt ODER als
     // JSON-Zeichenkette. Beides annehmen.
@@ -438,9 +440,10 @@ export function schreibeVorabBestand(instanceId: string, lektionen: EinblendLekt
 export function starteNebenlauf(
   cfg: EinblendConfig,
   befehl: string[],
-  { zweck, ordner }: { zweck?: string; ordner?: string } = {},
+  { zweck = 'ambient-auffrischen', ordner }: { zweck?: string; ordner?: string } = {},
 ): boolean {
-  const sperre = sperrPfad(cfg.instanceId, zweck);
+  // Je Zweck eine Sperre: der Start-Import haelt das Auffrischen nicht auf.
+  const sperre = ablage(zweck, cfg.instanceId, 'lock');
   try {
     if (existsSync(sperre) && Date.now() - statSync(sperre).mtimeMs < NEBENLAUF_SPERRE_MS) return false;
     writeFileSync(sperre, String(Date.now()), { mode: 0o600 });
@@ -510,43 +513,34 @@ export async function holeBestand(
 ): Promise<{ lessons: EinblendLektion[]; quelle: BestandQuelle; at?: number }> {
   if (!cfg.jwt || !cfg.instanceId) return { lessons: [], quelle: 'nicht-eingerichtet' };
   const pfad = bestandPfad(cfg.instanceId);
+  const da = force ? null : leseBestand(pfad);
+  const frist = da && fristVon(da);
+  if (frist?.frisch) return { lessons: da!.lessons, quelle: 'platte' };
 
-  if (force) {
+  // Gewartet wird mit `force`, ohne Bestand auf der Platte und im Aufbau des Brains: dort sieht der
+  // naechste Prompt sonst wieder den alten Stand. Im Aufbau hoechstens JUNG_ABRUF_MS.
+  const warten = !frist || frist.sofort;
+  if (warten) {
     // Im Nebenlauf zusaetzlich: Zaehlungen je Arm holen, ruhende Entscheidungen
     // melden (lernen.ts) — parallel, eigener Zeitdeckel, scheitert still.
     const [frisch] = await Promise.all([
-      holeVomServer(cfg, { fetchFn, zeitlimitMs: abrufMs }),
+      holeVomServer(cfg, { fetchFn, zeitlimitMs: da ? Math.min(abrufMs, JUNG_ABRUF_MS) : abrufMs }),
       lernen ? lernenAuffrischen(cfg, { fetchFn }) : undefined,
     ]);
     if (frisch) return { lessons: schreibeBestand(pfad, frisch, vorabSchliessen ? 'abschluss' : 'server'), quelle: 'server' };
-    if (nebenlauf) starteNebenlauf(cfg, nebenlauf);
-    const alt = leseBestand(pfad);
-    return alt
-      ? { lessons: alt.lessons, quelle: 'platte-alt', at: alt.at }
-      : { lessons: [], quelle: 'server-nicht-erreichbar' };
   }
+  if (nebenlauf && (force || !warten)) starteNebenlauf(cfg, nebenlauf);
+  const alt = force ? leseBestand(pfad) : da;
+  return alt
+    ? { lessons: alt.lessons, quelle: 'platte-alt', at: alt.at }
+    : { lessons: [], quelle: 'server-nicht-erreichbar' };
+}
 
-  const da = leseBestand(pfad);
-  if (da) {
-    const jetzt = Date.now();
-    const frist = bestandFrist(da.lessons.length, jetzt - da.seit);
-    const frischGenug = jetzt - da.at < frist.ttlMs;
-    if (frischGenug) return { lessons: da.lessons, quelle: 'platte' };
-    if (frist.sofort) {
-      // Brain im Aufbau: nicht auf den Nebenlauf warten, sonst sieht der
-      // naechste Prompt wieder den alten Stand. Scheitert das Holen oder
-      // dauert es zu lange, bleibt der alte Stand von der Platte.
-      const frisch = await holeVomServer(cfg, { fetchFn, zeitlimitMs: Math.min(abrufMs, JUNG_ABRUF_MS) });
-      if (frisch) return { lessons: schreibeBestand(pfad, frisch), quelle: 'server' };
-      return { lessons: da.lessons, quelle: 'platte-alt' };
-    }
-    if (nebenlauf) starteNebenlauf(cfg, nebenlauf);
-    return { lessons: da.lessons, quelle: 'platte-alt' };
-  }
-
-  const frisch = await holeVomServer(cfg, { fetchFn, zeitlimitMs: abrufMs });
-  if (frisch) return { lessons: schreibeBestand(pfad, frisch), quelle: 'server' };
-  return { lessons: [], quelle: 'server-nicht-erreichbar' };
+/** Gilt der Bestand noch als frisch, und wartet ein Prompt auf den neuen (bestandFrist)? */
+function fristVon(da: BestandDatei): { frisch: boolean; sofort: boolean } {
+  const jetzt = Date.now();
+  const { ttlMs, sofort } = bestandFrist(da.lessons.length, jetzt - da.seit);
+  return { frisch: jetzt - da.at < ttlMs, sofort };
 }
 
 /**
@@ -555,9 +549,11 @@ export async function holeBestand(
  */
 export function bestandIstFrisch(instanceId: string): boolean {
   const da = leseBestand(bestandPfad(instanceId));
-  const jetzt = Date.now();
-  return !!da && jetzt - da.at < bestandFrist(da.lessons.length, jetzt - da.seit).ttlMs;
+  return !!da && fristVon(da).frisch;
 }
+
+/** Die Teile, die es gibt, mit einer Leerzeile dazwischen. */
+export const untereinander = (...teile: Array<string | null | undefined>): string => teile.filter(Boolean).join('\n\n');
 
 /** Grobe Token-Schaetzung: vier Zeichen je Token. */
 export function estimateTokens(str: unknown): number {
@@ -652,9 +648,12 @@ export const REGEL_MIN_ANTEIL = 0.6;
  */
 const ANDERER_BEREICH_ANTEIL = 0.7;
 
+/** Die Punkte des besten Wort-Treffers. Treffer aus dem Bedeutungsweg messen auf einer anderen Skala. */
+const besteWortpunkte = (liste: Geordnet[]): number => Math.max(0, ...liste.map((x) => (x.sinn === undefined ? x.punkte : 0)));
+
 /** Die passenden Regeln unter den Kandidaten (angepinnteRegeln). Keine, die fuer andere Versionen gilt. */
 function regelnAus(frage: string, kandidaten: Geordnet[]): Geordnet[] {
-  const beste = Math.max(0, ...kandidaten.map((x) => (x.sinn === undefined ? x.punkte : 0)));
+  const beste = besteWortpunkte(kandidaten);
   const worte = torWoerter(frage);
   return angepinnteRegeln(
     stufeEinblendungNachVersion(kandidaten),
@@ -682,7 +681,7 @@ export function waehleAus(frage: string, sortiert: Geordnet[], topK: number, tok
   sortiert = stufeEinblendungNachVersion(sortiert);
   const themen = new Set(regeln.map((x) => x.lektion.topic));
   const spitze = sortiert[0] ?? regeln[0];
-  const beste = Math.max(0, ...sortiert.map((x) => (x.sinn === undefined ? x.punkte : 0)));
+  const beste = besteWortpunkte(sortiert);
   const worte = torWoerter(frage);
   // Hat der Leser gelesen und die Lektion in seine obere Haelfte gesetzt, wiegt das mehr als die Wortpunkte.
   const gelesen = sortiert.flatMap((x) => x.leser ?? []);
@@ -750,8 +749,7 @@ export async function leserAnfrageApi(
   texte: string[],
   { zeitlimitMs = LESER_HOOK_ZEITLIMIT_MS, fetchFn }: { zeitlimitMs?: number; fetchFn?: typeof fetch } = {},
 ): Promise<LeserAntwort> {
-  if (!cfg?.jwt || !cfg?.instanceId || texte.length === 0) return { art: 'ohne' };
-  if (abgeschaltet('CACHLY_LESER')) return { art: 'ohne' };
+  if (!cfg?.jwt || !cfg?.instanceId || texte.length === 0 || abgeschaltet('CACHLY_LESER')) return { art: 'ohne' };
   const sicherung = new LeserSicherung(dateiSpeicher(sicherungsPfad(cfg.instanceId)));
   return frageLeser({
     url: `${cfg.apiUrl}/api/v1/rerank`,
@@ -803,12 +801,10 @@ async function ordneMitLeser(
   cfg: EinblendConfig,
   { minBelege, tiefe, zeitlimitMs, fetchFn }: { minBelege: number; tiefe: number; zeitlimitMs: number; fetchFn?: typeof fetch },
 ): Promise<Ordnung> {
-  const leer: Ordnung = { sortiert: [], leser: 'aus', leserMs: 0 };
-  if (!Array.isArray(lessons) || lessons.length === 0) return leer;
-  if (torWoerter(prompt).length === 0) return leer;
-  let sortiert: Geordnet[] = new Einblendbestand(lessons).sortiere(prompt).filter((x) => x.belege >= minBelege);
-  if (sortiert.length === 0) return leer;
-
+  // Ohne Lektionen oder ohne ein Wort, das zaehlt ("danke"), wird der Bestand gar nicht erst gebaut.
+  let sortiert: Geordnet[] = lessons.length && torWoerter(prompt).length
+    ? new Einblendbestand(lessons).sortiere(prompt).filter((x) => x.belege >= minBelege)
+    : [];
   let leserArt = 'aus';
   let leserMs = 0;
   if (sortiert.length > 1 && tiefe > 0) {
@@ -883,7 +879,7 @@ export function sitzungsKontextFuerQuelle(
 
 /** Firmenregeln (firmenregeln.ts) zuerst und ausserhalb jedes Lektionsrahmens, dann Regeln, dann Lektionen. */
 function briefing(alle: EinblendLektion[], regeln: RegelStand | null | undefined, block: RegelBlock): string {
-  return [regelBlock(regeln ?? null), block.text, sitzungsLektionen(alle, block.themen)].filter(Boolean).join('\n\n');
+  return untereinander(regelBlock(regeln ?? null), block.text, sitzungsLektionen(alle, block.themen));
 }
 
 /** `schonGezeigt`: Themen, die im Regelblock stehen. Sie kommen hier nicht noch einmal. */
@@ -915,14 +911,11 @@ function sitzungsLektionen(alle: EinblendLektion[], schonGezeigt: ReadonlySet<un
   // daher. Die KI las sie so als allgemeine Tipps.
   const ausGit = !bewaehrt && top.some((l) => l.source === 'brain_from_git'
     || (Array.isArray(l.tags) && l.tags.includes('git-history')));
-  const kopf = bewaehrt ? 'Top by proven reuse'
-    : ausGit ? "From this project's git history (not reused yet)"
-      : 'Starter tips (not yet from your project)';
-  const hinweis = bewaehrt
-    ? RAHMEN_HINWEIS
-    : ausGit
-      ? RAHMEN_HINWEIS.replace('Stored notes from earlier sessions.', "Notes drawn from this project's git history.")
-      : RAHMEN_HINWEIS.replace('Stored notes from earlier sessions.', 'General starter notes, not yet from your project.');
+  const [kopf, herkunft] = bewaehrt ? ['Top by proven reuse', '$&']
+    : ausGit ? ["From this project's git history (not reused yet)", "Notes drawn from this project's git history."]
+      : ['Starter tips (not yet from your project)', 'General starter notes, not yet from your project.'];
+  // `$&` laesst den ersten Satz des Hinweises, wie er ist ("Stored notes from earlier sessions.").
+  const hinweis = RAHMEN_HINWEIS.replace(/^.*?\./, herkunft);
   return `🧠 Cachly Brain — ambient recall active (${lessons.length} lessons). ` +
     `${kopf}:\n${rahmeEin(body, hinweis)}\n` +
     `(Relevant lessons for each task are auto-injected per prompt. ~${estimateTokens(body)} tokens.)`;
@@ -988,19 +981,18 @@ function einmalJeThema(liste: Geordnet[]): Geordnet[] {
   return liste.filter((x) => !gesehen.has(x.lektion.topic) && gesehen.add(x.lektion.topic));
 }
 
+const aufTausendstel = (n: number): number => Math.round(n * 1000) / 1000;
+
 /** Die Kandidaten, die gemerkt werden: die besten MERKMAL_KANDIDATEN und jeder ausgewaehlte. */
 function kandidatenFuer(sortiert: Geordnet[], ausgewaehlt: EinblendLektion[]): Kandidat[] {
-  return sortiert
-    .map((x, rang) => ({ x, rang, gezeigt: ausgewaehlt.includes(x.lektion) }))
-    .filter(({ rang, gezeigt }) => rang < MERKMAL_KANDIDATEN || gezeigt)
-    .map(({ x, rang, gezeigt }) => ({
-      thema: String(x.lektion.topic ?? ''),
-      rang,
-      punkte: Math.round(x.punkte * 1000) / 1000,
-      belege: x.belege,
-      leser: typeof x.leser === 'number' && Number.isFinite(x.leser) ? Math.round(x.leser * 1000) / 1000 : null,
-      gezeigt,
-    }));
+  return sortiert.map(({ lektion, punkte, belege, leser }, rang) => ({
+    thema: String(lektion.topic ?? ''),
+    rang,
+    punkte: aufTausendstel(punkte),
+    belege,
+    leser: Number.isFinite(leser) ? aufTausendstel(leser!) : null,
+    gezeigt: ausgewaehlt.includes(lektion),
+  })).filter(({ rang, gezeigt }) => rang < MERKMAL_KANDIDATEN || gezeigt);
 }
 
 /**
@@ -1034,6 +1026,7 @@ export async function promptEinblendung(
     ereignis = 'UserPromptSubmit', editor = '', lernen = true, ort, anker, fetchFn,
   }: PromptEinblendungOptionen = {},
 ): Promise<PromptEinblendung> {
+  const beginn = performance.now();
   const { lessons: alle, quelle } = await holeBestand(cfg, { nebenlauf, abrufMs, fetchFn });
   const bereich = ort && projektKontext(ort.ordner, { ...ort, lektionen: alle });
   const lessons = trenne(alle, bereich, prompt).hier;
@@ -1096,6 +1089,8 @@ export async function promptEinblendung(
     leserMs: o.leserMs,
   };
   const kontext = entscheidung.kontrolle ? '' : promptKontext(auswahl);
+  /** Was wirklich im Kontext steht: in der Kontrollgruppe nichts. */
+  const gezeigt = kontext ? auswahl.lessons : [];
   // Gemerkt wird, was zur Wahl stand: Bedeutungsweg und Wortweg (Basistor).
   const kandidatenListe: Geordnet[] = [
     ...sinn,
@@ -1130,7 +1125,7 @@ export async function promptEinblendung(
         session,
         prompt_tokens: estimateTokens(prompt),
         injected_tokens: kontext ? auswahl.tokens : 0, // Bruttokosten dieses Zuges
-        matches: kontext ? auswahl.lessons.length : 0, // 0 = nichts eingeblendet
+        matches: gezeigt.length, // 0 = nichts eingeblendet
         // Lernen (lernen.ts): Arm und Kontrollgruppe. In der Kontrollgruppe
         // steht hier, was gezeigt WORDEN WAERE.
         arm: entscheidung.arm,
@@ -1153,10 +1148,22 @@ export async function promptEinblendung(
       }) + '\n');
     } catch { /* bestes Bemuehen */ }
   }
-  // Der Anker gilt der Sitzung, nicht der Frage: er bleibt im eigenen Projekt, auch wenn sie ein anderes nennt.
+  // Der ganze Abruf bis hierher, gemessen: Bestand, Sortieren, Leser, Tor. Ohne Editor (Messstand, Proben)
+  // bleibt es bei der Quittung ohne Messung.
+  const ms = performance.now() - beginn;
+  // Anker und Statuszeile gelten der Sitzung, nicht der Frage: sie bleiben im eigenen Projekt, auch wenn sie ein
+  // anderes nennt. Vor einem Edit (PreToolUse) steht keine Quittung im Chat, also zaehlt es auch nicht als Treffer.
+  const eigene = trenne(alle, bereich).hier;
+  if (ort && ereignis === 'UserPromptSubmit') {
+    merkeStatus(ort.heim, cfg.instanceId, {
+      lektionen: eigene.filter((l) => darfEingeblendetWerden(l)).length, // so viele nennt auch startZeile (quittung.ts)
+      geladen: gezeigt,
+      ms,
+    });
+  }
   return {
-    kontext: [anker?.(trenne(alle, bereich).hier).text, kontext].filter(Boolean).join('\n\n'),
-    quittung: kontext ? quittungsZeile(auswahl.lessons) : '',
+    kontext: untereinander(anker?.(eigene).text, kontext),
+    quittung: quittungsZeile(gezeigt, editor ? { ms } : undefined),
     auswahl, quelle, bestand: lessons.length, entscheidung,
   };
 }
