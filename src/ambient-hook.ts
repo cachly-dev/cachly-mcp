@@ -33,6 +33,7 @@
 // gerechnet wird hier.
 
 import { basename } from 'node:path';
+import { apiDesSchluessels } from './credentials.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { parseHookPayload, runEinblendung, stopLernanfrage, stopObservation } from './ambient-cli.js';
@@ -220,10 +221,14 @@ export function editorVon(args: string[], payload: unknown): string {
 }
 
 /** Schluessel und Instanz dieses Laufs, null wenn eins fehlt. */
+/** Der gespeicherte Schluessel geht an seine API, auch wenn ein fremdes Projekt CACHLY_API_URL setzt. */
+const eigeneApi = (jwt: string, umfeld: HookAufruf['umfeld'], url: string): string =>
+  apiDesSchluessels(jwt, { home: umfeld.heim }) || url;
+
 function zugangVon({ apiUrl, umfeld }: Pick<HookAufruf, 'apiUrl' | 'umfeld'>): EinblendConfig | null {
   const jwt = findeSchluessel(umfeld);
   const instanceId = findeInstanz(umfeld);
-  return jwt && instanceId ? { apiUrl, jwt, instanceId } : null;
+  return jwt && instanceId ? { apiUrl: eigeneApi(jwt, umfeld, apiUrl), jwt, instanceId } : null;
 }
 
 /** Startet den Start-Import als Nebenlauf (startwissen-hook.ts). false = nicht gestartet. */
@@ -421,10 +426,10 @@ export async function hookAntwort(aufruf: HookAufruf): Promise<string> {
     // Lazy-Load-Clients: Instanz fehlt oder gehoert nicht zum Schluessel → die des Schluessels (hook-instanz.ts).
     // Hoechstens die halbe Restzeit: die andere Haelfte gehoert der Einblendung.
     if (jwt && !a.keineInstanzAufloesung) {
-      instanceId = await loeseInstanzRechtzeitig({ apiUrl: a.apiUrl, jwt, instanceId, fetchFn: a.fetchFn }, ((a.bis ?? Infinity) - Date.now()) / 2);
+      instanceId = await loeseInstanzRechtzeitig({ apiUrl: eigeneApi(jwt, umfeld, a.apiUrl), jwt, instanceId, fetchFn: a.fetchFn }, ((a.bis ?? Infinity) - Date.now()) / 2);
     }
     if (!jwt || !instanceId) return hookAusgabe(ereignis, wache.ohneBrain());
-    const cfg: EinblendConfig = { apiUrl: a.apiUrl, jwt, instanceId };
+    const cfg: EinblendConfig = { apiUrl: eigeneApi(jwt, umfeld, a.apiUrl), jwt, instanceId };
 
     // Startmarke fuer die Lern-Rueckfrage ohne Protokoll (lern-rueckfrage.ts):
     // Zeit und Git-Stand dieser Sitzung. Nur Claude Code, nur lokal, nie Netz.

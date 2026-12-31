@@ -11,7 +11,8 @@ import { detectNamespace } from '../namespace.js';
 import { simpleHash } from '../confidence.js';
 import { scanKeys } from '../utils.js';
 import { cachlyUrl } from '../cachly-url.js';
-import { indexSperre } from '../index-ordner.js';
+import { indexSperre, istGeheimnisDatei } from '../index-ordner.js';
+import { schwaerze } from '../geheimnis-filter.js';
 import { zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
 
 interface SemanticSearchResponse {
@@ -558,7 +559,8 @@ export async function handleCacheTool(
             if (name.startsWith('.') || ['node_modules', 'dist', 'build', '__pycache__', 'vendor'].includes(name))
               continue;
             await walk(full);
-          } else if (entry.isFile() && ALLOWED_EXT.has(extname(entry.name as unknown as string).toLowerCase())) {
+          } else if (entry.isFile() && ALLOWED_EXT.has(extname(entry.name as unknown as string).toLowerCase())
+            && !istGeheimnisDatei(String(entry.name))) {
             files.push(full);
           }
         }
@@ -630,7 +632,10 @@ export async function handleCacheTool(
           continue;
         }
 
-        const excerpt = content.slice(0, summary_chars).replace(/\s+/g, ' ').trim();
+        // Schluessel im Quelltext kommen nie ins Brain (geheimnis-filter.ts). Erst schwaerzen, dann
+        // kuerzen: ein an der Grenze halbierter Schluessel passte auf kein Muster mehr.
+        const excerpt = schwaerze(content.slice(0, summary_chars + 4096)).text
+          .slice(0, summary_chars).replace(/\s+/g, ' ').trim();
 
         // ── Layer 1: Keyword index in Valkey (always works, no embedding needed) ──
         const idxKey = `cachly:idx:${relPath}`;

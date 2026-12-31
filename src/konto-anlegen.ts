@@ -207,7 +207,8 @@ export async function sichereKonto(opt: KontoOptionen): Promise<KontoErgebnis> {
               holen: opt.holen,
               env: opt.env,
               fristMs: Math.min(rest, opt.anfrageMs ?? SOFORT_TEST_FRIST_MS),
-              speichern: (key) => saveApiKey(key, opt),
+              // Nur der Heimordner: opt.apiUrl kommt aus der Umgebung und ist keine ausdrueckliche Wahl.
+              speichern: (key) => saveApiKey(key, { home: opt.home }),
               onAnmeldungNoetig: () => { anmeldungNoetig = true; },
             });
             if (!test) {

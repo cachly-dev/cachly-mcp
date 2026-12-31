@@ -45,6 +45,10 @@ import { istRemoteErlaubt } from './remote-zugang.js';
 import { HINWEISE } from './werkzeug-hinweise.js';
 import { fremdHinweis, trenne } from './projekt-bereich.js';
 import { anderswoZeile, serverBereich, stempelFuer, suchBereich } from './server-bereich.js';
+import { fuerEigenenSpeicher, hinweise, markiert, type EigenerWeg } from './schreibtor.js';
+import { STRENG, schwaerzePersonendatenFelder } from './personendaten-filter.js';
+import { artenFuerStufe, holePersonendatenStufe } from './personendaten-stufe.js';
+import { BINDUNG_FEHLERCODE } from './schluessel-bindung.js';
 
 // ── 1. Fehler einordnen ──────────────────────────────────────────────────────
 
@@ -384,6 +388,7 @@ export function istWiederholbar(name: string): boolean {
 /** Codes, bei denen keine Verbindung zustande kam: die Anfrage hat den Server nie erreicht. */
 const NIE_ANGEKOMMEN = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT',
+  BINDUNG_FEHLERCODE, // gar nicht erst gesendet (schluessel-bindung.ts)
 ]);
 const ZERTIFIKAT_CODE = /CERT|SELF_SIGNED|UNABLE_TO_(GET_ISSUER|VERIFY)/;
 const nieAngekommen = (codes: readonly string[]): boolean =>
@@ -681,6 +686,20 @@ export function lernKoerper(name: string, args: Record<string, unknown>): Record
   return k;
 }
 
+/**
+ * Schreibtor fuer Kanal B (schreibtor.ts): dieselben Regeln wie auf dem direkten
+ * Weg. Geheimnisse und Personendaten werden geschwaerzt, ein Verdacht markiert.
+ * Die Stufe der Organisation wird nur gefragt, wenn ueberhaupt Personendaten im
+ * Text stehen (strengste Stufe als Probe).
+ */
+async function durchsSchreibtor<T extends Record<string, unknown>>(ziel: HttpsZiel, felder: T): Promise<EigenerWeg<T>> {
+  const vielleicht = schwaerzePersonendatenFelder(felder, STRENG).arten.length > 0;
+  const arten = vielleicht
+    ? artenFuerStufe(await holePersonendatenStufe(ziel.instanzId, <R>() => rest<R>(ziel, 'GET', '/personendaten-schutz')))
+    : [];
+  return fuerEigenenSpeicher(felder, arten);
+}
+
 /** Felder, die REST nicht kennt: sie gehen ueber Kanal B verloren. */
 const LERN_FELDER_OHNE_REST = ['depends_on', 'gilt_fuer', 'ersetzt', 'gilt_ab', 'laeuft_ab', 'frist_vorlauf', 'service', 'service_kind'];
 
@@ -725,7 +744,12 @@ export async function rufeRestFallback(
 
     case 'learn_from_attempts':
     case 'team_learn': {
-      const koerper: Record<string, unknown> = { ...lernKoerper(name, args), projekt: stempelFuer(null, args).projekt ?? null };
+      const tor = await durchsSchreibtor(ziel, lernKoerper(name, args));
+      const koerper: Record<string, unknown> = {
+        ...tor.felder,
+        ...(tor.verdacht.length ? { tags: markiert(tor.felder.tags, tor.verdacht) } : {}),
+        projekt: stempelFuer(null, args).projekt ?? null,
+      };
       const a = await rest<{ ok?: boolean; topic?: string; room?: string; proposed?: boolean }>(ziel, 'POST', '/learn', koerper);
       const verloren = LERN_FELDER_OHNE_REST.filter((f) => args[f] !== undefined && args[f] !== '');
       const satz = a.proposed
@@ -734,7 +758,7 @@ export async function rufeRestFallback(
       const hinweis = verloren.length
         ? `\n_Not stored over this channel: ${verloren.join(', ')}. Save again once the direct connection works._`
         : '';
-      return ok(satz + hinweis);
+      return ok([satz + hinweis, ...hinweise(tor)].join('\n'));
     }
 
     case 'team_recall': {
@@ -781,9 +805,13 @@ export async function rufeRestFallback(
       const content = str(args.content);
       if (!key || !content) return { text: 'remember_context needs "key" and "content".', isError: true, kanal: 'rest' };
       const ttl = zahl(args.ttl, 86_400, 7 * 86_400);
-      const a = await rest<{ stored?: boolean }>(ziel, 'POST', '/context', { key, content, ttl });
+      const tor = await durchsSchreibtor(ziel, { key, content });
+      const a = await rest<{ stored?: boolean }>(ziel, 'POST', '/context', { ...tor.felder, ttl });
       if (!a.stored) return { text: 'The Brain did not store the entry (instance not running).', isError: true, kanal: 'rest' };
-      return ok(`✅ Remembered \`${key}\` as a work-in-progress note (category "wip", ${Math.round(ttl / 3600)} h).`);
+      return ok([
+        `✅ Remembered \`${tor.felder.key}\` as a work-in-progress note (category "wip", ${Math.round(ttl / 3600)} h).`,
+        ...hinweise(tor, 'notiz'),
+      ].join('\n'));
     }
 
     case 'brain_predict': {

@@ -793,6 +793,6 @@ it('die Statuszeile zieht weder Suche noch Server nach (Startzeit, statusline.ts
   };
   folge(join(SDK, 'src', 'statusline.ts'));
   expect([...gesehen].map((d) => d.replace(/^.*[\\/]/, '')).sort()).toEqual([
-    'bestand-datei.ts', 'credentials.ts', 'hook-zugang.ts', 'platten-ablage.ts', 'status-cache.ts', 'statusline.ts', 'zugang.ts',
+    'bestand-datei.ts', 'credentials.ts', 'git-ohne-shell.ts', 'hook-zugang.ts', 'platten-ablage.ts', 'status-cache.ts', 'statusline.ts', 'zugang.ts',
   ]);
 });

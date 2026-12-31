@@ -37,6 +37,7 @@
 
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { GIT_PFADE_ROH } from './git-ohne-shell.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -263,7 +264,7 @@ export function gitStand(projekt: string): string | null {
   try {
     const opt = { cwd: projekt, encoding: 'utf-8' as const, timeout: 3000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 };
     const kopf = spawnSync('git', ['rev-parse', 'HEAD'], opt);
-    const liste = spawnSync('git', ['ls-files', '-z', '--modified', '--others', '--exclude-standard'], opt);
+    const liste = spawnSync('git', [...GIT_PFADE_ROH, 'ls-files', '-z', '--modified', '--others', '--exclude-standard'], opt);
     if (liste.status !== 0) return null;
     const head = kopf.status === 0 ? String(kopf.stdout).trim() : 'ohne-commit';
     const summe = createHash('sha1');

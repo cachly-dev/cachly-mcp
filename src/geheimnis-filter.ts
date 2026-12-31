@@ -28,7 +28,7 @@ import { klartext } from './klartext.js';
 
 export const GESCHWAERZT = '[GESCHWAERZT]';
 
-interface Muster {
+export interface Muster {
   name: string;
   re: RegExp;
   /** Index der Gruppe, die geschwaerzt wird; ohne Angabe der ganze Treffer. */
@@ -45,20 +45,22 @@ const PLATZHALTER_X = /x{12,}/i;
 
 // Hat der Wert sowohl Ziffern als auch Buchstaben? Trennt `st.7f3a9c...` von
 // `getToken()` und `string`, wo ein Name (kein Schluessel) hinter `token:` steht.
-const GEMISCHT = (w: string) => /\d/.test(w) && /[A-Za-z]/.test(w);
+export const GEMISCHT = (w: string) => /\d/.test(w) && /[A-Za-z]/.test(w);
 
 // Gemessen am eigenen Bestand (810 Lektionen, 07.10.2026): alle 7 Treffer der
 // ersten Fassung waren Verweise statt Werte — `Passwort = PULS_PASSWORD im
 // Infisical`, `api_key: os.environ/OPENAI_API_KEY`. Ein Variablenname ist die
 // gewuenschte Schreibweise und bleibt stehen.
-const VERWEIS = (w: string) => /^[A-Z][A-Z0-9_]{2,}$/.test(w) || /environ|process\.env|secrets\./i.test(w);
+export const VERWEIS = (w: string) => /^[A-Z][A-Z0-9_]{2,}$/.test(w) || /environ|process\.env|secrets\./i.test(w);
 
 // Zugangsdaten zu einer Datenbank auf dem eigenen Rechner (Test-Container)
 // sind Teil der Anleitung, kein Geheimnis.
 const LOKAL = '(?!(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\])[:/\\s])';
 
-const MUSTER: Muster[] = [
-  { name: 'privater Schluessel', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
+/** Server ergaenzt Befehlsformen (geheimnis-befehle.ts); das Hook-Buendel an seiner Groessengrenze nicht. */
+export const MUSTER: Muster[] = [
+  // Auch PGP ("PRIVATE KEY BLOCK").
+  { name: 'privater Schluessel', re: /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g },
   { name: 'AWS-Zugangsschluessel', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { name: 'GitHub-Token', re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b/g },
   { name: 'GitLab-Token', re: /\bglpat-[A-Za-z0-9_-]{20,}\b/g },
@@ -90,7 +92,8 @@ const MUSTER: Muster[] = [
     name: 'Passwort in URL',
     // Das Schema ist begrenzt und ohne \b: `a-a-a-...` kostete sonst je Wortgrenze den ganzen
     // Rest (100 KB: mehrere Sekunden). Geschwaerzt wird ohnehin nur die Gruppe.
-    re: new RegExp(`[a-z][a-z0-9+.-]{0,30}:\\/\\/[^\\s:/@]+:((?![$<{])[^\\s/@]{6,})@${LOKAL}`, 'gi'),
+    // Der Nutzername darf fehlen: `redis://:passwort@host` ist die uebliche Form bei Redis und Valkey.
+    re: new RegExp(`[a-z][a-z0-9+.-]{0,30}:\\/\\/[^\\s:/@]*:((?![$<{])[^\\s/@]{6,})@${LOKAL}`, 'gi'),
     gruppe: 1,
   },
   // Kein \b vor dem Stichwort: `DB_PASSWORD=...` und `AWS_SECRET_ACCESS_KEY=...`

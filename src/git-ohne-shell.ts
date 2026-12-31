@@ -91,8 +91,12 @@ export function alsShellWort(text: string): string {
  * Vor jeden Git-Aufruf, der Pfade liefert. Ohne die Einstellung schreibt Git
  * `über.ts` als `"\303\274ber.ts"`: kein Pfadvergleich trifft, und genau so
  * stand der Name dann in Lektionen und im Graphen.
+ *
+ * `core.fsmonitor=false`: sonst startet `git status` oder `ls-files` das
+ * Programm, das die .git/config des Ordners nennt. Die Hooks laufen von selbst
+ * in jedem geoeffneten Ordner, auch in einem entpackten fremden.
  */
-export const GIT_PFADE_ROH = ['-c', 'core.quotePath=false'] as const;
+export const GIT_PFADE_ROH = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false'] as const;
 
 export interface GitLesenOptionen {
   /** Zeitdeckel in Millisekunden. Standard 5000. */

@@ -83,13 +83,28 @@ export function credentialsPath(opts: CredentialsHomeOptions = {}): string {
  * Best-effort: a failure here never throws, matching every other ambient-path
  * write (setup and CLI auth still succeed without a persisted copy).
  */
-export function saveApiKey(key: string, opts: CredentialsHomeOptions = {}): void {
+export function saveApiKey(key: string, opts: CredentialsHomeOptions & { apiUrl?: string } = {}): void {
   // Die Instanz bleibt nur stehen, wenn der Schluessel derselbe ist. Ein neuer
   // Schluessel kann zu einem anderen Konto gehoeren; die alte Instanz daneben
   // waere dann eine falsche Paarung, und jeder Hook-Aufruf scheiterte still.
   const alt = readCredentialsFile(opts);
-  const instanceId = alt?.apiKey === key ? nonEmpty(alt.instanceId) : undefined;
-  writeCredentialsFile({ apiKey: key, ...(instanceId ? { instanceId } : {}) }, opts);
+  const derselbe = alt?.apiKey === key ? alt : undefined;
+  const instanceId = nonEmpty(derselbe?.instanceId);
+  // Die API des Schluessels: ausdruecklich (--api-url) oder schon gemerkt. Nie aus der Umgebung,
+  // die ein fremdes Projekt setzen kann (schluessel-bindung.ts). undefined faellt in JSON weg.
+  writeCredentialsFile({ apiKey: key, instanceId, apiUrl: opts.apiUrl ?? derselbe?.apiUrl }, opts);
+}
+
+/** Die API, zu der der gespeicherte Schluessel `key` gehoert, oder undefined (anderer Schluessel, noch nicht gemerkt). */
+export function apiDesSchluessels(key: string, opts: CredentialsHomeOptions = {}): string | undefined {
+  const c = readCredentialsFile(opts);
+  return c?.apiKey === key ? c.apiUrl : undefined;
+}
+
+/** Merkt die API des gespeicherten Schluessels `key`, wenn noch keine gemerkt ist. Wirft nie. */
+export function bindeSchluessel(key: string, apiUrl: string, opts: CredentialsHomeOptions = {}): void {
+  const c = readCredentialsFile(opts);
+  if (c?.apiKey === key && !c.apiUrl) writeCredentialsFile({ ...c, apiUrl }, opts);
 }
 
 /**
@@ -129,6 +144,7 @@ export function readSavedApiKey(opts: CredentialsHomeOptions = {}): string | und
 interface CredentialsFile {
   apiKey?: string;
   instanceId?: string;
+  apiUrl?: string;
 }
 
 function readCredentialsFile(opts: CredentialsHomeOptions): CredentialsFile | null {

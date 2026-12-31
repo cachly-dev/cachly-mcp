@@ -41,11 +41,9 @@ import {
 const WURZEL = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EINSTIEG = join(WURZEL, 'src', 'ambient-hook-start.ts');
 
+// Kurz gehalten: jedes Byte zaehlt bis zur Spiegel-Grenze. Aufruf und Zweck stehen in ambient-hook-start.ts.
 const KOPF = `#!/usr/bin/env node
-// ERZEUGT — NICHT VON HAND AENDERN.
-// cachly Hook-Buendel: Einblendung, Sitzungs-Briefing, Schreibbeleg. Ohne npx, ohne node_modules.
-// Quelle: sdk/mcp/src/ambient-hook-start.ts. Erzeugen: cd sdk/mcp && npm run plugin-hooks:write
-// Aufruf: node cachly-ambient-einblendung.mjs <Ereignis> [--plugin|--cursor|--copilot|--codex|--gemini|--grok|--antigravity]`;
+// ERZEUGT (npm run plugin-hooks:write), NICHT AENDERN.`;
 
 /**
  * Der Server-Starter des Plugins (10.11.2026): laedt die Kopie aus
@@ -99,8 +97,8 @@ const OHNE_NEBENWIRKUNG = {
   },
 };
 
-/** Ab so vielen Eintraegen lohnt sich die Umformung einer Liste. */
-const LISTE_AB = 50;
+/** Ab so vielen Eintraegen lohnt sich die Umformung einer Liste (16 statt 50: rund 200 Byte). */
+const LISTE_AB = 16;
 
 /**
  * Eine Liste einfacher Zeichenketten kostet je Eintrag drei Byte Rahmen (`"…",`), als eine

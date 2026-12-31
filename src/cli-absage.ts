@@ -4,6 +4,7 @@
  * "stats HTTP 401", "fetch failed" oder "Unexpected token '<'".
  */
 import { cachlyUrl, type UrlQuelle } from './cachly-url.js';
+import { BINDUNG_FEHLERCODE } from './schluessel-bindung.js';
 
 /** Der Server hat geantwortet, aber nicht mit Daten (WLAN-Anmeldeseite, Proxy, falsche Adresse). */
 export class KeineDaten extends Error {
@@ -38,6 +39,8 @@ export function absageZuStatus(status: number, befehl: UrlQuelle): string {
 /** Satz und naechster Schritt, wenn keine brauchbare Antwort kam. */
 export function absageZuFehler(e: unknown, adresse: string): string {
   if (e instanceof KeineDaten) return `${e.message}\n   → Open a web page in your browser to sign in to the network, then try again.`;
+  // Nicht "unerreichbar": der Aufruf wurde bewusst nicht gesendet.
+  if ((e as { code?: unknown } | null)?.code === BINDUNG_FEHLERCODE) return (e as Error).message;
   const grund = (e as { cause?: { code?: unknown } } | null)?.cause?.code;
   const zeit = e instanceof Error && e.name === 'TimeoutError' ? 'timed out' : undefined;
   const zusatz = zeit ?? (typeof grund === 'string' ? grund : undefined);

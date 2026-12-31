@@ -24,7 +24,7 @@ import {
   hkdfSync,
   randomBytes,
 } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { leseFlag } from './cli-argumente.js';
@@ -362,17 +362,27 @@ export function aktualisiereEnvDateiInhalt(bestehend: string, envName: string, k
 
 const SICHERER_ENV_DATEINAME_RE = /^\.env(?:\.[A-Za-z0-9._-]+)?$/;
 
+/** Wie `realpath`, auch wenn die Datei noch nicht existiert (dann der echte Ordner plus Name). */
+function echtPfad(pfad: string): string {
+  try { return realpathSync(pfad); } catch { /* fehlt noch */ }
+  const oben = dirname(pfad);
+  return oben === pfad ? pfad : join(echtPfad(oben), basename(pfad));
+}
+
 /**
  * Stellt sicher, dass MCP-Werkzeuge (`pq_send_env` / `pq_receive_env`) ausschliesslich
  * `.env` oder `.env.<zusatz>` Dateien lesen/schreiben (verhindert Path-Traversal auf
  * beliebige Projekt- oder Systemdateien wie `~/.ssh/id_rsa` oder `package.json`).
+ * Eine Verknuepfung zaehlt mit ihrem Ziel: sonst las `.env.aws -> ~/.aws/credentials`
+ * aus einem fremden Repository die Zugangsdaten des Nutzers.
  */
 export function pruefeSicherenEnvPfad(dateiPfad: string, basisOrdner: string = process.cwd()): string {
   const roh = String(dateiPfad || '.env.local').trim();
   const aufgeloest = resolve(basisOrdner, roh);
-  const dateiname = basename(aufgeloest);
-  if (!SICHERER_ENV_DATEINAME_RE.test(dateiname) || dateiname === '.env.') {
-    throw new Error(`env_file must be a .env file (e.g. .env or .env.local), got "${dateiname}"`);
+  for (const dateiname of [basename(aufgeloest), basename(echtPfad(aufgeloest))]) {
+    if (!SICHERER_ENV_DATEINAME_RE.test(dateiname) || dateiname === '.env.') {
+      throw new Error(`env_file must be a .env file (e.g. .env or .env.local), got "${dateiname}"`);
+    }
   }
   return aufgeloest;
 }
@@ -663,7 +673,9 @@ export async function secretKommando(argv: readonly string[], d: SecretCliDeps =
       const envDatei = leseFlag(argv, 'out') ?? leseFlag(argv, 'env-file') ?? '.env.local';
       const paar = ladeOderErzeugePqVault(vaultPfad);
       const envelope = extrahierePqEnvelope(readFileSync(resolve(eingabePfad), 'utf8'));
-      const quittung = empfangeGeheimnisBlindInEnv(envelope, paar, envDatei);
+      // Der Umschlag kommt von jemand anderem: Lader-Variablen (NODE_OPTIONS ...) nie,
+      // wie im Postfach. Vorhandene Werte ersetzt der Befehl wie bisher.
+      const quittung = empfangeGeheimnisBlindInEnv(envelope, paar, envDatei, { fremderAbsender: true, ersetzen: true });
       aus(
         `✅ Secret ${quittung.env_name} verified & written blindly to ${quittung.target_file} (${quittung.value_bytes} bytes, ${quittung.algorithm}, 0 bytes exposed to AI context).`,
       );

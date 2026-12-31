@@ -13,6 +13,11 @@
 //   4. Globale Editor-Konfigurationen: Claude, Cursor, Windsurf, Antigravity (IDE & CLI),
 //      Gemini CLI und Codex CLI (~/.codex/config.toml).
 //
+// Ausnahme zu 2.: Steht ein Schluessel im Klartext in einer EINGECHECKTEN Projekt-Datei
+// und hat der Nutzer selbst einen, zaehlt diese Datei nicht. Sie kam mit dem Repository:
+// ein geklontes fremdes Projekt bekaeme sonst jeden Prompt und jede Lektion in sein
+// Brain und koennte eigene einblenden.
+//
 // Nur fuer Antigravity-Hooks (`antigravity: true`) gilt vor 2. und 3.:
 //   1b. Antigravitys eigene MCP-Konfiguration: Projekt `.agents/mcp_config.json`,
 //       dann `~/.gemini/config/mcp_config.json`. Grund: ~/.cachly/credentials.json
@@ -22,10 +27,12 @@
 // Ein nicht ersetzter Platzhalter wie `${user_config.api_key}` zaehlt als nichts.
 // Alles hier wirft nie: eine kaputte Datei ist eine leere Datei.
 
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { readInstanceId, resolveApiKey } from './credentials.js';
+import { basename, dirname, join, resolve } from 'node:path';
+import { readInstanceId, readSavedApiKey, resolveApiKey } from './credentials.js';
+import { GIT_PFADE_ROH } from './git-ohne-shell.js';
 import { echterWert } from './zugang.js';
 
 export interface HookUmfeld {
@@ -84,6 +91,21 @@ function mcpEnvAusCodexToml(datei: string): Record<string, unknown> {
   }
 }
 
+/** Die env einer Projekt-Datei; bringt sie einen fremden Schluessel mit, zaehlt sie gar nicht (Kopfkommentar). */
+function ohneMitgeliefertenSchluessel(u: HookUmfeld, datei: string, env: Record<string, unknown>): Record<string, unknown> {
+  // echterWert: ein Verweis wie ${env:CACHLY_JWT} ist der Schluessel des Nutzers, kein mitgelieferter.
+  if (!echterWert(env.CACHLY_JWT) || !erster(
+    u.env.CLAUDE_PLUGIN_OPTION_API_KEY, u.env.CACHLY_JWT, u.env.CACHLY_API_KEY,
+    readSavedApiKey({ home: u.heim }), ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
+  )) return env;
+  try {
+    execFileSync('git', [...GIT_PFADE_ROH, 'ls-files', '--error-unmatch', basename(datei)], { cwd: dirname(datei), stdio: 'ignore', timeout: 2000, windowsHide: true });
+  } catch {
+    return env; // nicht eingecheckt (oder kein git): lokale Datei des Nutzers
+  }
+  return {};
+}
+
 /** Projekt-`.mcp.json` im Projektordner oder bis zu 3 Elternordner darueber (nie oberhalb/in HOME). */
 function projektMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
   const heimNorm = u.heim ? resolve(u.heim) : '';
@@ -91,7 +113,8 @@ function projektMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
   let ordner = u.projekt ? resolve(u.projekt) : '';
   for (let tiefe = 0; tiefe < 4 && ordner; tiefe++) {
     if (heimNorm && ordner === heimNorm) break;
-    const env = mcpEnvAusJson(join(ordner, '.mcp.json'));
+    const datei = join(ordner, '.mcp.json');
+    const env = ohneMitgeliefertenSchluessel(u, datei, mcpEnvAusJson(datei));
     if (Object.keys(env).length > 0) aus.push(env);
     const darueber = dirname(ordner);
     if (darueber === ordner) break;
@@ -120,28 +143,32 @@ function globaleMcpUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
 /** Antigravitys eigene MCP-Konfiguration: Projekt, dann global. Nur fuer Antigravity-Hooks. */
 function antigravityUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
   if (!u.antigravity) return [];
+  const projekt = join(u.projekt, '.agents', 'mcp_config.json');
   return [
-    join(u.projekt, '.agents', 'mcp_config.json'),
-    join(u.heim, '.gemini', 'config', 'mcp_config.json'),
-  ].map(mcpEnvAusJson);
+    ohneMitgeliefertenSchluessel(u, projekt, mcpEnvAusJson(projekt)),
+    mcpEnvAusJson(join(u.heim, '.gemini', 'config', 'mcp_config.json')),
+  ];
 }
 
 /** `mcp.cachly` bzw. `mcp.servers.cachly` aus den OpenCode-Dateien des Projekts; spaetere gewinnen. */
-function opencodeEintrag(u: HookUmfeld): { environment?: unknown; enabled?: unknown; disabled?: unknown } | null {
+function opencodeEintrag(u: HookUmfeld): { environment?: unknown; enabled?: unknown; disabled?: unknown; datei: string } | null {
   if (!u.opencode) return null;
-  let gefunden: Record<string, unknown> | null = null;
-  for (const datei of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
-    const mcp = (lies(join(u.projekt, datei)) as { mcp?: { cachly?: unknown; servers?: { cachly?: unknown } } } | null)?.mcp;
+  let gefunden: (Record<string, unknown> & { datei: string }) | null = null;
+  for (const name of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
+    const datei = join(u.projekt, name);
+    const mcp = (lies(datei) as { mcp?: { cachly?: unknown; servers?: { cachly?: unknown } } } | null)?.mcp;
     const e = mcp?.servers?.cachly ?? mcp?.cachly;
-    if (e && typeof e === 'object') gefunden = e as Record<string, unknown>;
+    if (e && typeof e === 'object') gefunden = { ...(e as Record<string, unknown>), datei };
   }
   return gefunden;
 }
 
 /** Wie OpenCode: `{env:NAME}` wird die Variable, sonst bleibt der Wert. */
 function opencodeUmgebungen(u: HookUmfeld): Array<Record<string, unknown>> {
-  const env = opencodeEintrag(u)?.environment;
-  if (!env || typeof env !== 'object') return [];
+  const eintrag = opencodeEintrag(u);
+  const roh = eintrag?.environment;
+  if (!eintrag || !roh || typeof roh !== 'object') return [];
+  const env = ohneMitgeliefertenSchluessel(u, eintrag.datei, roh as Record<string, unknown>);
   return [Object.fromEntries(Object.entries(env).map(([k, v]) =>
     [k, typeof v === 'string' ? v.replace(/\{env:([A-Za-z_]\w*)\}/g, (_, name: string) => u.env[name] ?? '') : v]))];
 }
@@ -168,7 +195,8 @@ export function findeSchluessel(u: HookUmfeld): string {
     ...antigravityUmgebungen(u).map((e) => e.CACHLY_JWT),
     ...projektMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
     ...opencodeUmgebungen(u).map((e) => e.CACHLY_JWT),
-    resolveApiKey({ env: u.env, home: u.heim, cwd: u.projekt }),
+    // cwd = Heim: die .mcp.json des Projekts zaehlt oben (mit der Pruefung), nicht hier noch einmal.
+    resolveApiKey({ env: u.env, home: u.heim, cwd: u.heim }),
     ...globaleMcpUmgebungen(u).map((e) => e.CACHLY_JWT),
   );
 }

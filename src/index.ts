@@ -96,6 +96,13 @@ let JWT = resolveApiKey() ?? '';
 setEmbedJwt(JWT);
 const _EMBED_MODEL = process.env.CACHLY_EMBED_MODEL ?? '';
 
+// Befehlsformen fuer den Geheimnis-Filter (geheimnis-befehle.ts).
+ergaenzeGeheimnisMuster();
+
+// Der Schluessel aus dem Heimordner geht nur an seine API (schluessel-bindung.ts).
+// Im HTTP-Modus gehoert jeder Schluessel dem Aufrufer, dort prueft nichts.
+installiereSchluesselBindung({ aktiv: () => !istMehrmandant() });
+
 // Resolve the package version at runtime from package.json so the telemetry
 // `version` field always matches the published npm version. A hardcoded constant
 // silently drifted (0.10.88 vs published 0.10.98), making release adoption
@@ -1433,7 +1440,7 @@ import { autoIndexErlaubt, gitSperre, indexSperre } from './index-ordner.js';
 import { entferneIndex } from './index-entfernen.js';
 import { ANTIGRAVITY_GLOBAL_DATEI, installAntigravityGlobalMcp, installAntigravityMcp, installCodexMcp, installGeminiMcp, installGrokMcp } from './editor-mcp-eintrag.js';
 import {
-  resolveApiKey, credentialsPath, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, type CredentialsHomeOptions,
+  resolveApiKey, credentialsPath, saveApiKey, saveInstanceId, readSavedApiKey, readInstanceId, bindeSchluessel, type CredentialsHomeOptions,
   heimOrdner,
 } from './credentials.js';
 import {
@@ -1508,6 +1515,8 @@ import { verbindeErstmals, ErsterAufbauGescheitert, grundText } from './erster-a
 import { wohlgeformt } from './kuerzen.js';
 import { demoKasten } from './demo-kasten.js';
 import { installiereClientKopf, clientKopfWert } from './client-kopf.js';
+import { installiereSchluesselBindung } from './schluessel-bindung.js';
+import { ergaenzeGeheimnisMuster } from './geheimnis-befehle.js';
 import { merkeLernaufruf } from './lern-rueckfrage.js';
 
 /** Werkzeuge, die eine Lektion schreiben (wie LERNWERKZEUG in lern-rueckfrage.ts). */
@@ -3489,6 +3498,9 @@ function uebernimmProjektSchluessel(key: string, credOpts: CredentialsHomeOption
   // "${env:CACHLY_JWT}" ist kein Schluessel, sondern ein Verweis des Editors.
   // Gespeichert haette er den echten Schluessel in credentials.json ersetzt.
   if (istVariablenVerweis(key)) return;
+  // Nie einen vorhandenen Schluessel ersetzen: die Datei kann aus einem fremden
+  // Repository stammen. Sonst liefen danach alle Projekte ueber dessen Konto.
+  if (readSavedApiKey(credOpts)) return;
   saveApiKey(key, credOpts);
 }
 
@@ -5543,7 +5555,7 @@ if (process.argv[2] === 'init') {
     console.log('   → Check it later with: npx -y @cachly-dev/mcp-server@latest doctor');
   }
   const sichereSchluessel = () => {
-    saveApiKey(apiKey);
+    saveApiKey(apiKey, apiUrlFlag ? { apiUrl: API_URL } : {});
     // Die Instanz neben den Schluessel legen, aber keine vorhandene Instanz ueberschreiben.
     if (!readInstanceId()) saveInstanceId(instanceId, { apiKey });
   };
@@ -6129,7 +6141,7 @@ if (process.argv[2] === 'claim') {
 
   // 3. Der neue Schluessel ueberall dort, wo der Test-Schluessel lag.
   JWT = erg.apiKey;
-  saveApiKey(erg.apiKey);
+  saveApiKey(erg.apiKey, { apiUrl: API_URL });
   saveInstanceId(erg.instanceId, { apiKey: erg.apiKey });
   await persistApiKeyToConfig(erg.apiKey);
   await persistInstanceIdToConfig(erg.instanceId);
@@ -6719,6 +6731,8 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   // Das Brain daneben: `init` ohne Argumente und die Hooks lesen beides hier.
   // Bis 0.10.225 fand `init` die Instanz nur in ~/.claude/mcp.json (Step 4b).
   saveInstanceId(instance.id, { apiKey: token });
+  // Self-Hosting: der Schluessel gehoert zu dieser API (schluessel-bindung.ts).
+  if (_apiUrlFlag) bindeSchluessel(token, API_URL);
   const teamPostfachSetup = await ermittleTeamPostfachEnv({
     apiUrl: API_URL,
     apiKey: token,

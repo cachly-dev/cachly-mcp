@@ -39,14 +39,39 @@ function heimOrdner(env: Umgebung): string[] {
   return alle.filter((h): h is string => !!h?.trim());
 }
 
+/** Ordner im Heimverzeichnis, in denen Schluessel liegen: die liest der Index nie. */
+const SCHLUESSEL_ORDNER = ['.ssh', '.aws', '.gnupg', '.kube', '.azure', '.docker', '.cachly', '.config/gcloud', '.password-store'];
+
+/**
+ * Dateien, deren Inhalt selbst ein Geheimnis ist: nie in den Index, auch nicht
+ * ueber `extensions`. Quelltext wie credentials.ts bleibt drin.
+ */
+const GEHEIMNIS_DATEI = new RegExp(
+  '^(?:\\.env(?!\\.(?:example|sample|template|dist)$)(?:\\..*)?|.*\\.env'
+  + '|.*\\.(?:pem|key|p12|pfx|jks|keystore|ppk|kdbx)|.*\\.tfstate(?:\\.backup)?'
+  + '|id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\\.(?:json|ya?ml|toml|ini|txt))?'
+  + '|secrets?\\.(?:json|ya?ml|toml)|\\.(?:npmrc|netrc|pgpass|git-credentials)|pq-vault\\.json|agent-identity\\.json)$',
+  'i',
+);
+
+export function istGeheimnisDatei(name: string): boolean {
+  return GEHEIMNIS_DATEI.test(name);
+}
+
 /** Warum dieser Ordner nie indiziert wird, auch nicht auf Zuruf. '' = darf. */
 export function indexSperre(ordner: string, env: Umgebung = process.env): string {
   const o = echt(ordner);
   if (o === parse(o).root) return 'the root of a drive or file system';
-  const wege = heimOrdner(env).map((h) => relative(o, echt(h)));
+  const heime = heimOrdner(env);
+  const wege = heime.map((h) => relative(o, echt(h)));
   if (wege.includes('')) return 'your home folder';
   const darunter = (r: string): boolean => r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r);
-  return wege.some(darunter) ? 'a folder above your home folder' : '';
+  if (wege.some(darunter)) return 'a folder above your home folder';
+  const geheim = heime.some((h) => SCHLUESSEL_ORDNER.some((n) => {
+    const weg = relative(echt(join(h, ...n.split('/'))), o);
+    return weg === '' || darunter(weg);
+  }));
+  return geheim ? 'a folder that holds keys and credentials' : '';
 }
 
 /**
