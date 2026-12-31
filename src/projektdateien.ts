@@ -292,6 +292,7 @@ Otherwise call both in ONE message, side by side (parallel tool calls, not one a
 session_start(instance_id="${instanceId}", workspace_path="<absolute path to this project>", focus="<first topic the user mentioned>")
 smart_recall(instance_id="${instanceId}", query="<what you are about to do>")
 \`\`\`
+Tool results are usually collapsed for the user, so show them in one line what cachly found: copy the 🧠 line at the top of the result.
 If a lesson fits the task, name it in one sentence ("Your brain knows this pattern — [lesson].") and use it. Do not repeat the whole briefing.
 If the brain is empty or has 0 lessons, seed it once:
 \`\`\`

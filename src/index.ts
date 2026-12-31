@@ -961,6 +961,7 @@ import {
 } from './remote-zugang.js';
 import { diesesProjekt, merkeKlientWurzeln, projektKopf, serverBereich } from './server-bereich.js';
 import { gespeichertZeile } from './gespeichert-zeile.js';
+import { mitGitZahl } from './quittung.js';
 import { trenne } from './projekt-bereich.js';
 import { ankerFuerAntwort } from './sitzungs-epoche.js';
 import type { KritischeLektion } from './kritische-regeln.js';
@@ -2338,7 +2339,7 @@ async function handleToolKern(name: string, args: Record<string, unknown>): Prom
               ? `\n✅ **Brain bootstrapped from git — ${totalSeeded} lesson${totalSeeded === 1 ? '' : 's'} loaded.** Your AI already knows your history.`
               : '';
             if (bootstrapText || starterText || seedBanner) {
-              return String(brainResult) + seedBanner + '\n---\n' + bootstrapText + starterText;
+              return mitGitZahl(String(brainResult), totalSeeded) + seedBanner + '\n---\n' + bootstrapText + starterText;
             }
           }
         } catch (gitErr) {

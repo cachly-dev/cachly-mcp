@@ -39,6 +39,7 @@ import type { Anker } from './anker.js';
 import { entschaerfe } from './einblendung-rahmen.js';
 import { darfEingeblendetWerden } from './einblendung-zulassung.js';
 import { regelRang, type KritischeLektion } from './kritische-regeln.js';
+import { kuerzeAnWortgrenze } from './kuerzen.js';
 import { summe, zaehlung } from './projekt-bereich.js';
 import { abgeschaltet } from './schalter.js';
 import { anzahl, dauerText, istDeutsch, istSackgasse, sackgassenText, type GeladeneLektion } from './status-cache.js';
@@ -115,6 +116,80 @@ export function quittungsZeile(lektionen: ReadonlyArray<QuittungsLektion>, messu
   const datum = quittungsDatum(beste.verified_at) || quittungsDatum(beste.ts);
   const mehr = lektionen.length > 1 ? ` +${lektionen.length - 1}` : '';
   return `${QUITTUNG_MARKE} (${datum ? `${datum} · ` : ''}${thema}${mehr})`;
+}
+
+// ── Die erste Zeile von session_start und smart_recall (31.12.2026) ──────────
+//
+// Claude Code und Cursor klappen Werkzeugantworten zu. Wer aufklappt, und die KI, die den Stand
+// weitergibt, liest die erste Zeile: dort stehen die Zahlen und der Treffer. Nur, was in genau dieser
+// Antwort gezaehlt oder gelesen wurde. Keine "gesparten Token": dafuer gibt es keine Messung
+// (geliefert.ts). CACHLY_RECEIPT=0 schaltet auch diese Zeile ab.
+
+/** Hoechstens so viele Zeichen Lektionstext in der ersten Zeile. */
+export const KOPF_TEXT_MAX = 80;
+
+/** Thema fuer die erste Zeile: wie in der Quittung, ohne Backticks (es steht zwischen zweien). */
+const kopfThema = (wert: unknown): string => quittungsThema(ohneAnsi(wert)).replace(/`/g, '');
+
+/** Lektionstext in einer Zeile: entschaerft, ohne Fett- und Code-Zeichen, an der Wortgrenze gekuerzt. */
+export function kopfText(wert: unknown): string {
+  const rein = entschaerfe(ohneAnsi(wert)).replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+  return kuerzeAnWortgrenze(rein, KOPF_TEXT_MAX);
+}
+
+/** Eine Lektion, wie die erste Zeile sie liest. */
+export interface KopfLektion {
+  topic?: unknown;
+  outcome?: unknown;
+  what_worked?: unknown;
+  what_failed?: unknown;
+}
+
+/**
+ * " — 3 active rules · 65 lessons · watch out: `deploy:api` (run migrations first)" fuer session_start.
+ * `falle` ist der erste bekannte Fehlschlag zur Aufgabe (PRE-WARNING). Was null ist, fehlt.
+ */
+export function briefingKopf({ regeln, lektionen, falle }: { regeln: number; lektionen: number; falle?: KopfLektion }): string {
+  if (abgeschaltet('CACHLY_RECEIPT')) return '';
+  const thema = kopfThema(falle?.topic);
+  const text = kopfText(falle?.what_failed || falle?.what_worked);
+  const teile = [
+    regeln && mehrzahl(regeln, 'active rule'),
+    lektionen && mehrzahl(lektionen, 'lesson'),
+    thema && `watch out: \`${thema}\`${text && ` (${text})`}`,
+  ].filter(Boolean);
+  return teile.length ? ` — ${teile.join(' · ')}` : '';
+}
+
+/**
+ * " — ✅ `docker:layer-cache`: copy manifests first · +2 more" fuer smart_recall. `belegte` sind die
+ * gezeigten Lektionen mit Beleg, beste zuerst. Ein Fehlschlag heisst "dead end" und nennt, was nicht ging.
+ */
+export function recallKopf(belegte: ReadonlyArray<KopfLektion>): string {
+  const [beste, ...weitere] = belegte;
+  const thema = kopfThema(beste?.topic);
+  if (!thema || abgeschaltet('CACHLY_RECEIPT')) return '';
+  const gescheitert = beste!.outcome === 'failure';
+  const text = kopfText(gescheitert ? beste!.what_failed || beste!.what_worked : beste!.what_worked || beste!.what_failed);
+  const marke = gescheitert ? '❌ dead end' : beste!.outcome === 'partial' ? '⚠️ partial' : '✅';
+  return ` — ${marke} \`${thema}\`${text && `: ${text}`}${weitere.length ? ` · +${weitere.length} more` : ''}`;
+}
+
+/** Nach dem Git-Import der ersten Sitzung (index.ts): die erste Zeile des Briefings nennt, wie viel dazukam. */
+export function mitGitZahl(briefing: string, gelernt: number): string {
+  if (!gelernt || abgeschaltet('CACHLY_RECEIPT')) return briefing;
+  // Nicht zwingend die erste Zeile des Textes: davor koennen Firmenregeln und Wissen stehen.
+  return briefing.replace(/^🧠 \*\*Session Briefing\*\*.*$/m,
+    (zeile) => `${zeile}${zeile.includes(' — ') ? ' · ' : ' — '}${mehrzahl(gelernt, 'lesson')} learned from your git history`);
+}
+
+/** Wenn smart_recall schweigt, weil kein Treffer belegt ist (abstention.ts). */
+export const keinTrefferKopf = (): string => (abgeschaltet('CACHLY_RECEIPT') ? '' : ' — no confirmed match');
+
+/** Statt eines Siegers, wenn die zwei besten zu dicht beieinander liegen (rangfolge.ts). */
+export function knappKopf(erster: string, zweiter: string): string {
+  if (abgeschaltet('CACHLY_RECEIPT')) return '';
+  return ` — ⚖️ two close matches, compare: \`${kopfThema(erster)}\` / \`${kopfThema(zweiter)}\``;
 }
 
 // ── Beim Sitzungsstart und nach dem Verdichten (27.12.2026) ──────────────────

@@ -45,7 +45,7 @@ import { ersparteMinuten, istStarterLektion, zaehltAlsErsparnis } from '../wertb
 import { lessonPreviewLines, trimTo, type PreviewLesson } from '../lesson-preview.js';
 import { aktiveRegelnZeilen, istKritischeRegel, markiereRegelBlock } from '../aktive-regeln.js';
 import { filtereRecallRauschen, rauschFuss } from '../recall-rauschen.js';
-import { quittungsZeile } from '../quittung.js';
+import { briefingKopf, keinTrefferKopf, knappKopf, quittungsZeile, recallKopf, type KopfLektion } from '../quittung.js';
 import { normalisiereZeit, zaehleZeitangaben } from '../zeit-normalisieren.js';
 import { findeNachfolger, setzeNachfolger, stufeVeraltetesAb, type Nachfolge } from '../nachfolge.js';
 import { abstentionSatz, alterssatzFuerBelegte, beurteileTreffer, istBelegt } from '../abstention.js';
@@ -4353,6 +4353,10 @@ async function handleBrainToolInner(
 
       // ── Build output ──────────────────────────────────────────────────────────
       const lines: string[] = [`🧠 **Smart Recall** for: _"${query}"_\n`];
+      /** Setzt das Ergebnis vor die Frage in der ersten Zeile (quittung.ts). Im Kompakt-Modus (Bench) nie. */
+      const setzeKopf = (ergebnis: string): void => {
+        if (ergebnis && !kompakt) lines[0] = `🧠 **Smart Recall**${ergebnis} · for: _"${query}"_\n`;
+      };
       {
         const zurueckZeile = zurueckgehaltenZeileAusRohwerten(markierteTreffer);
         if (zurueckZeile) lines.push(`> ⚠ ${zurueckZeile}\n`);
@@ -4405,6 +4409,7 @@ async function handleBrainToolInner(
       );
       if (abstention.schweigen) {
         void vermerkeAusgang(redis, instance_id, 'schweigen');
+        setzeKopf(keinTrefferKopf());
         lines.push(abstentionSatz(abstention));
         // Ohne die Bedeutungssuche heisst "nichts gefunden" nur "kein gemeinsames Wort".
         if (lauf.zuSpaet) lines.push('', sinnBudgetZeile());
@@ -4507,6 +4512,13 @@ async function handleBrainToolInner(
           topic: r.key.startsWith(LEKTION_KOPF) ? r.key.slice(LEKTION_KOPF.length) : '', wort: r.bm25Score, naehe: r.lokalNaehe ?? r.semScore,
         })))].map((i) => inAnzeige[i]).filter((r) => r.key.startsWith(LEKTION_KOPF)));
         if (andere.size > 0) ersetzungsNotizen.push(`"${ANDERER_BEREICH}" = shares words, but is about something else: do not mix it into this task.`);
+        // Die erste Zeile: der beste belegte Treffer zur Frage, ohne klaren Sieger die zwei besten.
+        setzeKopf(knapp && spitze
+          ? knappKopf(ohnePraefix(spitze.erster), ohnePraefix(spitze.zweiter))
+          : recallKopf(inAnzeige
+            .filter((r) => r.key.startsWith(LEKTION_KOPF) && !andere.has(r)
+              && istBelegt({ wortBelege: r.wortBelege, wortGewicht: r.wortGewicht, semScore: r.semScore, lokalNaehe: r.lokalNaehe, ckgScore: r.ckgScore }))
+            .map((r) => ({ ...safeJsonParse<KopfLektion>(r.content, {}), topic: r.key.slice(LEKTION_KOPF.length) }))));
         /** In welchem Ordner die Lektion spielt, und ob sie zu etwas anderem gehoert als zur Frage. */
         const bereichMarke = (r: HybridResult): string => {
           const ort = r.key.startsWith(LEKTION_KOPF) ? geltungsort(safeJsonParse<EinblendLektion>(r.content, {} as EinblendLektion)) : '';
@@ -5537,6 +5549,8 @@ async function handleBrainToolInner(
       // derives the likely work area from the last session's changed files +
       // summary (you usually keep working where you left off). This makes the
       // warning fire even when the caller forgets to pass `focus`.
+      // Der erste bekannte Fehlschlag steht auch in der ersten Zeile (briefingKopf, unten).
+      let kopfFalle: KopfLektion | undefined;
       {
         type LessonAny = typeof lessons[0] & { author?: string; tags?: string[] };
 
@@ -5579,6 +5593,7 @@ async function handleBrainToolInner(
             );
           });
           if (dangerLessons.length >= 1) {
+            kopfFalle = dangerLessons[0];
             const headline = derived
               ? `  You're likely to continue **${warnLabel}** — ${dangerLessons.length} known pitfall${dangerLessons.length > 1 ? 's' : ''} there:`
               : `  Known pitfalls for **"${warnLabel}"** (${dangerLessons.length} past failure${dangerLessons.length > 1 ? 's' : ''}):`;
@@ -5798,6 +5813,8 @@ async function handleBrainToolInner(
         if (claim) lines.push('', claim);
       } catch { /* darf session_start nie stoeren */ }
 
+      // Die erste Zeile nennt, was diese Antwort geladen hat (quittung.ts): auch zugeklappt das Wichtigste.
+      lines[0] += briefingKopf({ regeln: regelBlock.anzahl, lektionen: lessons.length, falle: kopfFalle });
       return lines.join('\n');
     }
 

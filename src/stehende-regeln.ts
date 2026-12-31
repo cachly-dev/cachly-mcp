@@ -87,7 +87,7 @@ export function regelBlockZeilen(
   kontexte: RegelKontext[],
   lektionen: RegelLektion[],
   { max = REGEL_MAX }: { max?: number } = {},
-): { zeilen: string[]; themen: string[] } {
+): { zeilen: string[]; themen: string[]; anzahl: number } {
   const ctx = kontexte
     .filter((k) => istRegelSchluessel(k.key) && k.content.trim() && !k.meta?.verdacht)
     .sort((a, b) => String(b.meta?.created ?? '').localeCompare(String(a.meta?.created ?? '')));
@@ -98,7 +98,7 @@ export function regelBlockZeilen(
     .map(({ l }) => l);
 
   const alle = ctx.length + lek.length;
-  if (!alle) return { zeilen: [], themen: [] };
+  if (!alle) return { zeilen: [], themen: [], anzahl: 0 };
 
   const eintraege: string[] = [];
   const themen: string[] = [];
@@ -119,5 +119,5 @@ export function regelBlockZeilen(
   ];
   if (rest > 0) zeilen.push(`   … and ${rest} more: \`list_remembered\` or \`smart_recall("rule")\``);
   zeilen.push('');
-  return { zeilen, themen };
+  return { zeilen, themen, anzahl: alle };
 }

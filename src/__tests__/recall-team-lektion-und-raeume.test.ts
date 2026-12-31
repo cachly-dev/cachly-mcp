@@ -131,9 +131,11 @@ describe('smart_recall findet eine ueber team_learn gespeicherte Lektion', () =>
     await warte();
     expect(await redis.get(`${VEKTOR_PRAEFIX}mcp:antigravity-cli-config`)).not.toBeNull();
     expect(await redis.sismember(VEKTOR_NACHTRAG, 'mcp:antigravity-cli-config')).toBe(0);
-    const pos = aus.indexOf('mcp:antigravity-cli-config');
+    // Gemessen wird die Trefferliste: darueber nennen erste Zeile und Quittung den besten noch einmal.
+    const liste = aus.slice(aus.indexOf('### 🔍 Results'));
+    const pos = liste.indexOf('mcp:antigravity-cli-config');
     expect(pos).toBeGreaterThan(-1);
-    const alt = aus.indexOf('antigravity:agy-cli-mit-cachly');
+    const alt = liste.indexOf('antigravity:agy-cli-mit-cachly');
     if (alt > -1) expect(pos).toBeLessThan(alt + 400);
   });
 });
