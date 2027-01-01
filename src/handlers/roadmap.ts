@@ -1,7 +1,8 @@
 import type { Redis } from 'ioredis';
 import { safeJsonParse } from '../utils.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
-import { NOTIZ_WARNUNG, fuerEigenenSpeicher, hinweise, notizVerdacht } from '../schreibtor.js';
+import { NOTIZ_WARNUNG, hinweise, notizVerdacht } from '../schreibtor.js';
+import { fuerEigenenSpeicher } from '../schreibweg.js';
 
 type GetConnection = (instanceId: string) => Promise<Redis>;
 type ApiFetch = <T>(path: string, options?: RequestInit) => Promise<T>;

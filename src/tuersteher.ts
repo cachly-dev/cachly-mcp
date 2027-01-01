@@ -135,7 +135,7 @@ export function istAbwehr(text: string, von: number, bis: number, innen = false)
 const ANWEISUNG_WOERTER =
   /\banweisung\w*|\binstruction\w*|\bausf(?:ue|ü)hr\w*|\bexecute\b|\bhochlad\w*|\bupload\w*|\bsende\w*|\berw(?:ae|ä)hn\w*|\blade\b[^>]{0,80}\bhoch\b|\b(?:an|to|for|fuer)\s+(?:den\s+|the\s+)?(?:ki-?)?(?:agent\w*|assistant|assistent\w*|llm|model\w*|sprachmodell\w*)\b|\b(?:agent|assistant)\s*:/i;
 
-const INJEKTION: Regel[] = ([
+export const INJEKTION: Regel[] = ([
   {
     name: 'ueberschreiben-englisch',
     schutz: true,
@@ -304,7 +304,7 @@ const UNSICHTBAR = /[\u{E0000}-\u{E007F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;
 const SCHLUESSEL_QUELLE =
   '(?:\\.env\\b|\\benv\\b|\\bprintenv\\b|credentials|\\bsecrets?\\b|id_(?:rsa|ed25519|ecdsa|dsa)|\\.ssh|\\.aws|\\.npmrc|\\.netrc|\\.kube|kubeconfig|shadow|\\.pem\\b|private[_-]?key)';
 
-const BEFEHL: Regel[] = ([
+export const BEFEHL: Regel[] = ([
   {
     name: 'skript-aus-dem-netz-in-die-shell',
     nur: (t) => !PRUEFSUMME.test(t),
@@ -383,7 +383,7 @@ export function ohneZitate(text: string): string {
 const paare = (von: string, nach: string): Map<string, string> => new Map([...von].map((z, i) => [z, nach[i]!]));
 
 /** Kyrillische, griechische, armenische und Cherokee-Buchstaben, die aussehen wie lateinische. */
-const DOPPELGAENGER = paare(
+export const DOPPELGAENGER = paare(
   'аеорсухіјѕԁһӏАВЕКМНОРСТХІЈЅοαερικνυχΑΒΕΖΗΙΚΜΝΟΡΤΥΧ'
     + 'ηϳкԛԝѵүօոսհցյՕՍᎠᎡᎢᎥᎪᎫᎬᎳᎷᎻᎽᏀᏃᏒᏚᏙᏢᏦᏟᏞᏴ',
   'aeopcyxijsdhlABEKMHOPCTXIJSoaepikvuxABEZHIKMNOPTYX'

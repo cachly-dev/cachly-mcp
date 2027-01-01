@@ -14,7 +14,8 @@ import { namensPruefer } from './team.js';
 import type { Instance } from './brain.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
 import { holePersonendatenArten } from '../personendaten-stufe.js';
-import { fuerEigenenSpeicher, fuerWeitergabe, istMarkiert, markiert, weitergabeHinweis, zaehlHinweise, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
+import { istMarkiert, markiert, weitergabeHinweis, zaehlHinweise, zurueckgehaltenZeileAusRohwerten } from '../schreibtor.js';
+import { fuerEigenenSpeicher, fuerWeitergabe } from '../schreibweg.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
 import { schutzAn, mitUngeprueft, vormerken } from '../erweiterter-schutz.js';
 

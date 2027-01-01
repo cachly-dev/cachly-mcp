@@ -10,7 +10,8 @@ import { Vektorbestand } from '../bedeutung.js';
 import { doppelPaare } from '../doppel-kandidat.js';
 import { DOPPEL_SCHWELLE } from '../rangfolge-stellschrauben.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
-import { fuerWeitergabe, istMarkiert } from '../schreibtor.js';
+import { istMarkiert } from '../schreibtor.js';
+import { fuerWeitergabe } from '../schreibweg.js';
 import { kappeAnfrage, trefferIstStark } from '../pflichtfelder.js';
 import { namensPruefer } from './team.js';
 

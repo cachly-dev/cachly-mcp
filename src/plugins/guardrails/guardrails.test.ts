@@ -92,7 +92,7 @@ describe('guardrails: Allow / keine Fehlalarme', () => {
       regel({ visibility: 'private' }),
     ];
     for (const l of schlecht) expect(baueGuardrails([l], jetzt).pruefungen).toBe(0);
-    expect(baueGuardrails([regel({ gilt_bis: '2027-01-01T00:00:00Z' })], jetzt).pruefungen).toBeGreaterThan(0);
+    expect(baueGuardrails([regel({ gilt_bis: '2999-01-01T00:00:00Z' })], jetzt).pruefungen).toBeGreaterThan(0);
   });
   it('normale Lektionen (weder rule: noch critical) werden ignoriert', () => {
     expect(baueGuardrails([regel({ topic: 'fix:x', severity: 'minor' })]).pruefungen).toBe(0);

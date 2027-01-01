@@ -5,7 +5,8 @@ import { schwaerzeFelder } from '../geheimnis-filter.js';
 import { schwaerzePersonendatenFelder } from '../personendaten-filter.js';
 import { holePersonendatenArten, personendatenHinweis } from '../personendaten-stufe.js';
 import { NOTIZ_WARNUNG, NOTIZ_ZURUECKGEHALTEN, verdaechtigeNotizen } from '../schreibtor.js';
-import { pruefeFelder, pruefeVerdacht, verdachtsWarnung } from '../tuersteher.js';
+import { verdachtsWarnung } from '../tuersteher.js';
+import { pruefeFelder, pruefeSchreibweg } from '../schreibweg.js';
 import { sofortAntwortNeuesBrain } from '../leeres-brain.js';
 import { kontoBereichVon, kontoSchluessel, alterSchluessel } from '../konto-bereich.js';
 
@@ -35,7 +36,7 @@ export async function handleContextTool(
       // Tuersteher: markieren (meta.verdacht + Warnung), nicht verwerfen (tuersteher.ts).
       const verdacht = [
         ...pruefeFelder(geschwaerzt),
-        ...pruefeVerdacht(String(geschwaerzt.key ?? '')).map((f) => `key: ${f.art}/${f.regel}`),
+        ...pruefeSchreibweg(String(geschwaerzt.key ?? '')).map((f) => `key: ${f.art}/${f.regel}`),
       ];
       const {
         instance_id,

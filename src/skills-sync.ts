@@ -23,7 +23,8 @@ import { mkdir, readFile, readdir, rm, writeFile, rmdir } from 'node:fs/promises
 import { join } from 'node:path';
 import type { ExportLesson } from './brain-export.js';
 import { schwaerze } from './geheimnis-filter.js';
-import { VERDACHT_TAG, pruefeVerdacht } from './tuersteher.js';
+import { VERDACHT_TAG } from './tuersteher.js';
+import { pruefeSchreibweg } from './schreibweg.js';
 import { normalisiereFrist } from './fristen.js';
 import { pruefeListe, type PromptEintrag } from './prompts-ausliefern.js';
 
@@ -89,7 +90,7 @@ export function ausschlussGrund(l: ExportLesson, heute: string): Ausschluss['gru
   const tags = Array.isArray(r.tags) ? (r.tags as unknown[]) : (l.tags ?? []);
   if (tags.includes(VERDACHT_TAG)) return 'tuersteher';
   const felder = [l.topic, l.whatWorked, l.whatFailed, ...(l.filePaths ?? [])].filter((x): x is string => !!x);
-  if (felder.some((f) => pruefeVerdacht(f).length > 0)) return 'tuersteher';
+  if (felder.some((f) => pruefeSchreibweg(f).length > 0)) return 'tuersteher';
   if ((l.outcome ?? text(r.outcome)) !== 'success') return 'nicht-erfolgreich';
   if (text(r.ersetzt_durch) || text(r.ersetzt_am)) return 'ersetzt';
   const gilt = normalisiereFrist(r.gilt_bis);

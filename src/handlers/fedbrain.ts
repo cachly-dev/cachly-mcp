@@ -12,7 +12,8 @@ import { installBrainWatchHook } from '../brain-watch-hook.js';
 import { keywordSearch, meldeBestandsAenderung } from '../search.js';
 import { buildFirstContactReport, suggestRecallQueries, type FirstContactProof } from '../first-contact.js';
 import { holePersonendatenArten } from '../personendaten-stufe.js';
-import { commitAlsLektion, gitLogArgumente, leseCommits } from '../git-lektionen.js';
+import { gitLogArgumente, leseCommits } from '../git-lektionen.js';
+import { commitAlsLektion } from '../schreibweg.js';
 import { alterStartpunktSchluessel, startpunktSchluessel } from '../git-startpunkt.js';
 import { VEKTOR_NACHTRAG } from '../bedeutung.js';
 import { teamEinladungFuerRepo } from '../team-einladung.js';
@@ -25,7 +26,8 @@ import { ankerNachVerdichtung } from '../sitzungs-epoche.js';
 import { darfEingeblendetWerden } from '../einblendung-zulassung.js';
 import type { KritischeLektion } from '../kritische-regeln.js';
 import { istMehrmandant } from '../remote-zugang.js';
-import { VERDACHT_TAG, fuerEigenenSpeicher, fuerWeitergabe, hinweise, istMarkiert, markiert, notizVerdacht, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
+import { VERDACHT_TAG, hinweise, istMarkiert, markiert, notizVerdacht, weitergabeHinweis, zaehlHinweise } from '../schreibtor.js';
+import { fuerEigenenSpeicher, fuerWeitergabe } from '../schreibweg.js';
 
 // Last brain_from_git category counts — set after each run so index.ts can include them in telemetry
 export let _lastBrainFromGitCounts: { fixes: number; features: number; refactors: number; total: number } | null = null;

@@ -24,8 +24,10 @@ import { pruefeRegeldateien, leseRegeldateien, regelHygieneZeilen } from '../reg
 import { istMehrmandant } from '../remote-zugang.js';
 import { indexSperre } from '../index-ordner.js';
 import { holePersonendatenArten, personendatenHinweis, schwaerzePersonendatenLektion } from '../personendaten-stufe.js';
-import { VERDACHT_TAG, pruefeFelder, verdachtsWarnung } from '../tuersteher.js';
-import { fuerEigenenSpeicher, fuerWeitergabe, fuerZusammenfassung, hinweise, istMarkiert, markiert, weitergabeHinweis, zurueckgehaltenZeile } from '../schreibtor.js';
+import { VERDACHT_TAG, verdachtsWarnung } from '../tuersteher.js';
+import { pruefeFelder } from '../schreibweg.js';
+import { fuerZusammenfassung, hinweise, istMarkiert, markiert, weitergabeHinweis, zurueckgehaltenZeile } from '../schreibtor.js';
+import { fuerEigenenSpeicher, fuerWeitergabe } from '../schreibweg.js';
 // Stufe 2 (PR 2): Rolle aus der API statt aus dem Hash; Mitglieder schreiben ueber die API.
 import { holeRolle, istMitglied, rolleFuer, lerneUeberApi, bestaetigeUeberApi, ROLLEN_SEITE, type RollenAuskunft } from '../rolle.js';
 import { kontoSchluessel } from '../konto-bereich.js';
