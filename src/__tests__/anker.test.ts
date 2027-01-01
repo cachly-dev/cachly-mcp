@@ -38,7 +38,8 @@ describe('Laenge', () => {
   });
 
   it('was nicht passt, wird nicht zerschnitten: die uebrigen Regeln kommen zurueck', () => {
-    const viele = Array.from({ length: 12 }, (_, i) => regel(`rule:nummer-${i}`, `Regel ${i}: ${'die Freigabe erteilt immer die Buchhaltung, nie der Entwickler. '.repeat(2)}`));
+    // Zweistellig, damit kein Name der Anfang eines anderen ist: Springt die Uhr dazwischen um 1 ms, steht 11 statt 1 im Text.
+    const viele = Array.from({ length: 12 }, (_, i) => regel(`rule:nummer-${String(i).padStart(2, '0')}`, `Regel ${i}: ${'die Freigabe erteilt immer die Buchhaltung, nie der Entwickler. '.repeat(2)}`));
     const { text, uebrig, zahl } = baueAnker(viele, null);
     expect(zahl.regeln + uebrig.length).toBe(12);
     expect(zahl.regeln).toBeGreaterThanOrEqual(2);

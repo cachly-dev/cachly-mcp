@@ -50,6 +50,7 @@ import { fuerEigenenSpeicher } from './schreibweg.js';
 import { STRENG, schwaerzePersonendatenFelder } from './personendaten-filter.js';
 import { artenFuerStufe, holePersonendatenStufe } from './personendaten-stufe.js';
 import { BINDUNG_FEHLERCODE } from './schluessel-bindung.js';
+import { istMarkiert } from './verdacht-marke.js';
 
 // ── 1. Fehler einordnen ──────────────────────────────────────────────────────
 
@@ -641,6 +642,12 @@ async function rest<T>(ziel: HttpsZiel, methode: 'GET' | 'POST', pfad: string, b
   return (rumpf ? JSON.parse(rumpf) : {}) as T;
 }
 
+/** GET /memory ist fuers Dashboard und nennt auch markierte Lektionen. Die Antworten hier gehen an ein Modell: ohne sie. */
+async function holeMemory(ziel: HttpsZiel): Promise<MemoryAntwort & { top_lessons: RestLektion[] }> {
+  const m = await rest<MemoryAntwort>(ziel, 'GET', '/memory');
+  return { ...m, top_lessons: (m.top_lessons ?? []).filter((l) => !istMarkiert(l)) };
+}
+
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
 }
@@ -770,7 +777,7 @@ export async function rufeRestFallback(
       if (topic) {
         lektionen = (await rest<RecallAntwort>(ziel, 'POST', '/recall', { query: topic, limit: 25, source: 'mcp-https' })).top_lessons ?? [];
       } else {
-        lektionen = (await rest<MemoryAntwort>(ziel, 'GET', '/memory')).top_lessons ?? [];
+        lektionen = (await holeMemory(ziel)).top_lessons;
       }
       if (autor) lektionen = lektionen.filter((l) => (l.author ?? '').toLowerCase() === autor);
       return ok(`👥 **Team Recall**${topic ? ` for _"${topic}"_` : ''}${autor ? ` by ${args.author}` : ''}\n\n${formatiereLektionen(lektionen.slice(0, limit))}`);
@@ -826,7 +833,7 @@ export async function rufeRestFallback(
 
     case 'session_start': {
       const focus = str(args.focus);
-      const m = await rest<MemoryAntwort>(ziel, 'GET', '/memory');
+      const m = await holeMemory(ziel);
       let passend: RestLektion[] = [];
       if (focus && !/^auto\b/i.test(focus)) {
         passend = (await rest<RecallAntwort>(ziel, 'POST', '/recall', { query: focus, limit: 5, source: 'mcp-https' })).top_lessons ?? [];
@@ -835,8 +842,8 @@ export async function rufeRestFallback(
         `🧠 **Session started** (${m.lesson_count ?? 0} lessons, ${m.context_count ?? 0} context entries)`,
       ];
       if (m.notice) teile.push(`📣 ${m.notice}`);
-      const bereich = serverBereich({ workspacePath: args.workspace_path, lektionen: [...passend, ...(m.top_lessons ?? [])] });
-      const meistgenutzt = trenne(m.top_lessons ?? [], bereich, focus);
+      const bereich = serverBereich({ workspacePath: args.workspace_path, lektionen: [...passend, ...m.top_lessons] });
+      const meistgenutzt = trenne(m.top_lessons, bereich, focus);
       const hier = trenne(passend, bereich, focus).hier;
       if (m.last_session?.summary && trenne([{ projekt: m.last_session.projekt }], bereich, focus).hier.length) {
         teile.push(`**Last session:** ${m.last_session.summary}`);
