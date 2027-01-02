@@ -45,6 +45,9 @@ export type FunnelEventName =
    */
   | 'device_confirm_shown'
   | 'device_code_submitted'
+  /** Ausgang der Freigabe auf /device (02.01.2027): bestaetigt bzw. gescheitert, Grund in `reason`. */
+  | 'device_approved'
+  | 'device_approve_failed'
   /**
    * Der Browser liess sich nicht oeffnen — mit Fehlercode im Feld `reason`.
    *
