@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import {
-  ANLAUF_FRIST_MS, ANLAUF_PAUSEN_MS, brainNichtBereitText, frageMitFrist, hatKonto, KONTO_FRAGE, KONTO_FRAGE_S,
+  ANLAUF_FRIST_MS, ANLAUF_PAUSEN_MS, brainNichtBereitText, frageFreiwillig, frageMitFrist, hatKonto, KONTO_FRAGE, KONTO_FRAGE_S,
   ohneAnmeldungMoeglich, startUebersicht, testBrainEnde, testBrainMitAusdauer, testBrainStart, type SetupLage,
 } from './setup-ausdauer.js';
 import { _sperreZuruecksetzen, sofortTestOffen } from './sofort-test.js';
@@ -147,6 +147,58 @@ describe('Die Frage nach einem Konto ist nie eine Huerde', () => {
 
   it('nennt die Wartezeit, die wirklich gilt', () => {
     expect(KONTO_FRAGE).toContain(`wait ${KONTO_FRAGE_S} s`);
+  });
+});
+
+describe('Freiwillige Fragen am Ende halten nichts auf', () => {
+  function terminal() {
+    const tasten = new PassThrough();
+    const rl = createInterface({ input: tasten, output: new PassThrough() });
+    return { rl, tippe: (t: string) => tasten.write(t) };
+  }
+
+  it('Antwort ohne Leerraum, und die naechste Frage klappt', async () => {
+    const t = terminal();
+    const hoerer = t.rl.listenerCount('close');
+    const antwort = frageFreiwillig(t.rl, 'Admin? ', 5000);
+    t.tippe(' y \n');
+    expect(await antwort).toBe('y');
+    // Kein Hoerer bleibt liegen.
+    expect(t.rl.listenerCount('close')).toBe(hoerer);
+    t.rl.close();
+  });
+
+  it('niemand antwortet: null nach der Frist', async () => {
+    const t = terminal();
+    expect(await frageFreiwillig(t.rl, 'Admin? ', 20)).toBeNull();
+    t.rl.close();
+  });
+
+  // Strg+C ohne SIGINT-Hoerer schliesst readline: frueher kam nie eine Antwort,
+  // setup endete mit "unsettled top-level await".
+  it('Strg+C (readline schliesst): sofort null', async () => {
+    const t = terminal();
+    const antwort = frageFreiwillig(t.rl, 'Admin? ', 60_000);
+    t.rl.close();
+    expect(await antwort).toBeNull();
+  });
+
+  // Reihenfolge in setup: die Fragen duerfen weder die Hooks noch das Ende aufhalten.
+  it('setup fragt erst nach den Hooks und nach setup_completed', () => {
+    const quelle = readFileSync(new URL('./index.ts', import.meta.url), 'utf-8');
+    const frage = quelle.indexOf('Set yourself as the first admin?');
+    expect(frage).toBeGreaterThan(0);
+    for (const davor of ["sendFunnelEvent('setup_completed'", 'await installAmbientHooks(process.cwd(), instance.id)', 'CLS git hook installed']) {
+      expect(quelle.indexOf(davor), davor).toBeGreaterThan(0);
+      expect(quelle.indexOf(davor), davor).toBeLessThan(frage);
+    }
+    // Strg+C bricht bis dahin ab (auch bei der Konto-Frage), danach ueberspringt es nur.
+    const an = quelle.indexOf("rl.on('SIGINT', abbrechen)");
+    expect(an).toBeGreaterThan(0);
+    expect(an).toBeLessThan(quelle.indexOf('await frageMitFrist(rl, KONTO_FRAGE'));
+    const ab = quelle.indexOf("rl.off('SIGINT', abbrechen)");
+    expect(ab).toBeGreaterThan(quelle.indexOf("sendFunnelEvent('setup_completed'"));
+    expect(ab).toBeLessThan(frage);
   });
 });
 

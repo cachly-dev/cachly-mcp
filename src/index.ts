@@ -1395,7 +1395,7 @@ import {
 import { SKILLS_ZEILE } from './konto-bruecke.js';
 import { BEKANNTE_BEFEHLE, ersterFreierWert, findeInstanz, instanzAusArgumenten, klassiereArgument, leseFlag, flagsOhneWert, pruefeInitEingaben, waehleInstanz } from './cli-argumente.js';
 import {
-  brainKommtNoch, brainNichtBereitText, frageMitFrist, hatKonto, KONTO_FRAGE, KONTO_FRAGE_S, mitAusdauer, OffeneMeldungen,
+  brainKommtNoch, brainNichtBereitText, frageFreiwillig, frageMitFrist, FREIWILLIG_FRIST_S, hatKonto, KONTO_FRAGE, KONTO_FRAGE_S, mitAusdauer, OffeneMeldungen,
   ohneAnmeldungMoeglich, startUebersicht, testBrainEnde, testBrainMitAusdauer, testBrainStart,
 } from './setup-ausdauer.js';
 // buildClaudeMdBlock liegt seit 0.10.212 in projektdateien.ts (eine Quelle fuer init, autopilot und setup_ai_memory).
@@ -4925,7 +4925,7 @@ if (process.argv[2] === 'demo') {
     console.log('  \x1b[32m$ npx -y @cachly-dev/mcp-server@latest demo --repo ~/my-project\x1b[0m');
     console.log('');
   }
-  console.log('  \x1b[1mMake this permanent (free, 1–5 minutes):\x1b[0m');
+  console.log('  \x1b[1mMake this permanent (free, no account needed, 1–5 minutes):\x1b[0m');
   console.log('  \x1b[32m$ npx -y @cachly-dev/mcp-server@latest autopilot\x1b[0m');
   console.log('');
   if (!beispiel) {
@@ -6223,6 +6223,14 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
   }
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  // Strg+C beendet die Einrichtung (02.01.2027). Ohne diesen Hoerer schloss das
+  // erste nur readline: bei der Konto-Frage lief setup weiter und legte 10 s
+  // spaeter ein Test-Konto an, beim Warten auf die Anmeldung brauchte es zwei.
+  const abbrechen = () => {
+    console.log('\n\n   Stopped. Run the same command again to continue.\n');
+    void beendeLauf(130);
+  };
+  rl.on('SIGINT', abbrechen);
   const ask = (q: string, defaultVal = ''): Promise<string> => {
     if (nonInteractive) { console.log(`${q}${defaultVal}`); return Promise.resolve(defaultVal); }
     return new Promise(res => rl.question(q, ans => res(ans.trim() || defaultVal)));
@@ -6921,46 +6929,6 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     }
   } catch { /* eine Zahl weniger, die Einrichtung bleibt gueltig */ }
 
-  // ── Step 6c: Governance bootstrap — assign the first admin role ─────────────
-  // Optional nudge: ask once whether the user wants to establish the role model.
-  // team_assign_role handles idempotency (first call is free; later calls need admin).
-  if (!nonInteractive) {
-    try {
-      console.log('\n👑  Governance (optional — role model: admin · reviewer · contributor · viewer)');
-      console.log('────────────────────────────────────────');
-      const addAdmin = await ask('   Set yourself as the first admin? (y/N): ', 'N');
-      if (addAdmin.toLowerCase() === 'y') {
-        const adminHandle = await ask('   Your handle (e.g. "alice"): ');
-        if (adminHandle.trim()) {
-          const assignOut = await handleTool('team_assign_role', {
-            instance_id: instance.id, handle: adminHandle.trim(), role: 'admin',
-          }).catch(() => '');
-          if (assignOut) {
-            console.log(`   ✅  ${adminHandle.trim()} is now admin. Invite teammates:\n`);
-            console.log(`   team_assign_role(instance_id="${instance.id}", handle="<teammate>", role="contributor", assigned_by="${adminHandle.trim()}")\n`);
-          }
-        }
-      } else {
-        console.log('   Skipped — run team_assign_role at any time.\n');
-      }
-    } catch { /* non-critical */ }
-  }
-
-  // ── Step 7: Email opt-in (non-blocking — at the very end) ────────────────
-  if (!nonInteractive) {
-    const email = await ask('   📬 Stay in the loop? Email for release notes [Enter to skip]: ');
-    if (email && email.includes('@')) {
-      try {
-        await fetch(`${API_URL}/api/newsletter/subscribe`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: email.trim().toLowerCase(), source: 'mcp-setup' }),
-          signal: AbortSignal.timeout(5000),
-        });
-        console.log('   ✅ Subscribed — you\'ll only hear from us when it matters.\n');
-      } catch { /* fire and forget */ }
-    }
-  }
-
   // ── CLS Phase 4: Auto-install git post-commit hook in setup flow ─────────
   try {
     const r = await installClsPostCommitHook(process.cwd(), instance.id);
@@ -7056,6 +7024,46 @@ if (process.argv[2] === 'autosetup' || process.argv[2] === 'setup' || _isAutopil
     rl.close();
     await new Promise(r => setTimeout(r, 300));
     process.exit(1);
+  }
+
+  // ── Step 7: Freiwillige Fragen — erst wenn alles Noetige steht ─────────────
+  // Bis 02.01.2027 standen sie vor den Git- und Editor-Hooks und vor
+  // setup_completed: wer dort ging oder Strg+C drueckte, hatte beides nicht.
+  // Ab hier heisst Strg+C nur noch "ueberspringen" (frageFreiwillig).
+  rl.off('SIGINT', abbrechen);
+  if (!nonInteractive) {
+    const frage = (q: string) => frageFreiwillig(rl, q, FREIWILLIG_FRIST_S * 1000);
+    console.log('\n👑  Governance (optional — role model: admin · reviewer · contributor · viewer)');
+    console.log('────────────────────────────────────────');
+    const addAdmin = await frage('   Set yourself as the first admin? (y/N): ');
+    let weiterFragen = addAdmin !== null;
+    if (addAdmin?.toLowerCase() === 'y') {
+      const adminHandle = await frage('   Your handle (e.g. "alice"): ');
+      weiterFragen = adminHandle !== null;
+      if (adminHandle) {
+        // team_assign_role: der erste Aufruf ist frei, spaetere brauchen einen Admin.
+        const assignOut = await handleTool('team_assign_role', {
+          instance_id: instance.id, handle: adminHandle, role: 'admin',
+        }).catch(() => '');
+        if (assignOut) {
+          console.log(`   ✅  ${adminHandle} is now admin. Invite teammates:\n`);
+          console.log(`   team_assign_role(instance_id="${instance.id}", handle="<teammate>", role="contributor", assigned_by="${adminHandle}")\n`);
+        }
+      }
+    } else if (addAdmin !== null) {
+      console.log('   Skipped — run team_assign_role at any time.\n');
+    }
+    const email = weiterFragen ? await frage('   📬 Stay in the loop? Email for release notes [Enter to skip]: ') : null;
+    if (email?.includes('@')) {
+      try {
+        await fetch(`${API_URL}/api/newsletter/subscribe`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.toLowerCase(), source: 'mcp-setup' }),
+          signal: AbortSignal.timeout(5000),
+        });
+        console.log('   ✅ Subscribed — you\'ll only hear from us when it matters.\n');
+      } catch { /* fire and forget */ }
+    }
   }
 
   console.log('\n╔══════════════════════════════════════════════════════╗');

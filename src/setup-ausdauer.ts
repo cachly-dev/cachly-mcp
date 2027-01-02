@@ -166,6 +166,37 @@ export function frageMitFrist(rl: Fragesteller, frage: string, fristMs: number):
   });
 }
 
+/** So lange wartet eine freiwillige Frage am Ende der Einrichtung. */
+export const FREIWILLIG_FRIST_S = 60;
+
+/** readline, soweit eine freiwillige Frage es braucht. */
+export interface FreiwilligerFragesteller extends Fragesteller {
+  once(ereignis: 'close', hoerer: () => void): unknown;
+  off(ereignis: 'close', hoerer: () => void): unknown;
+}
+
+/**
+ * Eine freiwillige Frage, nachdem alles eingerichtet ist (02.01.2027). Warten
+ * oder Strg+C ueberspringen sie, der Lauf geht weiter. Strg+C schliesst readline,
+ * ohne je zu antworten: vorher endete setup dort mit "unsettled top-level await"
+ * (Exit 13), ohne Git- und Editor-Hooks und ohne setup_completed.
+ * null: uebersprungen, dann nicht weiterfragen.
+ */
+export function frageFreiwillig(rl: FreiwilligerFragesteller, frage: string, fristMs: number): Promise<string | null> {
+  return new Promise((fertig) => {
+    const abbruch = new AbortController();
+    const ende = (a: string | null) => {
+      clearTimeout(uhr);
+      rl.off('close', zu);
+      fertig(a === null ? null : a.trim());
+    };
+    const zu = () => ende(null);
+    const uhr = setTimeout(() => { abbruch.abort(); ende(null); }, fristMs);
+    rl.once('close', zu);
+    rl.question(frage, { signal: abbruch.signal }, ende);
+  });
+}
+
 /** Direkt nach dem Anlegen: was das ist, und der Weg fuer alle, die schon ein Konto haben. */
 export function testBrainStart(neu: boolean): string {
   return `✓  ${neu ? 'Free test Brain created' : 'Using the free test Brain on this machine'}: no account, no sign-in, EU servers\n`

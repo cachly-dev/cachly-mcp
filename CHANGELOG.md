@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- **Fix: `setup` no longer loses your hooks at the last two questions.** "First admin?" and the release-note email came before the git and editor hooks: Ctrl+C there ended with an error and no hooks, walking away never finished. Both now come after everything is set up, skip themselves after 60 s, and Ctrl+C just skips them.
+- **Fix: Ctrl+C stops the setup.** At "Already have a cachly account?" it did not stop: ten seconds later a test account was requested anyway.
 - **`xray` always names a file of your repo.** It only understood commit messages like `fix: ...`. In a repo with other messages ("Update checkout.ts", German, ticket numbers) it said nothing. Now it then shows the files that change most often. It also says why when it cannot look: a shallow clone, a repo without commits, Git not installed, a folder that belongs to another user.
 - **Setup works when your network blocks the Brain's port.** `autopilot` and `setup` ended with 0 lessons and still said "Brain is ready". They now save the first lessons over HTTPS, and say why if that fails too.
 - **One line at the end of setup says what was saved** and for which project: `cachly: saved 12 lessons (fix:cart-rounding +11) · project shop-api`.
